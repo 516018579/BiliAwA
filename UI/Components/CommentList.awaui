@@ -1,0 +1,67 @@
+<div class="comments">
+    <div class="section-head">
+        <text class="t-h2">
+            <text>评论</text>
+            <span class="hint"><text>@(Total > 0 ? Fmt.Count(Total) : _items.Count)</text></span>
+        </text>
+    </div>
+    @foreach (var c in _items)
+    {
+        <div class="comment">
+            <img src="@Fmt.Face(c.Face)" alt="" />
+            <div>
+                <div class="c-head">
+                    <text class="t-b">@c.Uname</text>
+                    <span><text>@Fmt.Date(c.Ctime)</text></span>
+                </div>
+                <text class="t-p">@c.Message</text>
+                <div class="c-foot">
+                    <span>
+                        <Icon Document="@Icons.Get("Heart")" Size="12px" />
+                        <text>@Fmt.Count(c.Like)</text>
+                    </span>
+                    @if (c.Count > 0)
+                    {
+                        <span><text>@c.Count 条回复</text></span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    @if (Loading && _items.Count == 0)
+    {
+        <div class="loading-tail">
+            <Icon Document="@Icons.Get("Loader2")" Size="15px" />
+            <text>正在加载评论</text>
+        </div>
+    }
+    @if (!Loading && _items.Count == 0)
+    {
+        <text class="t-p hint">还没有评论</text>
+    }
+    @if (More && _items.Count > 0)
+    {
+        <AwAUI.UI.Button class="btn-el btn small more-comments" disabled="@Loading" @onclick="@(() => OnMore?.Invoke())">
+            @if (Loading)
+            {
+                <Icon Document="@Icons.Get("Loader2")" Size="13px" />
+            }
+            <text>加载更多评论</text>
+        </AwAUI.UI.Button>
+    }
+</div>
+
+@code {
+    private List<Comment> _items = new();
+
+    public List<Comment> Items
+    {
+        get => _items;
+        set => _items = value ?? new List<Comment>();
+    }
+
+    public long Total { get; set; }
+    public bool More { get; set; }
+    public bool Loading { get; set; }
+    public Action? OnMore { get; set; }
+}

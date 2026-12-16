@@ -1,0 +1,30 @@
+@code {
+    // Danmaku settings panel used by the video page (the Go app's
+    // DanmakuSettingsModal.tsx). Self-contained: it renders the shared
+    // SettingsForm bodies, so the settings page and the player never diverge.
+
+    // Whether the veil + panel are mounted.
+    public bool Open { get; set; }
+
+    // Invoked by the veil, the close button, and Escape.
+    public Action? OnClose { get; set; }
+
+    // Live rooms keep their own danmaku rules (liveDanmaku vs danmaku).
+    public bool Live { get; set; }
+
+    private void Close() => OnClose?.Invoke();
+
+    private void Stop(PointerEvent e) => e.StopPropagation();
+}
+
+@if (Open)
+{
+  <div class="modal-veil" @onclick="Close">
+    <div class="modal danmaku-modal" @onclick="Stop">
+      <AwAUI.UI.Button class="btn-el compose-close" @onclick="Close">
+        <Icon Document="@Icons.Get("X")" Size="16px" />
+      </AwAUI.UI.Button>
+      <SettingsForm Section="@(Live ? "live-danmaku" : "danmaku-form")" />
+    </div>
+  </div>
+}

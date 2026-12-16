@@ -1,0 +1,598 @@
+<div @ref="_bar" class="@TitleBarClass" @onpointerdown="DragDown">
+  @if (!UseWindowsChrome)
+  {
+    <div class="window-lights">
+      <AwAUI.UI.Button class="btn-el light close" title="关闭" @onclick="@(() => CloseWindow())"></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el light min" title="最小化" @onclick="@(() => MinimizeWindow())"></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el light max" title="最大化" @onclick="@(() => ToggleMaximize())"></AwAUI.UI.Button>
+    </div>
+  }
+
+  <div class="brand" @ondoubletap="ToggleMaximize">
+    <span class="brand-mark">B</span>
+    <span>BiliAwA</span>
+  </div>
+
+  <div class="@(_searching.Value ? "tb-back sb-hide" : "tb-back")">
+    @if (Router.Current.Value.Name == "video" || (Router.Current.Value.Name == "live" && Router.Current.Value.Part(1) is not null))
+    {
+      <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" @onclick="@(() => Back())">
+        <Icon Document="@Icons.Get("ArrowLeft")" Size="15px" />
+      </AwAUI.UI.Button>
+    }
+  </div>
+
+  <div class="@(_searching.Value ? "tb-slot tb-slot-anim on sb-hide" : "tb-slot tb-slot-anim on")">
+    <div class="tb-host">
+      @if (Router.Current.Value.Name == "home")
+      {
+        <Tabs Items="@_tabs" Value="@HomeTab" Changed="OnHomeTab" />
+      }
+    </div>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="@(_searching.Value ? "tb-slot tb-slot-right tb-slot-anim on sb-hide" : "tb-slot tb-slot-right tb-slot-anim on")">
+    <div class="tb-host">
+      @if (Router.Current.Value.Name == "dynamic")
+      {
+        <div class="seg">
+          @foreach (var (key, label) in _filters)
+          {
+            <AwAUI.UI.Button class="@("btn-el" + (AppState.DynamicFilter.Value == key ? " on" : ""))" @onclick="@(() => AppState.DynamicFilter.Value = key)">@label</AwAUI.UI.Button>
+          }
+        </div>
+      }
+    </div>
+  </div>
+
+  <div @ref="_box" class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()">
+    <div @ref="_pill" class="@(_searching.Value ? "search-pill sp-big" : "search-pill")">
+      <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
+        <Icon Document="@Icons.Get("Search")" Size="14px" />
+      </AwAUI.UI.Button>
+      <input @ref="_input" @bind="_text" placeholder="搜索视频、番剧、UP 主…"
+             @onfocus="@(_ => OpenSearch())"
+             @onkeydown="OnSearchKey" />
+    </div>
+
+    @if (_open.Value)
+    {
+      <div class="search-pop" style="@($"background:{(AppState.IsDark ? "rgba(22,23,32,0.97)" : "rgba(255,255,255,0.97)")};border:1px solid {(AppState.IsDark ? "rgba(255,255,255,0.09)" : "rgba(10,12,20,0.09)")};")">
+        @if (_picks.Value.Count > 0)
+        {
+          <div class="sp-sec">
+            <div class="sp-head">
+              <span class="sp-head-label">
+                <Icon Document="@Icons.Get("History")" Size="12px" />
+                <text>搜索历史</text>
+              </span>
+              <AwAUI.UI.Button class="btn-el sp-clear" title="清空搜索历史" @onclick="@(() => ClearHistory())">
+                <Icon Document="@Icons.Get("Trash2")" Size="12px" />
+              </AwAUI.UI.Button>
+            </div>
+            <div class="sp-chips">
+              @for (var i = 0; i < _picks.Value.Count; i++)
+              {
+                var chipIndex = i;
+                var h = _picks.Value[chipIndex];
+                <AwAUI.UI.Button class="btn-el sp-chip" title="@h" style="@ChipStyle(chipIndex)"
+                                @onpointerenter="@(() => _chipHover.Enter(chipIndex))"
+                                @onpointerleave="@(() => _chipHover.Leave(chipIndex))"
+                                @onclick="@(() => Go(h))"><span class="sp-chip-text">@h</span></AwAUI.UI.Button>
+              }
+            </div>
+          </div>
+        }
+        <div class="sp-sec">
+          <div class="sp-head">
+            <span class="sp-head-label">
+              <Icon Document="@Icons.Get("Flame")" Size="12px" />
+              <text>bilibili 热搜</text>
+            </span>
+            <AwAUI.UI.Button class="btn-el sp-clear sp-clear-text" title="搜索" @onclick="@(() => _input.Current?.Focus())">
+              <span class="hint">搜索</span>
+            </AwAUI.UI.Button>
+          </div>
+          @if (_hot.Value is null)
+          {
+            <text class="hint sp-loading">正在拉取热搜…</text>
+          }
+          else if (_hot.Value!.Count == 0)
+          {
+            <text class="hint sp-loading">热搜暂时拉取不到</text>
+          }
+          else
+          {
+            <div class="sp-hot">
+              @for (var i = 0; i < _hot.Value!.Count; i++)
+              {
+                var rowIndex = i;
+                var h = _hot.Value![i];
+                <AwAUI.UI.Button class="btn-el sp-hot-row" title="@h.Name" style="@HotRowStyle(rowIndex)"
+                                @onpointerenter="@(() => _hotHover.Enter(rowIndex))"
+                                @onpointerleave="@(() => _hotHover.Leave(rowIndex))"
+                                @onclick="@(() => Go(h.Name))">
+                  <text class="@(i < 3 ? "sp-hot-num sp-hot-num-hot" : "sp-hot-num")">@(i + 1)</text>
+                  <span class="sp-hot-name">@h.Name</span>
+                </AwAUI.UI.Button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+      <div class="search-veil" @onclick="@(() => CloseSearch())"></div>
+    }
+  </div>
+
+  @if (UseWindowsChrome)
+  {
+    <!-- Caption controls stay at the right edge, above the search overlay. -->
+    <div class="win-caption">
+      <AwAUI.UI.Button class="btn-el win-btn win-min" title="最小化" @onclick="@(() => MinimizeWindow())">
+        <Icon Document="@Icons.Get("CaptionMin")" Size="10px" />
+      </AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el win-btn win-max" title="@(_maximized.Value ? "还原" : "最大化")" @onclick="@(() => ToggleMaximize())">
+        @if (_maximized.Value)
+        {
+          <Icon Document="@Icons.Get("CaptionRestore")" Size="10px" />
+        }
+        else
+        {
+          <Icon Document="@Icons.Get("CaptionMax")" Size="10px" />
+        }
+      </AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el win-btn win-close" title="关闭" @onclick="@(() => CloseWindow())">
+        <Icon Document="@Icons.Get("CaptionClose")" Size="10px" />
+      </AwAUI.UI.Button>
+    </div>
+  }
+</div>
+
+@code {
+    // types from AwAUI.Platform (WindowState) are referenced fully qualified below
+    // ReSharper disable once UnusedMember.Local
+    // window chrome
+    private readonly State<bool> _dummy = new(false);
+    // Static so the query survives Shell re-renders: Shell rebuilds its children, and a
+    // per-instance State would reset while the mounted input keeps showing the old text.
+    private static readonly State<string> _text = new("");
+    private static readonly State<bool> _open = new(false);
+    // searching mirrors _open onto the titlebar so the search box can take over
+    // the bar (centered 620px pill, slots faded out). Static for the same reason
+    // as _text/_open: Shell rebuilds children and per-instance state would reset.
+    private static readonly State<bool> _searching = new(false);
+    private readonly Ref<Element> _input = new();
+    private readonly Ref<Element> _bar = new();
+    private readonly Ref<Element> _box = new();
+    private readonly Ref<Element> _pill = new();
+    // Windows uses right-aligned caption controls instead of the macOS traffic lights.
+    // The maximize glyph follows the live window state (Snap, Win+Up, double-click).
+    private static bool UseWindowsChrome => OperatingSystem.IsWindows();
+    private const double WindowsCaptionWidth = 138;
+    private readonly State<bool> _maximized = new(false);
+    private AwAUI.UI.Window? _captionWindow;
+    private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "") + (UseWindowsChrome ? " titlebar-win" : "");
+    // Geometry for the open/close glide is pushed straight onto the search box
+    // and pill each frame (style overrides, no titlebar rebuild). _searchProgress
+    // runs 0 = right-aligned idle pill, 1 = centered expanded search box.
+    private const double SearchMoveMs = 260;
+    private static readonly TimeSpan SearchFrameStep = TimeSpan.FromMilliseconds(16);
+    private IDisposable? _searchTimer;
+    private Action? _searchTick;
+    private bool _searchAnimating;
+    private bool _searchTargetOpen;
+    private double _searchProgress;
+    private double _searchAnimFrom;
+    private double _searchAnimTarget;
+    private TimeSpan _searchAnimStart;
+    private double _searchIdleLeft = 1074;
+    private double _searchIdleWidth = 230;
+    private double _searchIdlePillHeight = 32;
+    private double _searchClientWidth = 1320;
+    private static bool MotionEnabled => AppState.Settings.Value.Motion;
+    private readonly State<List<string>> _picks = new(new List<string>());
+    private readonly State<List<HotWord>?> _hot = new((List<HotWord>?)null);
+    private readonly HoverAnimator _chipHover = new();
+    private readonly HoverAnimator _hotHover = new();
+
+    private static readonly (string Key, string Label, string Icon)[] HomeTabs =
+    {
+        ("recommend", "推荐", "Sparkles"),
+        ("popular", "热门", "Flame"),
+        ("bangumi", "追番", "Tv"),
+        ("cinema", "影视", "Clapperboard"),
+        ("channel", "频道", "LayoutGrid"),
+    };
+
+    private readonly (string Key, string Label)[] _filters = { ("all", "全部"), ("video", "视频"), ("image", "图文") };
+
+    // Built at field-init time: OnMount assignments do not trigger a render, and the
+    // titlebar only re-renders on route changes, so a lazy build would leave the
+    // home tabs invisible until the first navigation.
+    private readonly Tabs.Item[] _tabs = HomeTabs
+        .Select(t => new Tabs.Item { Key = t.Key, Label = t.Label, Icon = t.Icon })
+        .ToArray();
+    private string HomeTab => Router.Current.Value.Get("tab") ?? "recommend";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _picks.Value = LoadHistory();
+        _searching.Value = _open.Value;
+        if (UseWindowsChrome && HostWindow is { } captionWindow)
+        {
+            _captionWindow = captionWindow;
+            _maximized.Value = captionWindow.IsMaximized;
+            captionWindow.StateChanged += OnWindowStateChanged;
+        }
+        Router.Changed += OnRouteChanged;
+        Root.Input.PreviewKeyDown += OnPreviewKey;
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_captionWindow is { } captionWindow)
+        {
+            captionWindow.StateChanged -= OnWindowStateChanged;
+            _captionWindow = null;
+        }
+        Router.Changed -= OnRouteChanged;
+        Root.Input.PreviewKeyDown -= OnPreviewKey;
+        StopSearchMotion();
+        ClearSearchOverrides();
+        _chipHover.Dispose();
+        _hotHover.Dispose();
+        base.OnUnmount();
+    }
+
+    // Cmd/Ctrl+F opens the centered search (refocusing the input); Escape closes
+    // it from anywhere, matching the reference titlebar.
+    private void OnPreviewKey(KeyEvent e)
+    {
+        if (e.HasPrimaryModifier && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenSearch();
+            _input.Current?.Focus();
+        }
+        else if (Keys.IsEscape(e) && (_open.Value || _searching.Value))
+        {
+            CloseSearch();
+        }
+    }
+
+    private void OpenSearch()
+    {
+        LoadHot();
+        if (_searching.Value)
+        {
+            // Interrupted on the way back: glide forward again from where it is.
+            if (_searchAnimating && !_searchTargetOpen) RetargetSearchMotion(true);
+            else if (!_searchAnimating) _open.Value = true;
+            return;
+        }
+
+        // Capture the idle pill geometry. The right edge is pinned to the
+        // titlebar edge, so idleLeft slides with the window width.
+        var clientW = (double)(HostWindow?.ClientSize.Width ?? 1320);
+        var boxRect = _box.Current?.GetBoundingClientRect() ?? default;
+        var barRect = _bar.Current?.GetBoundingClientRect() ?? default;
+        var pillRect = _pill.Current?.GetBoundingClientRect() ?? default;
+        var idleW = boxRect.Width > 1 ? (double)boxRect.Width : 230;
+        var idleLeft = boxRect.Width > 1 && barRect.Width > 1
+            ? (double)boxRect.X - (double)barRect.X
+            : clientW - 16 - (UseWindowsChrome ? WindowsCaptionWidth : 0) - idleW;
+        _searchClientWidth = clientW;
+        _searchIdleWidth = idleW;
+        _searchIdleLeft = idleLeft;
+        _searchIdlePillHeight = pillRect.Height > 1 ? (double)pillRect.Height : 32;
+        _searchProgress = 0;
+
+        if (!MotionEnabled || Root?.Clock is null)
+        {
+            _open.Value = true;
+            _searching.Value = true;
+            return;
+        }
+
+        _searching.Value = true;
+        _searchAnimating = true;
+        _searchTargetOpen = true;
+        // The expanded layout commits during this pass. Pin the box back onto
+        // its idle geometry right after layout, before paint, then glide open.
+        Root.RequestAfterLayout(() =>
+        {
+            if (!IsMounted || !_searchAnimating || !_searchTargetOpen) return;
+            ApplySearchGeometry(0);
+            RetargetSearchMotion(true);
+        });
+    }
+
+    // Centered geometry computed from the live client width. The stylesheet-only
+    // path (left:50% + margin-left:-310px) mis-centered on this backend, so the
+    // style is emitted inline from the actual window size.
+    private string SearchBoxStyle()
+    {
+        if (!_searching.Value) return "";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var clientW = HostWindow?.ClientSize.Width ?? 1320;
+        var w = Math.Min(620.0, clientW * 0.68);
+        var left = (clientW - w) / 2;
+        return $"position:absolute; left:{left.ToString("0", inv)}px; top:0; bottom:0; width:{w.ToString("0", inv)}px; display:flex; align-items:center; z-index:40;";
+    }
+
+    private void CloseSearch()
+    {
+        ResetHover();
+        _input.Current?.Blur();
+        _open.Value = false;
+        if (!_searching.Value) return;
+        if (_searchAnimating && !_searchTargetOpen) return;
+        if (!MotionEnabled || Root?.Clock is null)
+        {
+            FinishSearchClosed();
+            return;
+        }
+        // Glide back down to the pill; idle layout returns when it lands.
+        RetargetSearchMotion(false);
+    }
+
+    private void RetargetSearchMotion(bool open)
+    {
+        var clock = Root?.Clock;
+        if (clock is null)
+        {
+            CompleteSearchMotion(open);
+            return;
+        }
+        _searchTargetOpen = open;
+        _searchAnimating = true;
+        _searchAnimFrom = _searchProgress;
+        _searchAnimTarget = open ? 1 : 0;
+        _searchAnimStart = clock.Now;
+        _searchTick ??= OnSearchMotionTick;
+        if (_searchTimer is null) _searchTimer = clock.Schedule(SearchFrameStep, _searchTick);
+    }
+
+    private void OnSearchMotionTick()
+    {
+        _searchTimer = null;
+        if (!IsMounted || Root?.Clock is not { } clock)
+        {
+            _searchAnimating = false;
+            return;
+        }
+        var elapsed = (clock.Now - _searchAnimStart).TotalMilliseconds;
+        var linear = Math.Clamp(elapsed / SearchMoveMs, 0.0, 1.0);
+        // Ease-out cubic: quick launch out of the pill, soft landing.
+        var eased = 1.0 - Math.Pow(1.0 - linear, 3.0);
+        _searchProgress = _searchAnimFrom + (_searchAnimTarget - _searchAnimFrom) * eased;
+        ApplySearchGeometry(_searchProgress);
+        if (linear >= 1.0)
+        {
+            _searchProgress = _searchAnimTarget;
+            CompleteSearchMotion(_searchTargetOpen);
+            return;
+        }
+        _searchTimer = clock.Schedule(SearchFrameStep, _searchTick!);
+    }
+
+    private void CompleteSearchMotion(bool open)
+    {
+        StopSearchMotion();
+        if (open)
+        {
+            _searchProgress = 1;
+            // Same geometry as the expanded inline style, so the dropdown can
+            // appear and the overrides drop without a visible jump.
+            _open.Value = true;
+            ClearSearchOverrides();
+            return;
+        }
+        FinishSearchClosed();
+    }
+
+    private void FinishSearchClosed()
+    {
+        StopSearchMotion();
+        _searchProgress = 0;
+        _open.Value = false;
+        if (_searching.Value) _searching.Value = false;
+        ClearSearchOverrides();
+    }
+
+    private void StopSearchMotion()
+    {
+        _searchTimer?.Dispose();
+        _searchTimer = null;
+        _searchAnimating = false;
+    }
+
+    private void ClearSearchOverrides()
+    {
+        _box.Current?.SetStyleOverride("left", null);
+        _box.Current?.SetStyleOverride("width", null);
+        _pill.Current?.SetStyleOverride("height", null);
+    }
+
+    private void ApplySearchGeometry(double t)
+    {
+        var box = _box.Current;
+        if (box is not { IsAttached: true }) return;
+        var clientW = (double)(HostWindow?.ClientSize.Width ?? _searchClientWidth);
+        var idleWidth = _searchIdleWidth;
+        var idleLeft = _searchIdleLeft + (clientW - _searchClientWidth);
+        var expandedWidth = Math.Min(620.0, clientW * 0.68);
+        var expandedLeft = (clientW - expandedWidth) / 2.0;
+        var left = idleLeft + (expandedLeft - idleLeft) * t;
+        var width = idleWidth + (expandedWidth - idleWidth) * t;
+        box.SetStyleOverride("left", Px(left));
+        box.SetStyleOverride("width", Px(width));
+        if (_pill.Current is { IsAttached: true } pill)
+        {
+            var height = _searchIdlePillHeight + (36.0 - _searchIdlePillHeight) * t;
+            pill.SetStyleOverride("height", Px(height));
+        }
+    }
+
+    private static string Px(double value) =>
+        value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
+
+    // AwAUI's stylesheet transitions run on the render pipeline clock, which does
+    // not advance hover fades reliably in this host. The two list animators emit
+    // interpolated inline colours per frame instead (see HoverAnimator).
+    private string ChipStyle(int index) => HoverPaint.Chip(_chipHover.Progress(index));
+
+    private string HotRowStyle(int index) => HoverPaint.HotRow(_hotHover.Progress(index));
+
+    private void ResetHover()
+    {
+        _chipHover.Reset();
+        _hotHover.Reset();
+    }
+
+    private void LoadHot()
+    {
+        if (_hot.Value is not null) return;
+        _ = LoadHotAsync();
+    }
+
+    private async Task LoadHotAsync()
+    {
+        try
+        {
+            var list = await AppServices.Bili.HotWords();
+            _hot.Value = list?.Take(10).ToList() ?? new List<HotWord>();
+        }
+        catch
+        {
+            _hot.Value = new List<HotWord>();
+        }
+    }
+
+    private void OnRouteChanged()
+    {
+        var route = Router.Current.Value;
+        if (route.Name == "search") _text.Value = route.Get("q") ?? "";
+        _open.Value = false;
+        ResetHover();
+        if (!_searching.Value) return;
+        if (_searchAnimating && !_searchTargetOpen) return;
+        if (MotionEnabled && Root?.Clock is not null) RetargetSearchMotion(false);
+        else FinishSearchClosed();
+    }
+
+    private void OnHomeTab(string key) => Router.Replace("/home?tab=" + key);
+
+    private void OnInput(InputEvent e) => _text.Value = e.Value ?? "";
+
+    private void OnSearchKey(KeyEvent e)
+    {
+        if (Keys.IsEscape(e))
+        {
+            CloseSearch();
+            return;
+        }
+        // Enter normally arrives as a native submit, but the webview does not always
+        // raise one for a bare <input>, so it is handled here too.
+        if (Keys.IsEnter(e)) Go(_text.Value);
+    }
+
+    /// <summary>Enter on an AwAUI input arrives as the native submit event, not as
+    /// a keydown, so the search box listens here.</summary>
+
+
+    private void Go(string text)
+    {
+        var query = (text ?? "").Trim();
+        if (query.Length == 0) return;
+        var history = LoadHistory();
+        history.Remove(query);
+        history.Insert(0, query);
+        SaveHistory(history);
+        _picks.Value = history;
+        CloseSearch();
+        Router.Navigate("/search?q=" + Uri.EscapeDataString(query));
+    }
+
+    private void ClearHistory()
+    {
+        SaveHistory(new List<string>());
+        _picks.Value = new List<string>();
+    }
+
+    private static string HistoryPath => Path.Combine(AppServices.DataDir, "search-history.json");
+
+    private static List<string> LoadHistory()
+    {
+        try
+        {
+            if (!File.Exists(HistoryPath)) return new List<string>();
+            var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(File.ReadAllText(HistoryPath));
+            return (list ?? new List<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Take(10).ToList();
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
+    private static void SaveHistory(List<string> list)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppServices.DataDir);
+            File.WriteAllText(HistoryPath, System.Text.Json.JsonSerializer.Serialize(list.Take(10).ToList()));
+        }
+        catch
+        {
+            // storage disabled
+        }
+    }
+
+    // window chrome ---------------------------------------------------------
+
+    // Native move: AppKit owns the drag loop, so there is no round trip through
+    // window-local pointer coordinates while the window itself is moving.
+    private void DragDown(PointerEvent e)
+    {
+        if (!e.IsPrimary || HostWindow is null) return;
+        // While searching, the centered box and its veil own pointer input.
+        if (_searching.Value) return;
+        // Pressing on a button / input inside the titlebar must not move the window:
+        // walk up from the target and bail if interactive chrome is in the way.
+        for (var el = e.Target; el is not null; el = el.Parent)
+        {
+            var tag = (el.Tag ?? "").ToLowerInvariant();
+            if (tag is "button" or "input" or "textarea" or "select" or "a") return;
+            if ((el.ClassName ?? "").Contains("btn-el")) return;
+            if (el.Parent is null) break;
+        }
+        HostWindow?.BeginDragMove();
+    }
+
+    private void OnWindowStateChanged(AwAUI.UI.Window window)
+    {
+        var maximized = window.IsMaximized;
+        if (_maximized.Value != maximized) _maximized.Value = maximized;
+    }
+
+    private void CloseWindow() => HostWindow?.Close();
+
+    private void MinimizeWindow()
+    {
+        if (HostWindow is not null) HostWindow.WindowState = AwAUI.Platform.WindowState.Minimized;
+    }
+
+    private void ToggleMaximize()
+    {
+        if (HostWindow is null) return;
+        HostWindow.WindowState = HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized
+            ? AwAUI.Platform.WindowState.Normal
+            : AwAUI.Platform.WindowState.Maximized;
+        _maximized.Value = HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized;
+    }
+
+    private void Back() => Router.Back();
+}

@@ -1,0 +1,15 @@
+<div class="@(Poster ? "grid poster-grid" : "grid")">
+  @for (var i = 0; i < Count; i++)
+  {
+    <div class="sk-card">
+      <div class="@($"sk {(Poster ? "poster" : "thumb")}")"></div>
+      <div class="sk line"></div>
+      <div class="sk line short"></div>
+    </div>
+  }
+</div>
+
+@code {
+    public int Count { get; set; } = 12;
+    public bool Poster { get; set; }
+}

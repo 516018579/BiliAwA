@@ -1,0 +1,207 @@
+/* AwAUI desktop CSS gaps.
+   The macOS backend implements neither `aspect-ratio` nor percentage padding
+   ratios, so every cover that relied on one renders with the image's intrinsic
+   height. Fixed heights keep grids aligned. */
+
+.card .thumb { height: 172px; }
+.card.poster .thumb { height: 224px; }
+.live-card .thumb { height: 152px; }
+.side-list .card .thumb { width: 148px; height: 92px; }
+.sk-card .sk.thumb { height: 172px; }
+.sk.poster { height: 224px; }
+.channel-card, .channel-sk { width: 100%; height: 162px; }
+.player { height: 480px; }
+.dyn-img { height: 168px; }
+.dyn-repost-video img { height: 47px; }
+.cine-cover { height: 176px; }
+.srch-media .sm-cover { height: 240px; }
+.sv-cover { height: 132px; }
+.mc-poster { height: 240px; }
+.vt-cover { height: 132px; }
+
+/* Text inside plain divs does not inherit the shell colour on this backend. */
+.card .title { color: var(--text); }
+.card .title { font-size: 13.8px; }
+.rank-title, .cine-title, .channel-meta .t-strong, .week-head .t-b { color: var(--text); }
+
+/* Entrance animations leave freshly-mounted cards dimmed on some frames. */
+.card, .hero { animation: none; }
+
+/* AwAUI buttons top-align their label when a fixed height is smaller than the
+   control's internal padding; let the content size the button instead. */
+.btn { height: auto !important; min-height: 34px; padding: 6px 15px; line-height: 1.35; }
+.btn.small { min-height: 30px; padding: 4px 12px; }
+.btn.large { min-height: 46px; padding: 10px 22px; }
+.btn.primary { box-shadow: 0 6px 16px -6px var(--accent-glow); }
+.seg-btn, .seg > * { height: auto !important; min-height: 30px; padding: 5px 12px; line-height: 1.3; }
+
+/* ---------- text clamp fallback ----------
+   The backend CSS engine does not implement -webkit-line-clamp / display:-webkit-box,
+   so every clamped title would paint as one unclipped line. Approximate each clamp
+   with a block box of a fixed pixel height (line count x line box). */
+.hero .t-h1 { display: block; overflow: hidden; max-height: 92px; }
+.card .title { display: block; overflow: hidden; max-height: 42px; }
+.card.poster .title { display: block; overflow: hidden; max-height: 22px; }
+.side-list .card .title { display: block; overflow: hidden; max-height: 40px; }
+.desc.collapsed { display: block; overflow: hidden; max-height: 60px; }
+.dyn-text.clamp { display: block; overflow: hidden; max-height: 119px; }
+.dyn-repost-video span { display: block; overflow: hidden; max-height: 38px; }
+.compose-quote { display: block; overflow: hidden; max-height: 56px; }
+.rank-title { display: block; overflow: hidden; max-height: 42px; }
+.cine-hero .t-p { display: block; overflow: hidden; max-height: 40px; }
+.ut-sign { display: block; overflow: hidden; max-height: 38px; }
+.dm-popup-row .dm-text { display: block; overflow: hidden; max-height: 38px; }
+.srch-media .sm-title { display: block; overflow: hidden; max-height: 21px; }
+.srch-media .sm-desc { display: block; overflow: hidden; max-height: 18px; }
+.sv-title { display: block; overflow: hidden; max-height: 44px; }
+.sv-desc { display: block; overflow: hidden; max-height: 38px; }
+.vt-title { display: block; overflow: hidden; max-height: 38px; line-height: 19px; }
+.mc-title { display: block; overflow: hidden; max-height: 44px; }
+
+/* ---------- search media card (影视/番剧 result) ----------
+   aspect-ratio + percentage heights are unsupported, so the poster painted at its
+   intrinsic size and ran under the body copy. Lay the card out as a flex row with a
+   fixed-size poster box instead. */
+.srch-mcard { display: flex; align-items: flex-start; gap: 14px; }
+.mc-poster { width: 96px; height: 132px; flex: none; }
+.mc-poster img { width: 96px; height: 132px; object-fit: cover; }
+.mc-body { flex: 1; min-width: 0; }
+
+/* Buttons are nowrap by default in this backend; card-as-button tiles rely on normal
+   wrapping plus clipping so the title stays inside its column. */
+.srch-vtile,
+.srch-vtile .vt-title,
+.srch-vtile .vt-meta,
+.btn-el,
+.btn-el .title,
+.btn-el .t-p,
+.btn-el .t-sub {
+  white-space: normal;
+}
+.srch-vtile .vt-title { word-break: break-word; }
+.srch-vtile .vt-title { height: 38px; }
+
+/* The media surface mounts before the stream resolves, so the loading card is an
+   overlay on top of it instead of a sibling that would push the page around. */
+.player { position: relative; }
+.player-loading {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 6;
+  border-radius: inherit;
+}
+
+/* Placeholder painted for the single frame before the player host creates its web view. */
+.ph-blank { width: 100%; height: 480px; background: #000; }
+
+
+
+/* ---------- compact video tile (ported from BiliGo app.css) ----------
+   A compact tile is the same DOM as a normal card plus the `compact` class.
+   Placed last so it wins over `.side-list .card` like in the reference sheet. */
+.card.compact {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  max-width: 540px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+.card.compact .thumb { border-radius: 8px; aspect-ratio: 16 / 9; }
+.card.compact .hover-play { display: none; }
+.card.compact .title { margin: 0 0 6px; font-size: 12.5px; line-height: 1.5; -webkit-line-clamp: 2; }
+.card.compact .badge-time { font-size: 10px; }
+
+/* search pill submit affordance */
+.sp-go { width:18px; height:22px; padding:0; margin:0; border:none; background:transparent; color:var(--muted); }
+.sp-go:hover { color:var(--text); }
+
+/* The window is borderless (WindowDecorations.None), so no native traffic lights
+   exist and the 92px reserve left for them in app.css only pushed our own dots
+   inward. Sit them where macOS puts the real ones: 16px from the window edge. */
+.titlebar { padding: 0 16px 0 16px; }
+/* Windows reserves the trailing 138px for its three caption buttons. */
+.titlebar-win { padding-right: 138px; }
+
+/* dynamic video row: absolute placement inside a fixed 112px body keeps the
+   cover, title and play count aligned the way the reference lays them out. */
+.dyv { position: relative; height: 132px; }
+.dyv-cover { position: absolute; left: 10px; top: 10px; width: 200px; height: 112px; }
+.dyv-body { position: absolute; left: 224px; right: 10px; top: 10px; height: 112px; display: block; padding: 0; }
+.dyv-title { position: absolute; left: 0; top: 0; right: 0; display: block; overflow: hidden; max-height: 43px; font-size: 14.5px; line-height: 1.45; }
+.dyv-desc { position: absolute; left: 0; top: 47px; right: 0; display: block; overflow: hidden; max-height: 37px; }
+.dyv-meta { position: absolute; left: 0; bottom: 0; right: 0; margin: 0; }
+
+/* --- search media card footer: inline score + vip corner badge --- */
+.mc-title { color: var(--text); }
+.mcScoreEm { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-3); margin-right: 4px; }
+.mcScoreUnit { font-style: normal; font-size: 10.5px; font-weight: 600; margin-left: 1px; }
+.mcEpVip { position: absolute; top: -5px; right: -4px; font-size: 8px; line-height: 1; padding: 1.5px 2.5px; border-radius: 4px; background: #fb7299; color: #fff; font-weight: 800; }
+
+.srch-mcard { color: var(--text); }
+
+/* score line must stay on one row: engine lays block children vertically otherwise */
+.mc-score { display: flex !important; flex-direction: row; align-items: baseline; gap: 0; }
+
+/* --- settings slider (appearance) drawn natively: 150x4 track, accent fill, 15px ring thumb --- */
+.range-wrap2 { position: relative; display: flex; flex-direction: row; align-items: center; gap: 10px; width: 240px; height: 24px; flex: none; }
+.range-track2 { position: relative; width: 174px; height: 4px; padding: 0; border-radius: 2px; background: #3b3f48; flex: none; }
+.range-fill2 { position: absolute; left: 0; top: 0; height: 4px; border-radius: 4px; background: var(--accent); }
+.range-thumb2 { position: absolute; top: 2px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.range-val2 { width: 56px; text-align: right; font-size: 11.5px; color: var(--text-2); flex: none; }
+.about-info { display: flex; flex-direction: column; gap: 2px; }
+.panel p.hint { margin: 0; }
+.textarea { height: 82px; min-height: 82px; padding: 9px 11px; line-height: 1.6; }
+.spin { display: inline-flex; }
+.field-stack .cdn-row .name { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
+.range-fill2 { pointer-events: none; }
+.range-thumb2 { pointer-events: none; }
+.about-note { margin-top: 18px; }
+
+/* Reference typography outside .section-head: plain body text, not the dim hint chip. */
+.panel > .hint { font-size: 13px; line-height: 1.65; color: var(--text); }
+.about-note { margin-top: 18px; font-size: 13px; line-height: 1.65; color: var(--text); }
+/* Explicit line boxes: match WebKit/PingFang intrinsic line height inside rows. */
+.field .label .t-b { line-height: 1.4; }
+.cdn-row { line-height: 1.4; }
+.field .control .btn-el { line-height: 1.4; }
+
+/* ---------- video rail (默认 web 布局) ----------
+   The reference default web page renders plain (non-compact) VideoTiles in
+   .side-list: a two-column grid where thumb sits col1/row1, title-row col2/row1
+   and the author/meta row auto-flows below the thumbnail. This engine reserves
+   an extra 38px above every custom-component card in that flex column; cancel
+   it so first card and 14px gaps match the reference (card pitch 134px). The
+   title-row keeps its normal 10px top margin (glyph rows line up with BiliGo). */
+.side-list .card { margin-top: -40px; }
+.side-list .card .title { font-size: 12.6px; line-height: 1.45; max-height: 37px; color: var(--text); }
+.side-list .card .sub { height: 16px; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); }
+
+/* subbar buttons render a few pixels taller on this text engine than in the reference WebKit build. */
+.subbar-item { padding: 5.5px 15px; }
+
+/* ---------- titlebar search: centered take-over + dropdown ----------
+   Single-class rules only: the backend drops compound/descendant selectors,
+   which is why .titlebar.searching .search-box never centered. TitleBar.awaui
+   toggles sb-open / sb-hide / sp-big while searching instead. */
+.sb-hide { opacity: 0; }
+.sb-open { position: absolute; left: 50%; top: 0; bottom: 0; width: 620px; margin-left: 0; transform: none !important; display: flex; align-items: center; z-index: 40; }
+.sp-big { width: 100%; height: 36px; background: var(--panel-2); border-color: var(--line-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-pop { top: 50px; left: 0; right: 0; padding: 14px; display: flex; flex-direction: column; gap: 14px; border-radius: 18px; background: var(--panel-solid); border: 1px solid var(--line); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 30px 70px -20px rgba(0, 0, 0, 0.5); animation: none; }
+.sp-sec { display: flex; flex-direction: column; gap: 8px; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; color: var(--text-3); }
+.sp-head-label { display: inline-flex; align-items: center; gap: 5px; }
+.sp-clear-text { font-size: 10.5px; letter-spacing: 0; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-chip { display: inline-flex; align-items: center; justify-content: flex-start; max-width: 150px; padding: 6px 11px; border-radius: 10px; font-size: 11.5px; color: var(--text-2); background: var(--panel-2); border: 1px solid transparent; overflow: hidden; white-space: nowrap; }
+.sp-chip-text { display: block; flex: 0 1 auto; min-width: 0; max-width: 126px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-chip:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-a30); }
+.sp-hot { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+.sp-hot-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 12px; color: var(--text-2); text-align: left; }
+.sp-hot-row:hover { background: var(--panel-2); color: var(--text); }
+.sp-hot-num { flex: none; width: 16px; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--text-3); }
+.sp-hot-num-hot { color: #ff7a59; }
+.sp-hot-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

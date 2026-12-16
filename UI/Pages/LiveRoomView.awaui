@@ -1,0 +1,431 @@
+@if (_error.Value.Length > 0 && _play.Value is null)
+{
+  <div class="page">
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("Radio")" Size="24px" />
+      </div>
+      <text class="t-h3">直播间暂不可用</text>
+      <text class="t-p">@_error.Value</text>
+      <AwAUI.UI.Button class="btn-el btn small" @onclick="Reconnect"><text>重新连接</text></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el btn small ghost" @onclick="BackToHub"><text>返回直播列表</text></AwAUI.UI.Button>
+    </div>
+  </div>
+}
+else
+{
+  <div class="page live-page">
+    <div class="live-main">
+      @if (_play.Value != null)
+      {
+        <div class="@(Rounded ? "player" : "player flat-corners")">
+          <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" LiveRoom="@true" CornerRadius="@PlayerRadius" />
+        </div>
+      }
+      else
+      {
+        <div class="player player-loading">
+          <span class="spin">
+            <Icon Document="@Icons.Get("Loader2")" Size="26px" />
+          </span>
+          <text>正在连接直播间…</text>
+        </div>
+      }
+
+      <div class="live-head">
+        <div>
+          <div class="t-h1">
+            <text>@TitleText</text>
+            @if (_room.Value is { } rt && rt.LiveStatus != 1)
+            {
+              <span class="chip">未开播</span>
+            }
+          </div>
+          <div class="live-sub">
+            @if (_room.Value is { } ru && !string.IsNullOrEmpty(ru.Uname))
+            {
+              <span class="up-chip">
+                <img src="@Fmt.Face(ru.Face)" alt="" />
+                <text class="t-b">@ru.Uname</text>
+              </span>
+            }
+            @if (_room.Value is { } ra && !string.IsNullOrEmpty(ra.AreaName))
+            {
+              <span class="chip">@ra.AreaName</span>
+            }
+            <span class="chip">人气 @Fmt.Count(_room.Value?.Online ?? 0)</span>
+          </div>
+        </div>
+        <div class="grow"></div>
+        <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="OpenWeb">
+          <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+          <text>网页打开</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+
+    @if (_roomId > 0)
+    {
+      <LiveChatPanel />
+    }
+
+    <DanmakuSettingsModal Open="@_dmOpen.Value" Live="@true" OnClose="CloseDanmakuPanel" />
+  </div>
+}
+
+@code {
+    // Port of BiliGo src/pages/Live.tsx. The stream itself plays in the shared WebView2
+    // player (Player/player.html, isLive mode). The socket drives both the chat transcript
+    // (LiveChatPanel) and the danmaku canvas over the video (PlayerHost.PushLiveDanmaku).
+    private readonly State<LiveRoom?> _room = new((LiveRoom?)null);
+    private readonly State<PlayResult?> _play = new((PlayResult?)null);
+    private readonly State<string> _error = new("");
+    private readonly State<bool> _dmOpen = new(false);
+
+    private string _loadJson = "";
+    private long _roomId;
+
+    // The websocket publishes on a worker thread. Batch there, then hand the strings to the
+    // player on the UI thread so the native web view is never touched from the socket thread.
+    private readonly object _danmakuMu = new();
+    private readonly Queue<LiveMsg> _danmakuPending = new();
+    private readonly Queue<LiveMsg> _superChatPending = new();
+    private const int MaxPendingDanmaku = 240;
+    private const int MaxPendingSuperChat = 100;
+    private SynchronizationContext? _danmakuSync;
+    private Timer? _danmakuTimer;
+
+    private bool Rounded => AppState.Settings.Value.Player.RoundedCorners;
+    private float PlayerRadius => Rounded ? 24f : 0f;
+    private string TitleText => _room.Value?.Title ?? "直播间";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        Router.Changed += OnRouteChanged;
+        var roomId = RoomIdFromRoute();
+        if (roomId <= 0) return;
+        _roomId = roomId;
+        _danmakuSync = SynchronizationContext.Current;
+        AppServices.LiveMessage += OnLiveMessage;
+        _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
+        _ = LoadAsync(roomId);
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRouteChanged;
+        AppServices.LiveMessage -= OnLiveMessage;
+        _danmakuTimer?.Dispose();
+        _danmakuTimer = null;
+        lock (_danmakuMu)
+        {
+            _danmakuPending.Clear();
+            _superChatPending.Clear();
+        }
+        base.OnUnmount();
+    }
+
+    private static long RoomIdFromRoute()
+    {
+        var part = Router.Current.Value.Part(1);
+        return long.TryParse(part, out var id) ? id : 0;
+    }
+
+    private void OnRouteChanged()
+    {
+        var next = RoomIdFromRoute();
+        if (next == _roomId) return;
+        _roomId = next;
+        _room.Value = null;
+        _play.Value = null;
+        _error.Value = "";
+        _loadJson = "";
+        lock (_danmakuMu)
+        {
+            _danmakuPending.Clear();
+            _superChatPending.Clear();
+        }
+        Invalidate();
+        if (next > 0) _ = LoadAsync(next);
+    }
+
+    private void OnLiveMessage(LiveMsg msg)
+    {
+        if (msg.Kind == "superchat")
+        {
+            // Super Chats get their own persistent dock on the stage; they are not moving danmaku.
+            lock (_danmakuMu)
+            {
+                if (_superChatPending.Count >= MaxPendingSuperChat) _superChatPending.Dequeue();
+                _superChatPending.Enqueue(msg);
+            }
+            return;
+        }
+        // Ordinary chat (text, picture stickers and inline emote tokens) flies over the video;
+        // other notices stay in the chat list.
+        if (msg.Kind != "chat" || string.IsNullOrEmpty(msg.Text)) return;
+        lock (_danmakuMu)
+        {
+            if (_danmakuPending.Count >= MaxPendingDanmaku) _danmakuPending.Dequeue();
+            _danmakuPending.Enqueue(msg);
+        }
+    }
+
+    private void FlushOutgoing()
+    {
+        if (_danmakuSync is { } sync && SynchronizationContext.Current != sync)
+        {
+            sync.Post(_ => FlushOutgoing(), null);
+            return;
+        }
+        if (!IsMounted || _roomId <= 0 || _play.Value is null) return;
+        FlushDanmaku();
+        FlushSuperChat();
+    }
+
+    private void FlushDanmaku()
+    {
+        if (_danmakuSync is { } sync && SynchronizationContext.Current != sync)
+        {
+            sync.Post(_ => FlushDanmaku(), null);
+            return;
+        }
+        if (!IsMounted || _roomId <= 0 || _play.Value is null) return;
+
+        LiveMsg[]? batch = null;
+        lock (_danmakuMu)
+        {
+            if (_danmakuPending.Count > 0)
+            {
+                batch = _danmakuPending.ToArray();
+                _danmakuPending.Clear();
+            }
+        }
+        if (batch is null) return;
+
+        var json = new System.Text.StringBuilder(batch.Length * 48 + 2);
+        json.Append('[');
+        for (var i = 0; i < batch.Length; i++)
+        {
+            var m = batch[i];
+            if (i > 0) json.Append(',');
+            json.Append("{\"mode\":")
+                .Append(m.Mode.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"size\":")
+                .Append(m.FontSize.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"color\":")
+                .Append(m.Color.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"text\":")
+                .Append(System.Text.Json.JsonSerializer.Serialize(m.Text));
+            if (m.Sticker is { } sticker && IsPicture(sticker.Url))
+            {
+                json.Append(",\"sticker\":");
+                AppendPicture(json, sticker);
+            }
+            else
+            {
+                var parts = LiveEmotes.Split(m);
+                if (parts.Any(p => p.Emote is { } emote && IsPicture(emote.Url)))
+                {
+                    var first = true;
+                    json.Append(",\"parts\":[");
+                    foreach (var part in parts)
+                    {
+                        if (part.Emote is { } image && IsPicture(image.Url))
+                        {
+                            if (!first) json.Append(',');
+                            first = false;
+                            AppendPicture(json, image);
+                        }
+                        else if (part.Text.Length > 0)
+                        {
+                            if (!first) json.Append(',');
+                            first = false;
+                            json.Append("{\"text\":")
+                                .Append(System.Text.Json.JsonSerializer.Serialize(part.Text))
+                                .Append('}');
+                        }
+                    }
+                    json.Append(']');
+                }
+            }
+            json.Append('}');
+        }
+        json.Append(']');
+        PlayerHost.PushLiveDanmaku(json.ToString());
+    }
+
+    private void FlushSuperChat()
+    {
+        LiveMsg[]? batch = null;
+        lock (_danmakuMu)
+        {
+            if (_superChatPending.Count > 0)
+            {
+                batch = _superChatPending.ToArray();
+                _superChatPending.Clear();
+            }
+        }
+        if (batch is null) return;
+
+        var json = new System.Text.StringBuilder(batch.Length * 160 + 2);
+        json.Append('[');
+        for (var i = 0; i < batch.Length; i++)
+        {
+            var m = batch[i];
+            if (i > 0) json.Append(',');
+            json.Append("{\"uname\":")
+                .Append(System.Text.Json.JsonSerializer.Serialize(m.Uname ?? ""))
+                .Append(",\"text\":")
+                .Append(System.Text.Json.JsonSerializer.Serialize(m.Text ?? ""))
+                .Append(",\"price\":")
+                .Append(m.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"duration\":")
+                .Append(m.Time.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"face\":");
+            if (IsPicture(m.Face))
+                json.Append(System.Text.Json.JsonSerializer.Serialize(AppServices.Media.Image(m.Face!)));
+            else
+                json.Append("\"\"");
+            json.Append('}');
+        }
+        json.Append(']');
+        PlayerHost.PushLiveSuperChat(json.ToString());
+    }
+
+    // Only provider pictures already validated by the socket parser are sent to the player.
+    private static bool IsPicture(string? url) =>
+        !string.IsNullOrEmpty(url) && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    private static void AppendPicture(System.Text.StringBuilder json, LiveEmote picture)
+    {
+        // The embedded player cannot attach Bilibili's Referer to its Image requests. Reuse the
+        // app's loopback image proxy (the same one serving native chat avatars and stickers).
+        json.Append("{\"url\":")
+            .Append(System.Text.Json.JsonSerializer.Serialize(AppServices.Media.Image(picture.Url)))
+            .Append(",\"width\":")
+            .Append(picture.Width.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(",\"height\":")
+            .Append(picture.Height.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append('}');
+    }
+
+    private async Task LoadAsync(long roomId)
+    {
+        var roomTask = TryInfoAsync(roomId);
+        var playTask = TryPlayAsync(roomId);
+        var room = await roomTask;
+        var play = await playTask;
+        if (_roomId != roomId) return;
+
+        _room.Value = room;
+        if (play is null) return;
+        // The payload has to exist before _play flips, because that is the render that mounts
+        // PlayerHost; a later assignment would never reach the freshly created player.
+        _loadJson = LivePayload.Build(play, room, roomId, AppState.Settings.Value);
+        PlayerHost.SetLoad(_loadJson);
+        _play.Value = play;
+    }
+
+    private async Task<LiveRoom?> TryInfoAsync(long roomId)
+    {
+        try
+        {
+            return await AppServices.Bili.LiveInfo(roomId);
+        }
+        catch (Exception ex)
+        {
+            _error.Value = ex.Message;
+            return null;
+        }
+    }
+
+    private async Task<PlayResult?> TryPlayAsync(long roomId)
+    {
+        try
+        {
+            return await AppServices.Bili.LivePlay(roomId);
+        }
+        catch (Exception ex)
+        {
+            _error.Value = ex.Message;
+            return null;
+        }
+    }
+
+    // Live.tsx reload(): re-resolve the stream only, and toast when it still fails.
+    private async void Reconnect()
+    {
+        if (_roomId <= 0) return;
+        _play.Value = null;
+        _loadJson = "";
+        _error.Value = "";
+        try
+        {
+            var play = await AppServices.Bili.LivePlay(_roomId);
+            _loadJson = LivePayload.Build(play, _room.Value, _roomId, AppState.Settings.Value);
+            PlayerHost.SetLoad(_loadJson);
+            _play.Value = play;
+        }
+        catch (Exception ex)
+        {
+            _error.Value = ex.Message;
+            AppState.Toast("直播间拉流失败，可能未开播");
+        }
+    }
+
+    private static void BackToHub() => Router.Navigate("/live");
+
+    private void OpenWeb()
+    {
+        var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
+        if (roomId <= 0) return;
+        BiliAwA.UI.SystemLauncher.OpenUrl($"https://live.bilibili.com/{roomId}", Root);
+    }
+
+    private void OnPlayerMessage(string raw)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var typeEl)) return;
+            switch (typeEl.GetString() ?? "")
+            {
+                case "fullscreen-change":
+                    {
+                        if (HostWindow is not { } win) break;
+                        var on = root.TryGetProperty("value", out var v)
+                                 && v.ValueKind == System.Text.Json.JsonValueKind.True;
+                        if (on && win.WindowState != AwAUI.Platform.WindowState.Maximized)
+                            win.WindowState = AwAUI.Platform.WindowState.Maximized;
+                        else if (!on && win.WindowState == AwAUI.Platform.WindowState.Maximized)
+                            win.WindowState = AwAUI.Platform.WindowState.Normal;
+                    }
+                    break;
+                case "open-danmaku-settings":
+                    if (AppState.Settings.Value.DanmakuPopup) _dmOpen.Value = true;
+                    else Router.Navigate("/settings?tab=live-danmaku");
+                    break;
+                case "toast":
+                case "error":
+                    if (root.TryGetProperty("message", out var mEl))
+                    {
+                        var msg = mEl.GetString();
+                        if (!string.IsNullOrEmpty(msg)) AppState.Toast(msg);
+                    }
+                    break;
+            }
+        }
+        catch
+        {
+            // the bridge also sends plain text pings; ignore anything unparsable
+        }
+    }
+
+    private void CloseDanmakuPanel()
+    {
+        _dmOpen.Value = false;
+    }
+}

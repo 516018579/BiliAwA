@@ -1,0 +1,225 @@
+<div class="@(Embedded ? "livehub" : "livehub page")">
+  <div class="hub-section">
+    <div class="section-head">
+      <text class="t-h2">关注中正在直播</text>
+      <span class="hint">@_liveCount 位关注正在直播</span>
+    </div>
+    @if (_follows.Value is null)
+    {
+      <div class="follow-strip">
+        @foreach (var i in _sk10)
+        {
+          <div class="live-follow sk-circle" @key="@($"{i}")">
+            <span class="ring">
+              <span class="sk dot"></span>
+            </span>
+            <span class="sk name-line"></span>
+          </div>
+        }
+      </div>
+    }
+    else if (_liveCount > 0)
+    {
+      <div class="follow-strip">
+        @foreach (var f in _follows.Value!)
+        {
+          var item = f;
+          <AwAUI.UI.Button class="btn-el live-follow" @key="@($"{item.Uid}")" title="@($"{item.Uname} · {item.Title}")" @onclick="@(() => OpenRoom(item.RoomId))">
+            <span class="ring">
+              <img src="@Fmt.Face(item.Face)" alt="" />
+            </span>
+            <text class="t-b">@item.Uname</text>
+          </AwAUI.UI.Button>
+        }
+      </div>
+    }
+    else
+    {
+      <text class="t-p hint">关注的人暂未开播。</text>
+    }
+  </div>
+
+  <div class="hub-section">
+    <div class="seg live-seg">
+      <AwAUI.UI.Button class="@(_group.Value == 0 ? "btn-el on" : "btn-el")" @onclick="@(() => PickGroup(0))"><text>推荐</text></AwAUI.UI.Button>
+      @foreach (var a in _areas.Value)
+      {
+        var g = a;
+        <AwAUI.UI.Button class="@(_group.Value == g.Id ? "btn-el on" : "btn-el")" @key="@($"{g.Id}")" @onclick="@(() => PickGroup(g.Id))"><text>@g.Name</text></AwAUI.UI.Button>
+      }
+    </div>
+
+    @if (SubAreas.Count > 0)
+    {
+      <div class="area-chips">
+        <AwAUI.UI.Button class="@(_areaId.Value == 0 ? "btn-el on" : "btn-el")" @onclick="@(() => PickArea(0))"><text>全部</text></AwAUI.UI.Button>
+        @foreach (var a in SubAreas)
+        {
+          var sub = a;
+          <AwAUI.UI.Button class="@(_areaId.Value == sub.Id ? "btn-el on" : "btn-el")" @key="@($"{sub.Id}")" @onclick="@(() => PickArea(sub.Id))"><text>@sub.Name</text></AwAUI.UI.Button>
+        }
+      </div>
+    }
+
+    @if (Feed.Initial)
+    {
+      <div class="grid live-grid">
+        @foreach (var i in _sk8)
+        {
+          <div class="sk sk-card" @key="@($"{i}")"></div>
+        }
+      </div>
+    }
+    else if (Feed.Error.Length > 0)
+    {
+      <div class="state">
+        <div class="icon">
+          <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+        </div>
+        <text class="t-h3">内容加载失败</text>
+        <text class="t-p">@Feed.Error</text>
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="Load">
+          <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+          <text>重试</text>
+        </AwAUI.UI.Button>
+      </div>
+    }
+    else if (Feed.Items.Count == 0)
+    {
+      <div class="state">
+        <div class="icon">
+          <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+        </div>
+        <text class="t-h3">这里还很安静</text>
+        <text class="t-p">这个分区暂时没有正在直播的房间</text>
+      </div>
+    }
+    else
+    {
+      <div class="grid live-grid">
+        @for (var i = 0; i < Feed.Items.Count; i++)
+        {
+          var v = Feed.Items[i];
+          <div class="card-cell" @key="@($"cell-{v.RoomId}-{i}")">
+            <VideoTile Card="@v" Index="@i" Kind="live" @key="@($"{v.RoomId}-{i}")" />
+          </div>
+        }
+      </div>
+    }
+
+    <HomePagerFooter Pager="Feed" OnMore="More" />
+  </div>
+
+  @if (!Embedded)
+  {
+    <RefreshFab Title="刷新直播" OnRefresh="Refresh" />
+  }
+</div>
+
+@code {
+    // Port of BiliGo src/pages/LiveHub.tsx: following strip, group seg, area chips, paged grid.
+    /// <summary>Rendered inside Home as a panel (no page padding, no refresh FAB).</summary>
+    public bool Embedded { get; set; }
+
+    private readonly State<int> _refreshKey = new(0);
+    private readonly State<List<LiveFollow>?> _follows = new((List<LiveFollow>?)null);
+    private readonly State<List<LiveAreaGroup>> _areas = new(new List<LiveAreaGroup>());
+    private readonly State<long> _group = new(0);   // 0 = 推荐/all
+    private readonly State<long> _areaId = new(0);  // 0 = 全部
+
+    private readonly int[] _sk8 = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    private readonly int[] _sk10 = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+
+    private int _liveCount => _follows.Value?.Count ?? 0;
+
+    private List<LiveArea> SubAreas =>
+        _areas.Value.FirstOrDefault(a => a.Id == _group.Value)?.List ?? new List<LiveArea>();
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        LoadFollows();
+        LoadAreas();
+        Load();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private async void LoadFollows()
+    {
+        _follows.Value = null;
+        try
+        {
+            _follows.Value = await AppServices.Bili.LiveFollows();
+        }
+        catch
+        {
+            _follows.Value = new List<LiveFollow>();
+        }
+    }
+
+    private async void LoadAreas()
+    {
+        try
+        {
+            _areas.Value = await AppServices.Bili.LiveAreas();
+        }
+        catch
+        {
+            // the seg simply stays empty, same as the Go page swallowing this error
+        }
+    }
+
+    private void PickGroup(long id)
+    {
+        if (_group.Value == id) return;
+        _group.Value = id;
+        _areaId.Value = 0;
+        Load();
+    }
+
+    private void PickArea(long id)
+    {
+        if (_areaId.Value == id) return;
+        _areaId.Value = id;
+        Load();
+    }
+
+    private void Load()
+    {
+        var group = _group.Value;
+        var area = _areaId.Value;
+        Feed.Reset(async page =>
+        {
+            if (group == 0)
+            {
+                var res = await AppServices.Bili.LiveList((int)page);
+                return new PageResult<VideoCard>(res.Items, res.HasMore);
+            }
+            var sub = await AppServices.Bili.LiveAreaRooms(group, area, (int)page);
+            return new PageResult<VideoCard>(sub.Items, sub.HasMore);
+        });
+    }
+
+    private void More() => Feed.More();
+
+    private void Refresh()
+    {
+        _refreshKey.Value++;
+        LoadFollows();
+        LoadAreas();
+        Load();
+    }
+
+    private static void OpenRoom(long roomId)
+    {
+        if (roomId > 0) Router.Navigate($"/live/{roomId}");
+    }
+}

@@ -1,0 +1,621 @@
+using System.Text.Json;
+
+namespace BiliAwA.Core;
+
+public partial class BiliClient
+{
+    // -----------------------------------------------------------------------
+    // Heartbeat (watch-history reporting)
+    // -----------------------------------------------------------------------
+
+    public async Task HeartbeatAsync(string bvid, long aid, long cid, long played, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var form = new Dictionary<string, string>
+        {
+            ["aid"] = aid.ToString(),
+            ["bvid"] = bvid,
+            ["cid"] = cid.ToString(),
+            ["mid"] = CookieValue("DedeUserID"),
+            ["csrf"] = CookieValue("bili_jct"),
+            ["played_time"] = played.ToString(),
+            ["realtime"] = played.ToString(),
+            ["start_ts"] = now,
+            ["type"] = "3",
+            ["dt"] = "2",
+            ["play_type"] = "0",
+        };
+        await PostFormAsync("https://api.bilibili.com/x/click-interface/web/heartbeat", form,
+            "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
+    // playurl
+    // -----------------------------------------------------------------------
+
+    public async Task<PlayUrlData> PlayUrlAsync(string bvid, long cid, long qn, CancellationToken ct = default)
+    {
+        if (qn == 0) qn = 80;
+        var query = new Dictionary<string, string>
+        {
+            ["bvid"] = bvid,
+            ["cid"] = cid.ToString(),
+            ["qn"] = qn.ToString(),
+            ["fnval"] = "4048",
+            ["fourk"] = "1",
+            ["fnver"] = "0",
+        };
+        var data = await GetWbiAsync("https://api.bilibili.com/x/player/wbi/playurl", query,
+            "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
+
+        var result = new PlayUrlData
+        {
+            Qn = data.Long("quality"),
+            Duration = data.Long("timelength") / 1000,
+        };
+
+        foreach (var du in data.Arr("durl"))
+        {
+            var e = (JsonElement?)du;
+            var u = e.Str("url");
+            if (u.Length > 0) result.Durl.Add(u);
+            result.DurlSize.Add(e.Long("size"));
+        }
+
+        var dashEl = data.Prop("dash");
+        if (dashEl is not null)
+        {
+            if (result.Duration == 0) result.Duration = (long)dashEl.Value.Dbl("duration");
+
+            if (dashEl.Value.Arr("video").Count > 0)
+            {
+                var dash = new DashInfo { Duration = dashEl.Value.Dbl("duration") };
+                foreach (var vEl in dashEl.Value.Arr("video"))
+                {
+                    var v = (JsonElement?)vEl;
+                    var baseUrl = v.Str("baseUrl");
+                    if (baseUrl.Length == 0) baseUrl = v.Str("base_url");
+                    var backup = v.StrList("backupUrl");
+                    if (backup.Count == 0) backup = v.StrList("backup_url");
+
+                    var init = v.Prop("SegmentBase").Str("initialization");
+                    var index = v.Prop("SegmentBase").Str("indexRange");
+                    if (init.Length == 0)
+                    {
+                        init = v.Prop("segment_base").Str("initialization");
+                        index = v.Prop("segment_base").Str("index_range");
+                    }
+
+                    dash.Video.Add(new DashStream
+                    {
+                        Id = v.Long("id"),
+                        BaseUrl = baseUrl,
+                        BackupUrl = backup,
+                        Bandwidth = v.Long("bandwidth"),
+                        Codecs = v.Str("codecs"),
+                        Width = v.Long("width"),
+                        Height = v.Long("height"),
+                        FrameRate = v.Str("frameRate"),
+                        MimeType = v.Str("mimeType"),
+                        InitRange = init,
+                        IndexRange = index,
+                        StartWithSap = (int)v.Long("startWithSap"),
+                        Codecid = v.Long("codecid"),
+                    });
+                }
+                foreach (var aEl in dashEl.Value.Arr("audio"))
+                {
+                    var a = (JsonElement?)aEl;
+                    var baseUrl = a.Str("baseUrl");
+                    if (baseUrl.Length == 0) baseUrl = a.Str("base_url");
+                    var backup = a.StrList("backupUrl");
+                    if (backup.Count == 0) backup = a.StrList("backup_url");
+
+                    var init = a.Prop("segment_base").Str("initialization");
+                    var index = a.Prop("segment_base").Str("index_range");
+                    if (init.Length == 0)
+                    {
+                        init = a.Prop("SegmentBase").Str("initialization");
+                        index = a.Prop("SegmentBase").Str("indexRange");
+                    }
+
+                    dash.Audio.Add(new DashStream
+                    {
+                        Id = a.Long("id"),
+                        BaseUrl = baseUrl,
+                        BackupUrl = backup,
+                        Bandwidth = a.Long("bandwidth"),
+                        Codecs = a.Str("codecs"),
+                        MimeType = a.Str("mimeType"),
+                        InitRange = init,
+                        IndexRange = index,
+                    });
+                }
+                result.Dash = dash;
+            }
+        }
+
+        var accepts = data.Arr("accept_quality");
+        var descs = data.StrList("accept_description");
+        for (var i = 0; i < accepts.Count; i++)
+        {
+            result.Qualities.Add(new Quality
+            {
+                Qn = ((JsonElement?)accepts[i]).Long(),
+                Desc = i < descs.Count ? descs[i] : "",
+            });
+        }
+
+        // Fall back to support_formats when the accept_* arrays are absent.
+        if (result.Qualities.Count == 0)
+        {
+            foreach (var f in data.Arr("support_formats"))
+            {
+                var e = (JsonElement?)f;
+                var qn2 = e.Long("quality");
+                if (qn2 == 0) continue;
+                result.Qualities.Add(new Quality
+                {
+                    Qn = qn2,
+                    Desc = e.Str("new_description"),
+                });
+                result.SupportFormats.Add(e.Str("format"));
+            }
+        }
+        return result;
+    }
+
+    // -----------------------------------------------------------------------
+    // Detail
+    // -----------------------------------------------------------------------
+
+    public async Task<VideoDetail> DetailAsync(string bvid, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/view",
+            new Dictionary<string, string> { ["bvid"] = bvid }, RefererMain, ct).ConfigureAwait(false);
+
+        var detail = new VideoDetail
+        {
+            Bvid = data.Str("bvid"),
+            Aid = data.Long("aid"),
+            Cid = data.Long("cid"),
+            Title = data.Str("title"),
+            Desc = data.Str("desc"),
+            Cover = J.AbsUrl(data.Str("pic")),
+            Pubdate = data.Long("pubdate"),
+            Owner = new Owner
+            {
+                Mid = data.Prop("owner").Long("mid"),
+                Name = data.Prop("owner").Str("name"),
+                Face = J.AbsUrl(data.Prop("owner").Str("face")),
+            },
+            Stat = new Stat
+            {
+                View = data.Prop("stat").Long("view"),
+                Danmaku = data.Prop("stat").Long("danmaku"),
+                Like = data.Prop("stat").Long("like"),
+                Reply = data.Prop("stat").Long("reply"),
+                Fav = data.Prop("stat").Long("favorite"),
+            },
+        };
+
+        foreach (var p in data.Arr("pages"))
+        {
+            var e = (JsonElement?)p;
+            detail.Pages.Add(new VideoPage
+            {
+                Cid = e.Long("cid"),
+                Page = e.Int("page"),
+                Part = e.Str("part"),
+                Duration = e.Long("duration"),
+            });
+        }
+        if (data.Prop("desc_v2") is { } descV2 && descV2.Items() is { Count: > 0 })
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var item in descV2.Items())
+            {
+                var t = ((JsonElement?)item).Str("raw_text");
+                if (t.Length > 0) sb.Append(t);
+            }
+            if (sb.Length > 0) detail.Desc = sb.ToString();
+        }
+        return detail;
+    }
+
+    // -----------------------------------------------------------------------
+    // Danmaku (protobuf DmSegMobileReply + XML fallback)
+    // -----------------------------------------------------------------------
+
+    private sealed class SegDanmaku
+    {
+        public ulong Id;
+        public Danmaku Value = new();
+    }
+
+    public async Task<List<Danmaku>> DanmakuAsync(long cid, CancellationToken ct = default)
+    {
+        var referer = "https://www.bilibili.com/video/av" + cid;
+        var list = new List<Danmaku>();
+        var seen = new HashSet<ulong>();
+
+        for (var seg = 1; seg <= 12; seg++)
+        {
+            byte[] body;
+            try
+            {
+                body = await RawGetAsync(
+                    $"https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid={cid}&segment_index={seg}",
+                    referer, ct).ConfigureAwait(false);
+            }
+            catch (BiliException)
+            {
+                if (list.Count > 0) break;
+                return await DanmakuXmlAsync(cid, ct).ConfigureAwait(false);
+            }
+
+            if (body.Length == 0) break;
+            var elems = ParseSegment(body);
+            if (elems.Count == 0) break;
+            foreach (var d in elems)
+            {
+                if (!seen.Add(d.Id)) continue;
+                list.Add(d.Value);
+            }
+            if (list.Count >= 20000) break;
+        }
+
+        if (list.Count == 0) return await DanmakuXmlAsync(cid, ct).ConfigureAwait(false);
+        return list.OrderBy(d => d.Time).ToList();
+    }
+
+    private static List<SegDanmaku> ParseSegment(byte[] body)
+    {
+        var list = new List<SegDanmaku>(2048);
+        var pos = 0;
+        while (pos < body.Length)
+        {
+            var key = ReadVarint(body, ref pos, out var ok);
+            if (!ok) break;
+            var field = key >> 3;
+            var wire = key & 7;
+
+            if (wire == 2)
+            {
+                var size = ReadVarint(body, ref pos, out ok);
+                if (!ok || size > (ulong)(body.Length - pos)) break;
+                var payload = new ReadOnlySpan<byte>(body, pos, (int)size);
+                pos += (int)size;
+                if (field == 1)
+                {
+                    var d = DecodeElem(payload.ToArray());
+                    if (d is not null) list.Add(d);
+                }
+                continue;
+            }
+
+            var skip = SkipField(body, ref pos, wire);
+            if (skip < 0) break;
+            pos += skip;
+        }
+        return list;
+    }
+
+    private static SegDanmaku? DecodeElem(byte[] payload)
+    {
+        var result = new SegDanmaku();
+        var pos = 0;
+        ulong progress = 0;
+        var hasText = false;
+
+        while (pos < payload.Length)
+        {
+            var key = ReadVarint(payload, ref pos, out var ok);
+            if (!ok) return null;
+            var field = key >> 3;
+            var wire = key & 7;
+
+            switch (wire)
+            {
+                case 0:
+                {
+                    var v = ReadVarint(payload, ref pos, out ok);
+                    if (!ok) return null;
+                    switch (field)
+                    {
+                        case 1:
+                            result.Id = v;
+                            break;
+                        case 2:
+                            progress = v;
+                            break;
+                        case 3:
+                            result.Value.Mode = (int)v;
+                            break;
+                        case 4:
+                            result.Value.Size = (int)v;
+                            break;
+                        case 5:
+                            result.Value.Color = (uint)v;
+                            break;
+                    }
+                    break;
+                }
+                case 2:
+                {
+                    var size = ReadVarint(payload, ref pos, out ok);
+                    if (!ok || size > (ulong)(payload.Length - pos)) return null;
+                    var val = new ReadOnlySpan<byte>(payload, pos, (int)size);
+                    pos += (int)size;
+                    if (field == 7)
+                    {
+                        result.Value.Text = System.Text.Encoding.UTF8.GetString(val);
+                        hasText = true;
+                    }
+                    break;
+                }
+                default:
+                {
+                    var skip = SkipField(payload, ref pos, wire);
+                    if (skip < 0) return null;
+                    pos += skip;
+                    break;
+                }
+            }
+        }
+
+        result.Value.Time = progress / 1000.0;
+        return hasText ? result : null;
+    }
+
+    private static ulong ReadVarint(byte[] b, ref int pos, out bool ok)
+    {
+        ulong v = 0;
+        var shift = 0;
+        var i = 0;
+        ok = false;
+        while (pos + i < b.Length && i < 10)
+        {
+            var c = b[pos + i];
+            v |= (ulong)(c & 0x7f) << shift;
+            shift += 7;
+            i++;
+            if (c < 0x80)
+            {
+                pos += i;
+                ok = true;
+                return v;
+            }
+        }
+        return 0;
+    }
+
+    private static int SkipField(byte[] b, ref int pos, ulong wire)
+    {
+        switch (wire)
+        {
+            case 0:
+            {
+                var before = pos;
+                ReadVarint(b, ref pos, out var ok);
+                return ok ? pos - before : -1;
+            }
+            case 1:
+                return 8;
+            case 5:
+                return 4;
+            default:
+                return -1;
+        }
+    }
+
+    private async Task<List<Danmaku>> DanmakuXmlAsync(long cid, CancellationToken ct)
+    {
+        var referer = "https://www.bilibili.com/video/av" + cid;
+        var body = await RawGetAsync($"https://api.bilibili.com/x/v1/dm/list.so?oid={cid}", referer, ct)
+            .ConfigureAwait(false);
+        if (body.Length == 0) return new List<Danmaku>();
+
+        if (body.Length > 2 && body[0] != (byte)'<')
+        {
+            try
+            {
+                await using var input = new MemoryStream(body);
+                await using var zlib = new System.IO.Compression.ZLibStream(
+                    input, System.IO.Compression.CompressionMode.Decompress);
+                using var output = new MemoryStream();
+                await zlib.CopyToAsync(output, ct).ConfigureAwait(false);
+                body = output.ToArray();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[bili] danmaku inflate failed: {ex.Message}");
+            }
+        }
+
+        var text = System.Text.Encoding.UTF8.GetString(body);
+        var result = new List<Danmaku>();
+        var search = 0;
+        while (true)
+        {
+            var open = text.IndexOf("<d ", search, StringComparison.Ordinal);
+            if (open < 0) break;
+            var pStart = text.IndexOf("p=\"", open, StringComparison.Ordinal);
+            if (pStart < 0) break;
+            pStart += 3;
+            var pEnd = text.IndexOf('"', pStart);
+            if (pEnd < 0) break;
+            var attr = text.Substring(pStart, pEnd - pStart);
+            var close = text.IndexOf('>', pEnd);
+            if (close < 0) break;
+            var end = text.IndexOf("</d>", close, StringComparison.Ordinal);
+            if (end < 0) break;
+            var content = text.Substring(close + 1, end - close - 1);
+            search = end + 4;
+
+            var parts = attr.Split(',');
+            if (parts.Length < 7) continue;
+            result.Add(new Danmaku
+            {
+                Time = double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : 0,
+                Mode = int.TryParse(parts[1], out var mode) ? mode : 0,
+                Size = int.TryParse(parts[2], out var size) ? size : 0,
+                Color = uint.TryParse(parts[3], out var color) ? color : 0,
+                Uid = long.TryParse(parts[6], out var uid) ? uid : 0,
+                Text = content,
+            });
+            if (result.Count >= 20000) break;
+        }
+        return result;
+    }
+
+    // -----------------------------------------------------------------------
+    // High energy (PBP curve)
+    // -----------------------------------------------------------------------
+
+    public async Task<HighEnergy?> HighEnergyAsync(string bvid, long aid, long cid, CancellationToken ct = default)
+    {
+        var url = "https://bvc.bilivideo.com/pbp/data?aid=" + aid + "&cid=" + cid +
+                  "&bvid=" + Uri.EscapeDataString(bvid) + "&r=loader";
+        var body = await RawGetAsync(url, RefererMain, ct).ConfigureAwait(false);
+        if (body.Length == 0) return null;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        foreach (var module in root.Arr("modules"))
+        {
+            var m = (JsonElement?)module;
+            if (m.Str("name") != "pbp") continue;
+
+            var data = m.Prop("params").Prop("data");
+            var stepSec = data.Dbl("step_sec");
+            var values = data.Prop("events").Prop("default").Items();
+            if (values.Count < 2 || !(stepSec > 0)) return null;
+
+            var clean = new List<double>(values.Count);
+            for (var i = 0; i < values.Count; i++)
+            {
+                var v = ((JsonElement?)values[i]).Dbl();
+                if (double.IsNaN(v) || double.IsInfinity(v) || v < 0) v = 0;
+                clean.Add(v);
+            }
+            return new HighEnergy
+            {
+                StepSec = stepSec,
+                MaxTime = values.Count * stepSec,
+                Values = clean,
+            };
+        }
+        return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // Viewpoints
+    // -----------------------------------------------------------------------
+
+    public async Task<List<ViewPoint>> ViewpointsAsync(string bvid, long cid, CancellationToken ct = default)
+    {
+        var data = await GetWbiAsync("https://api.bilibili.com/x/player/wbi/v2",
+            new Dictionary<string, string> { ["bvid"] = bvid, ["cid"] = cid.ToString() }, RefererMain, ct)
+            .ConfigureAwait(false);
+        var list = new List<ViewPoint>();
+        foreach (var v in data.Arr("view_points"))
+        {
+            var e = (JsonElement?)v;
+            list.Add(new ViewPoint
+            {
+                From = e.Long("from"),
+                To = e.Long("to"),
+                Type = (int)e.Long("type"),
+                Content = e.Str("content"),
+            });
+        }
+        return list;
+    }
+
+    // -----------------------------------------------------------------------
+    // Related
+    // -----------------------------------------------------------------------
+
+    public async Task<List<VideoCard>> RelatedAsync(string bvid, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/archive/related",
+            new Dictionary<string, string> { ["bvid"] = bvid }, RefererMain, ct).ConfigureAwait(false);
+        var list = new List<VideoCard>();
+        foreach (var it in data.Items())
+        {
+            if (IsAd(it)) continue;
+            list.Add(Card(it));
+        }
+        return list;
+    }
+
+    // -----------------------------------------------------------------------
+    // Comments
+    // -----------------------------------------------------------------------
+
+    public async Task<CommentPage> CommentsAsync(long aid, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.bilibili.com/x/v2/reply",
+            new Dictionary<string, string>
+            {
+                ["type"] = "1",
+                ["oid"] = aid.ToString(),
+                ["pn"] = page.ToString(),
+                ["ps"] = "20",
+                ["sort"] = "2",
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        var result = new CommentPage { Next = page + 1 };
+        foreach (var r in data.Arr("replies"))
+        {
+            var e = (JsonElement?)r;
+            result.Items.Add(new Comment
+            {
+                Rpid = e.Long("rpid"),
+                Uname = e.Prop("member").Str("uname"),
+                Face = J.AbsUrl(e.Prop("member").Str("avatar")),
+                Message = e.Prop("content").Str("message"),
+                Like = e.Long("like"),
+                Ctime = e.Long("ctime"),
+                Count = e.Long("rcount"),
+            });
+        }
+        var count = data.Prop("page").Long("count");
+        result.HasMore = page * 20L < count;
+        return result;
+    }
+
+    // -----------------------------------------------------------------------
+    // Storyboard (hover preview sprites)
+    // -----------------------------------------------------------------------
+
+    public async Task<Storyboard> StoryboardAsync(string bvid, long cid, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/player/videoshot",
+            new Dictionary<string, string>
+            {
+                ["bvid"] = bvid,
+                ["cid"] = cid.ToString(),
+                ["index"] = "1",
+            }, "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
+
+        var result = new Storyboard
+        {
+            XLen = (int)data.Long("img_x_len"),
+            YLen = (int)data.Long("img_y_len"),
+            XSize = (int)data.Long("img_x_size"),
+            YSize = (int)data.Long("img_y_size"),
+        };
+        foreach (var i in data.Arr("index")) result.Index.Add(((JsonElement?)i).Long());
+        foreach (var u in data.StrList("image"))
+        {
+            var abs = J.AbsUrl(u);
+            if (abs.Length > 0) result.Images.Add(abs);
+        }
+        if (result.XLen <= 0) result.XLen = 10;
+        if (result.YLen <= 0) result.YLen = 10;
+        return result;
+    }
+}

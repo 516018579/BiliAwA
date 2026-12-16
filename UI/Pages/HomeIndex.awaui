@@ -1,0 +1,71 @@
+@if (Feed.Initial)
+{
+  <GridSkeleton Poster="@true" />
+}
+else if (Feed.Error.Length > 0)
+{
+  <div class="state">
+    <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+    <div class="t-h3">拉取失败</div>
+    <div class="hint">@Feed.Error</div>
+    <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+  </div>
+}
+else if (Feed.Items.Count == 0)
+{
+  <div class="state">
+    <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+    <div class="t-h3">这里还很安静</div>
+    <div class="hint">@(Kind == "bangumi" ? "暂时没有追番内容" : "暂时没有影视内容")</div>
+  </div>
+}
+else
+{
+  <div class="grid poster-grid">
+    @for (var i = 0; i < Feed.Items.Count; i++)
+    {
+      var v = Feed.Items[i];
+      <div class="card-cell" @key="@($"cell-{v.SeasonId}{v.Bvid}{i}")">
+        <VideoTile Card="@v" Poster="@true" Index="@i" @key="@($"{v.SeasonId}{v.Bvid}{i}")" />
+      </div>
+    }
+  </div>
+  <HomePagerFooter Pager="_pager" OnMore="LoadMore" />
+}
+
+@code {
+    public string Kind { get; set; } = "bangumi";
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        HomeRefresh.Bumped += Load;
+        Load();
+    }
+
+    protected override void OnUnmount()
+    {
+        HomeRefresh.Bumped -= Load;
+        base.OnUnmount();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void Load()
+    {
+        Feed.Reset(async page =>
+        {
+            var res = Kind == "bangumi" ? await AppServices.Bili.Bangumi(page) : await AppServices.Bili.Cinema(page);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void LoadMore() => Feed.More();
+}

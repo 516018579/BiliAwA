@@ -1,0 +1,372 @@
+  <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open">
+    <div class="thumb">
+      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
+      @if (Card.Duration > 0 && !History)
+      {
+        <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
+      }
+      @if (KindBadge.Length > 0)
+      {
+        <span class="badge-kind">@KindBadge</span>
+      }
+      @if (History && K == "live")
+      {
+        <span class="@(Card.LiveStatus == 1 ? "badge-live-state on" : "badge-live-state off")" title="@(Card.LiveStatus == 1 ? "正在直播" : "未开播")">@(Card.LiveStatus == 1 ? "直播中" : "已结束")</span>
+      }
+      @if (K is "video" or "bangumi" or "cinema")
+      {
+        <AwAUI.UI.Button class="btn-el tile-later" title="稍后再看" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = AddLater(); })">
+          <Icon Document="@Icons.Get(_later.Value ? "Check" : "Clock")" Size="14px" />
+        </AwAUI.UI.Button>
+      }
+      @if (History)
+      {
+        <span class="badge-watch-date">@Fmt.WatchDate(Card.Pubdate)</span>
+        @if (WatchPct > 0)
+        {
+          <div class="watch-progress" style="@($"width:{WatchPct}%")"></div>
+        }
+        @if (Watched)
+        {
+          <span class="badge-done">已看完</span>
+        }
+        else if (Card.Progress > 0)
+        {
+          <span class="badge-progress">@Fmt.Duration(Card.Progress) / @Fmt.Duration(Card.Duration)</span>
+        }
+      }
+      @if (K != "live" && (Card.Stat.View > 0 || Card.Stat.Danmaku > 0))
+      {
+        <div class="tile-stats">
+          @if (Card.Stat.View > 0)
+          {
+            <span>
+              <Icon Document="@Icons.Get("Eye")" Size="11px" />
+              <text>@Fmt.Count(Card.Stat.View)</text>
+            </span>
+          }
+          @if (Card.Stat.Danmaku > 0)
+          {
+            <span>
+              <Icon Document="@Icons.Get("MessageSquare")" Size="10px" />
+              <text>@Fmt.Count(Card.Stat.Danmaku)</text>
+            </span>
+          }
+        </div>
+      }
+    </div>
+      <div class="title-row">
+        <div class="title">@RailTitle</div>
+        @if (OnDelete is not null)
+        {
+          <div class="tile-more-slot">
+            <AwAUI.UI.Button class="btn-el tile-more" title="删除这条记录" @onclick="@((PointerEvent e) => { e.StopPropagation(); Delete(); })">
+              <Icon Document="@Icons.Get("Trash2")" Size="15px" />
+            </AwAUI.UI.Button>
+          </div>
+        }
+        else
+        {
+          <div @ref="_moreAnchor" class="tile-more-slot" @onpointerenter="HoverOpen" @onpointerleave="HoverLeave">
+            <AwAUI.UI.Button class="@MoreButtonClass" title="更多" @onclick="ToggleMenu">
+              <Icon Document="@Icons.Get("MoreVertical")" Size="15px" />
+            </AwAUI.UI.Button>
+          </div>
+        }
+      </div>
+      @if (_menu.Value)
+      {
+        <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onpointerenter="MenuEnter" @onpointerleave="MenuLeave" @onclick="@((PointerEvent e) => e.StopPropagation())">
+          <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
+            <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
+            <text>内容不感兴趣</text>
+          </AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = BlockOwner(); })">
+            <Icon Document="@Icons.Get("UserX")" Size="14px" />
+            <text>不想看此UP主</text>
+          </AwAUI.UI.Button>
+        </div>
+      }
+      <div class="sub">
+        @if (!string.IsNullOrEmpty(Card.Owner.Face))
+        {
+          <img src="@Fmt.Face(Card.Owner.Face)" class="card-face" width="16" height="16" alt="" />
+        }
+        @if (UpName.Length > 0)
+        {
+          <span class="up">@UpName</span>
+        }
+        @if (!string.IsNullOrEmpty(Card.Badge) && Card.Badge != KindBadge && Card.Badge != UpName)
+        {
+          <span class="dot"></span>
+          <span>@Card.Badge</span>
+        }
+        @if (Card.Pubdate > 0 && !History)
+        {
+          <span class="pub">@Fmt.PubDate(Card.Pubdate)</span>
+        }
+      </div>
+  </div>
+
+@code {
+    public VideoCard Card { get; set; } = new();
+
+    /// <summary>Explicit tile flavour; empty means "use the card's own kind".</summary>
+    public string Kind { get; set; } = "";
+    /// <summary>String switch instead of a bool prop: boolean child props did not bind in this AwAUI build.</summary>
+    public string Variant { get; set; } = "";
+    private bool Compact => Variant == "rail";
+    public bool Poster { get; set; }
+
+    /// <summary>History cards annotate the thumbnail with the watch date and progress instead
+    /// of the duration badge and publish date.</summary>
+    public bool History { get; set; }
+    public int Index { get; set; }
+    public string? Badge { get; set; }
+    public Action<VideoCard>? OnDelete { get; set; }
+
+    /// <summary>Card kind wins when the caller did not force one, so PGC cards route
+    /// and render like BiliGo's `v.kind`-driven tile.</summary>
+    private string K => Kind.Length > 0 ? Kind : (Card.Kind.Length > 0 ? Card.Kind : "video");
+
+    /// <summary>-1 (or within 3s of the end) counts as finished, like BiliGo's `done`.</summary>
+    private bool Watched => Card.Progress < 0 || (Card.Duration > 0 && Card.Progress >= Card.Duration - 3);
+
+    private long WatchPct => Card.Duration > 0 && Card.Progress > 0
+        ? System.Math.Min(100, Card.Progress * 100 / Card.Duration)
+        : 0;
+
+    /// <summary>Root tile class. Kept as a property because a nested conditional inside the
+    /// markup attribute did not survive codegen for the rail variant.</summary>
+    private string RootClass => (Compact ? "card compact" : "card") + (Poster && !Compact ? " poster" : "");
+    private string ThumbClass => Compact ? "rt-thumb" : "thumb";
+    private string BodyClass => Compact ? "rt-body" : "ct-body";
+    private string TitleRowClass => Compact ? "rt-title-row" : "title-row";
+    private string TitleClass => Compact ? "rt-title" : "title";
+    private string MoreClass => Compact ? "btn-el tile-more rt-more" : "btn-el tile-more";
+    private string SubClass => Compact ? "rt-sub" : "sub";
+    private string LiveStateClass => Card.LiveStatus == 1 ? "badge-live-state on" : "badge-live-state off";
+
+    private string KindBadge => K == "bangumi" ? "番剧" : K == "cinema" ? "影视" : K == "live" ? "直播" : K == "article" ? "专栏" : "";
+
+    private string BadgeText => Badge ?? string.Empty;
+
+    private readonly State<bool> _later = new(false);
+    private readonly State<bool> _menu = new(false);
+    private readonly Ref<Element> _root = new();
+    private readonly Ref<Element> _moreAnchor = new();
+    private readonly Ref<Element> _menuBox = new();
+    private System.IDisposable? _closeTimer;
+    private bool _menuPointer;
+    private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
+    private string MoreButtonClass => _menu.Value ? "btn-el tile-more on" : "btn-el tile-more";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        if (OnDelete is null && Root is { } root)
+        {
+            root.Input.PreviewPointerDown += OnPreviewPointerDown;
+            root.Input.PreviewKeyDown += OnPreviewKey;
+        }
+    }
+
+    protected override void OnUnmount()
+    {
+        if (Root is { } root)
+        {
+            root.Input.PreviewPointerDown -= OnPreviewPointerDown;
+            root.Input.PreviewKeyDown -= OnPreviewKey;
+        }
+        CancelCloseTimer();
+        _menuPointer = false;
+        base.OnUnmount();
+    }
+
+    private void OnPreviewKey(KeyEvent e)
+    {
+        if (_menu.Value && Keys.IsEscape(e)) CloseMenu();
+    }
+
+    private void OnPreviewPointerDown(PointerEvent e)
+    {
+        if (!_menu.Value) return;
+        for (var node = e.Target; node is not null; node = node.Parent)
+        {
+            if (ReferenceEquals(node, _root.Current) || ReferenceEquals(node, _menuBox.Current)) return;
+        }
+        CloseMenu();
+    }
+
+    private void CancelCloseTimer()
+    {
+        _closeTimer?.Dispose();
+        _closeTimer = null;
+    }
+
+    private void HoverOpen()
+    {
+        if (!IsMounted) return;
+        CancelCloseTimer();
+        if (!_menu.Value) ShowMenu();
+    }
+
+    private void HoverLeave()
+    {
+        if (!_menu.Value) return;
+        CancelCloseTimer();
+        if (Root?.Clock is null)
+        {
+            if (!_menuPointer) CloseMenu();
+            return;
+        }
+        // A short grace period lets the pointer cross the 6px gap onto the menu.
+        _closeTimer = Root.Clock.Schedule(TimeSpan.FromMilliseconds(180), OnCloseTimer);
+    }
+
+    private void OnCloseTimer()
+    {
+        _closeTimer = null;
+        if (!IsMounted || _menuPointer) return;
+        CloseMenu();
+    }
+
+    private void MenuEnter()
+    {
+        _menuPointer = true;
+        CancelCloseTimer();
+    }
+
+    private void MenuLeave()
+    {
+        _menuPointer = false;
+        CloseMenu();
+    }
+
+    private void ShowMenu()
+    {
+        CancelCloseTimer();
+        _menuPointer = false;
+        _menu.Value = true;
+        // Position after the overlay is laid out, before the frame is painted.
+        Root?.RequestAfterLayout(PlaceMenu);
+    }
+
+    private void CloseMenu()
+    {
+        CancelCloseTimer();
+        _menuPointer = false;
+        if (_menu.Value) _menu.Value = false;
+    }
+
+    private void PlaceMenu()
+    {
+        if (!IsMounted || !_menu.Value) return;
+        if (_menuBox.Current is not { IsAttached: true } menu || _moreAnchor.Current is not { IsAttached: true } anchor) return;
+        var m = menu.GetBoundingClientRect();
+        var a = anchor.GetBoundingClientRect();
+        double w = m.Width > 1 ? m.Width : 148;
+        double h = m.Height > 1 ? m.Height : 84;
+        double viewW = Root?.ViewportSize.Width ?? 1320;
+        double viewH = Root?.ViewportSize.Height ?? 905;
+        // Element bounds are already relative to the window's client area, which is the fixed menu's containing block.
+        double anchorRight = (double)a.X + a.Width;
+        double anchorTop = (double)a.Y;
+        double anchorBottom = (double)a.Y + a.Height;
+        double left = Math.Min(viewW - w - 8, Math.Max(8, anchorRight - w));
+        double below = anchorBottom + 6;
+        double top = below + h > viewH - 8 ? Math.Max(8, anchorTop - h - 6) : below;
+        menu.SetStyleOverride("left", left.ToString("0.##", Inv) + "px");
+        menu.SetStyleOverride("top", top.ToString("0.##", Inv) + "px");
+        menu.SetStyleOverride("visibility", "visible");
+    }
+
+    private string UpName => Card.Owner.Name.Length > 0 ? Card.Owner.Name : KindBadge;
+
+    /// <summary>Rail tiles have two fixed text lines and this engine does not clip text,
+    /// so the title is cut to what those lines can hold.</summary>
+    private string RailTitle => Card.Title;
+
+    /// <summary>Rail covers paint as a background because an inline img ignores its box.</summary>
+    private string CoverStyle => "width: 117px; height: 74px; border-radius: 6px; background-color: var(--panel-3); background-size: cover; background-position: center;"
+        + (Card.Cover.Length == 0 ? "" : $" background-image: url({Fmt.Img(Card.Cover, 320)});");
+
+    private void Open()
+    {
+        if (K == "live")
+        {
+            if (Card.RoomId > 0) Router.Navigate($"/live/{Card.RoomId}");
+            return;
+        }
+        if (K is "bangumi" or "cinema")
+        {
+            var page = Card.SeasonId > 0 ? $"ss{Card.SeasonId}" : Card.Epid > 0 ? $"ep{Card.Epid}" : "";
+            OpenExternal(page.Length > 0
+                ? $"https://www.bilibili.com/bangumi/play/{page}"
+                : $"https://www.bilibili.com/video/{(string.IsNullOrEmpty(Card.Bvid) ? "av" + Card.Aid : Card.Bvid)}");
+            return;
+        }
+        if (K == "article" && Card.Aid > 0)
+        {
+            OpenExternal($"https://www.bilibili.com/read/cv{Card.Aid}");
+            return;
+        }
+        if (!string.IsNullOrEmpty(Card.Bvid)) Router.Navigate($"/video/{Card.Bvid}");
+        else if (Card.Aid > 0) Router.Navigate($"/video/av{Card.Aid}");
+    }
+
+    private void OpenExternal(string url)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+
+    private void Delete()
+    {
+        OnDelete?.Invoke(Card);
+    }
+
+    private void ToggleMenu(PointerEvent e)
+    {
+        e.StopPropagation();
+        if (_menu.Value) CloseMenu();
+        else ShowMenu();
+    }
+
+    private async Task AddLater()
+    {
+        if (_later.Value) return;
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.AddWatchLater(Card.Aid);
+            _later.Value = true;
+        }
+        catch
+        {
+            // anonymous users cannot use watch-later
+        }
+    }
+
+    private async Task Hide()
+    {
+        _menu.Value = false;
+        var keyword = Card.Title.Length > 12 ? Card.Title[..12] : Card.Title;
+        if (keyword.Length == 0) return;
+        var current = AppState.Settings.Value.Recommend.BlockedKeywords;
+        if (current.Contains(keyword)) return;
+        var list = current.Append(keyword).TakeLast(50).ToList();
+        await AppState.UpdateSettingsAsync(new { recommend = new { blockedKeywords = list } });
+        AppState.Toast("已减少此类内容推荐");
+    }
+
+    private async Task BlockOwner()
+    {
+        _menu.Value = false;
+        var name = Card.Owner.Name;
+        if (string.IsNullOrEmpty(name)) return;
+        var current = AppState.Settings.Value.Recommend.BlockedUps;
+        if (current.Contains(name)) return;
+        var list = current.Append(name).TakeLast(50).ToList();
+        await AppState.UpdateSettingsAsync(new { recommend = new { blockedUps = list } });
+        AppState.Toast("已屏蔽该 UP 主");
+    }
+}

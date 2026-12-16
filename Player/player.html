@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<!--
+  BiliAwA player page (WKWebView)
+  ---------------------------------------------------------------
+  The native host inlines dash.all.min.js and flv.min.js ahead of
+  player.js, and inlines player.css / player.js in place of the
+  <link>/<script> tags below. Those tags double as the inline
+  anchors, and keep the page openable directly in Safari for
+  testing (where window.awaui is absent and the bridge no-ops).
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>BiliAwA Player</title>
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+
+<main class="stage" id="stage">
+  <div class="frame" id="frame">
+
+    <video id="video" class="video" playsinline webkit-playsinline preload="auto" disablepictureinpicture aria-label="视频画面"></video>
+    <canvas id="danmaku" class="danmaku-layer" aria-hidden="true"></canvas>
+
+    <!-- ------------------------------------------------ persistent super chat -->
+    <div class="live-sc-dock" id="live-sc-dock" role="log" aria-live="polite" aria-label="醒目留言" hidden></div>
+
+    <!-- ------------------------------------------------ title gradient -->
+    <header class="topbar" id="topbar">
+      <div class="titles">
+        <h1 class="title" id="title">BiliAwA</h1>
+        <p class="subtitle" id="subtitle"></p>
+      </div>
+      <span class="live-badge" id="live-badge"><i class="live-dot"></i><span>LIVE</span></span>
+    </header>
+
+    <!-- ------------------------------------------------ center play -->
+    <div class="center-layer">
+      <button type="button" class="center-play" id="center-play" aria-label="播放" aria-hidden="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 5.5 20.4 12 7.7 18.5Z" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <div class="idle-hint" id="idle-hint" hidden>等待播放数据</div>
+
+    <!-- ------------------------------------------------ loading / error -->
+    <div class="loading" id="loading" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span class="loading-text" id="loading-text">加载中…</span>
+    </div>
+
+    <div class="error-overlay" id="error-overlay" hidden>
+      <div class="error-card" role="alert">
+        <span class="error-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9.1"></circle>
+            <path d="M12 7.4v5.4"></path>
+            <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </span>
+        <p class="error-msg" id="error-msg">播放失败</p>
+        <button type="button" class="retry-btn" id="retry-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.2 12a8.2 8.2 0 1 1-2.8-6.2"></path>
+            <path d="M20.4 4.2v4.6h-4.6"></path>
+          </svg>
+          <span>重试</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ skip op/ed -->
+    <button type="button" class="skip-pill" id="skip-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.6 12.6 12 5 18.4z" fill="currentColor"/><path d="M18.4 5.4v13.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span id="skip-label">跳过片头</span>
+    </button>
+
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+    <!-- ------------------------------------------------ controls -->
+    <div class="controls" id="controls">
+
+      <div class="seek-area" id="seek-area" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <canvas class="heat" id="heat" aria-hidden="true"></canvas>
+        <div class="track" id="track">
+          <div class="buffered" id="buffered-fill"></div>
+          <div class="played" id="played-fill"></div>
+        </div>
+        <div class="ticks" id="ticks" aria-hidden="true"></div>
+        <div class="seek-thumb" id="seek-thumb" aria-hidden="true"></div>
+        <div class="preview" id="preview" aria-hidden="true">
+          <div class="preview-img" id="preview-img"></div>
+          <div class="preview-foot">
+            <span class="preview-time" id="preview-time">00:00</span>
+            <span class="preview-chapter" id="preview-chapter"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="icon-btn" id="play-btn" data-state="play" aria-label="播放">
+          <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.2v13.6L19 12z" fill="currentColor"/></svg>
+          <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.6" y="5" width="3.7" height="14" rx="1.3" fill="currentColor"/><rect x="13.7" y="5" width="3.7" height="14" rx="1.3" fill="currentColor"/></svg>
+        </button>
+
+        <div class="time">
+          <span id="cur-time">00:00</span>
+          <span class="time-sep">/</span>
+          <span id="dur-time">00:00</span>
+        </div>
+
+        <div class="vol" id="vol-wrap">
+          <button type="button" class="icon-btn" id="mute-btn" aria-label="静音">
+            <svg id="icon-vol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.2 9.4h2.9L12 5.4v13.2L7.1 14.6H4.2a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z"/>
+              <path d="M15.6 8.7a4.7 4.7 0 0 1 0 6.6"/>
+              <path d="M18.4 6a8.5 8.5 0 0 1 0 12"/>
+            </svg>
+            <svg id="icon-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.2 9.4h2.9L12 5.4v13.2L7.1 14.6H4.2a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z"/>
+              <path d="m16.2 9.6 5 4.8"/>
+              <path d="m21.2 9.6-5 4.8"/>
+            </svg>
+          </button>
+          <div class="vol-slot">
+            <input id="vol-range" type="range" min="0" max="100" step="1" value="80" aria-label="音量">
+            <span class="vol-tip" id="vol-tip">80%</span>
+          </div>
+        </div>
+
+        <span class="live-flag" id="live-flag">直播中</span>
+
+        <span class="spacer"></span>
+
+        <button type="button" class="icon-btn" id="dm-btn" aria-label="弹幕开关" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4.2 5.6h15.6a1.6 1.6 0 0 1 1.6 1.6v7.9a1.6 1.6 0 0 1-1.6 1.6h-7.9l-4.2 3.2v-3.2H4.2a1.6 1.6 0 0 1-1.6-1.6V7.2a1.6 1.6 0 0 1 1.6-1.6Z"/>
+            <path d="M7.4 9.6h9.2M7.4 13h6"/>
+          </svg>
+          <svg class="dm-slash" id="dm-slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4.4 20 19.6 4.4"/></svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="dm-settings-btn" aria-label="弹幕设置" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7.4h9.6M18 7.4h2M4 16.6h2M10.4 16.6H20"/>
+            <circle cx="15.8" cy="7.4" r="2.2"/>
+            <circle cx="8.2" cy="16.6" r="2.2"/>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="settings-btn" aria-label="播放设置" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.1"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="theater-btn" aria-label="剧场模式" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.4" y="5.2" width="19.2" height="13.6" rx="2.3"></rect>
+            <path d="M2.4 15.4h19.2" stroke-width="2.6"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="fullscreen-btn" aria-label="全屏">
+          <svg id="icon-fs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9.2V5.6a1.6 1.6 0 0 1 1.6-1.6h3.6"/>
+            <path d="M20 9.2V5.6A1.6 1.6 0 0 0 18.4 4h-3.6"/>
+            <path d="M4 14.8v3.6A1.6 1.6 0 0 0 5.6 20h3.6"/>
+            <path d="M20 14.8v3.6a1.6 1.6 0 0 1-1.6 1.6h-3.6"/>
+          </svg>
+          <svg id="icon-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.2 4v3.6A1.6 1.6 0 0 1 7.6 9.2H4"/>
+            <path d="M14.8 4v3.6a1.6 1.6 0 0 0 1.6 1.6H20"/>
+            <path d="M9.2 20v-3.6a1.6 1.6 0 0 0-1.6-1.6H4"/>
+            <path d="M14.8 20v-3.6a1.6 1.6 0 0 1 1.6-1.6H20"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ playback settings -->
+    <div class="popover" id="settings-pop" role="dialog" aria-label="播放设置" aria-hidden="true">
+      <div class="pop-head">
+        <span>播放设置</span>
+        <span class="pop-hint" id="quality-hint"></span>
+      </div>
+      <div class="pop-body">
+        <div class="pop-section">
+          <div class="pop-label">倍速</div>
+          <div class="opt-grid" id="speed-list"></div>
+        </div>
+        <div class="pop-section">
+          <div class="pop-label">画质</div>
+          <div class="opt-list" id="quality-list"></div>
+          <div class="pop-note" id="quality-note" hidden>暂无画质信息</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ danmaku settings -->
+    <div class="popover popover-dm" id="dm-pop" role="dialog" aria-label="弹幕设置" aria-hidden="true">
+      <div class="pop-head">
+        <span>弹幕设置</span>
+        <button type="button" class="switch" id="dm-enabled" role="switch" aria-checked="true" aria-label="弹幕开关"><span></span></button>
+      </div>
+      <div class="pop-body">
+        <label class="slider-row">
+          <span>不透明度</span>
+          <input id="dm-opacity" type="range" min="10" max="100" step="1" value="90">
+          <span class="val" id="dm-opacity-val">90%</span>
+        </label>
+        <label class="slider-row">
+          <span>字号</span>
+          <input id="dm-size" type="range" min="12" max="40" step="1" value="25">
+          <span class="val" id="dm-size-val">25</span>
+        </label>
+        <label class="slider-row">
+          <span>速度</span>
+          <input id="dm-speed" type="range" min="1" max="10" step="1" value="6">
+          <span class="val" id="dm-speed-val">6</span>
+        </label>
+        <button type="button" class="pop-action" id="dm-more">更多设置</button>
+      </div>
+    </div>
+
+    <div class="frame-ring" aria-hidden="true"></div>
+  </div>
+</main>
+
+<script src="player.js"></script>
+</body>
+</html>

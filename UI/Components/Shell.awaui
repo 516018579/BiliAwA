@@ -1,0 +1,156 @@
+<div class="@AppState.ShellClass" style="@AppState.ShellVars">
+  <div class="backdrop"></div>
+
+  @if (!_popup)
+  {
+    <TitleBar />
+  }
+
+  <div class="body">
+    @if (!_popup)
+    {
+      <Sidebar />
+    }
+    <div class="main">
+      <div class="@("main-scroll route-" + _route.Value.Name)" @ref="_stage" @onscroll="OnScroll">
+        @if (_ready.Value)
+        {
+          <!-- Keep the home page mounted while another route is open so
+               returning to it does not refetch and rebuild the whole feed. -->
+          <div class="home-cache" style="@(_route.Value.Name == "home" ? "display:block" : "display:none")">
+            <Home />
+          </div>
+          @switch (_route.Value.Name)
+          {
+            case "home":
+              break;
+            case "dynamic":
+              <DynamicView />
+              break;
+            case "mine":
+              <MineView />
+              break;
+            case "messages":
+              <MessagesView />
+              break;
+            case "settings":
+              <SettingsView />
+              break;
+            case "search":
+              <SearchView />
+              break;
+            case "video":
+              <VideoView />
+              break;
+            case "space":
+              <SpaceView />
+              break;
+            case "live":
+              @if (_route.Value.Part(1) is not null)
+              {
+                <LiveRoomView />
+              }
+              else
+              {
+                <LiveHub />
+              }
+              break;
+            default:
+              <div class="page">
+                <div class="state">
+                  <text class="t-h3">页面不存在</text>
+                  <text class="t-p">这条路径没有对应的界面。</text>
+                  <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => Router.Navigate("/home"))">回到首页</AwAUI.UI.Button>
+                </div>
+              </div>
+              break;
+          }
+        }
+      </div>
+    </div>
+  </div>
+
+  <MessagePopup />
+
+  @if (AppState.LoginOpen.Value)
+  {
+    <LoginModal />
+  }
+
+  <div class="toasts">
+    @foreach (var t in AppState.Toasts.Value)
+    {
+      <div class="toast">@t.Text</div>
+    }
+  </div>
+</div>
+
+@code {
+    private readonly State<Route> _route = new(Route.Parse("/home"));
+    private readonly State<bool> _ready = new(false);
+    private readonly Dictionary<string, double> _scroll = new();
+    private readonly Ref<Element> _stage = new();
+    private bool _popup;
+    private string _lastKey = "";
+
+    protected override async void OnMount()
+    {
+        base.OnMount();
+        AppState.LoadSettings();
+        RemoteImages.Install(Root);
+
+        _route.Value = Router.Current.Value;
+        _popup = _route.Value.Get("popup") == "1";
+        _lastKey = _route.Value.Hash;
+        Router.Changed += OnRouteChanged;
+        AppState.SettingsChanged += OnSettingsChanged;
+
+        try
+        {
+            await AppState.RefreshAuthAsync();
+        }
+        catch
+        {
+            // offline still renders
+        }
+        _ready.Value = true;
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRouteChanged;
+        AppState.SettingsChanged -= OnSettingsChanged;
+        base.OnUnmount();
+    }
+
+    private void OnSettingsChanged()
+    {
+        // Theme, accent, glass and compact sidebar all change the shell's own styling,
+        // so the chrome has to rebuild along with the page inside it.
+        if (IsMounted) Invalidate();
+    }
+
+    private async void OnRouteChanged()
+    {
+        if (_stage.Current?.ScrollController is { } ctl)
+        {
+            _scroll[_lastKey] = ctl.OffsetY;
+        }
+        var next = Router.Current.Value;
+        _route.Value = next;
+        _popup = next.Get("popup") == "1";
+        _lastKey = next.Hash;
+        // restore the remembered offset after the new page lays out
+        await Task.Delay(16);
+        if (_stage.Current?.ScrollController is { } ctl2)
+        {
+            var y = _scroll.TryGetValue(next.Hash, out var saved) ? saved : 0;
+            ctl2.JumpTo(0, y);
+        }
+    }
+
+    private void OnScroll(ScrollEvent e)
+    {
+        _scroll[_lastKey] = e.Offset.Y;
+    }
+}

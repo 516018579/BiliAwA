@@ -1,0 +1,27 @@
+<div class="tabs">
+  @foreach (var item in Items)
+  {
+    <AwAUI.UI.Button class="@(item.Key == Value ? "btn-el tab active" : "btn-el tab")" @onclick="@(() => Select(item.Key))">
+      @if (!string.IsNullOrEmpty(item.Icon))
+      {
+        <span class="tab-icon"><Icon Document="@Icons.Get(item.Icon!)" Size="14px" /></span>
+      }
+      <text>@item.Label</text>
+    </AwAUI.UI.Button>
+  }
+</div>
+
+@code {
+    public sealed class Item
+    {
+        public string Key { get; init; } = "";
+        public string Label { get; init; } = "";
+        public string? Icon { get; init; }
+    }
+
+    public IReadOnlyList<Item> Items { get; set; } = Array.Empty<Item>();
+    public string Value { get; set; } = "";
+    public Action<string>? Changed { get; set; }
+
+    void Select(string key) => Changed?.Invoke(key);
+}

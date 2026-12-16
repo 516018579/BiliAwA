@@ -1,0 +1,643 @@
+using System.Text.Json.Serialization;
+
+namespace BiliAwA.Core;
+
+// ---------------------------------------------------------------------------
+// Shared DTOs. Plain mutable classes so the UI layer can bind/inspect freely.
+// Serializing with JsonSerializerDefaults.Web (camelCase) reproduces BiliGo's
+// wire names (roomId, liveStatus, hasMore, ...).
+// ---------------------------------------------------------------------------
+
+public sealed class Owner
+{
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+}
+
+public sealed class Stat
+{
+    public long View { get; set; }
+    public long Danmaku { get; set; }
+    public long Like { get; set; }
+    public long Reply { get; set; }
+    public long Fav { get; set; }
+}
+
+public sealed class VideoCard
+{
+    public string Kind { get; set; } = "";
+    public string Bvid { get; set; } = "";
+    public long Aid { get; set; }
+    public long Cid { get; set; }
+    public long RoomId { get; set; }
+    public long SeasonId { get; set; }
+    public long Epid { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public long Duration { get; set; }
+    public long Pubdate { get; set; }
+    public Owner Owner { get; set; } = new();
+    public Stat Stat { get; set; } = new();
+    public string Badge { get; set; } = "";
+    /// <summary>Opaque deletion key for a cloud history entry, e.g. archive_123 or live_456.</summary>
+    public string HistoryKid { get; set; } = "";
+    public string PlayText { get; set; } = "";
+    public string Score { get; set; } = "";
+    public string SubTitle { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public long Rid { get; set; }
+    public string Rname { get; set; } = "";
+    public long LiveStatus { get; set; }
+
+    /// <summary>Watched seconds for history cards; -1 means finished. 0 when not history.</summary>
+    public long Progress { get; set; }
+}
+
+public sealed class FeedPage
+{
+    public List<VideoCard> Items { get; set; } = new();
+    public string Cursor { get; set; } = "";
+    public bool HasMore { get; set; }
+}
+
+public sealed class Quality
+{
+    public long Qn { get; set; }
+    public string Desc { get; set; } = "";
+    public long Width { get; set; }
+    public long Height { get; set; }
+    public string Codecs { get; set; } = "";
+}
+
+public sealed class ViewPoint
+{
+    public long From { get; set; }
+    public long To { get; set; }
+    public long Type { get; set; }
+    public string Content { get; set; } = "";
+}
+
+public sealed class HighEnergy
+{
+    public double StepSec { get; set; }
+    public double MaxTime { get; set; }
+    public List<double> Values { get; set; } = new();
+}
+
+public sealed class VideoDetail
+{
+    public string Bvid { get; set; } = "";
+    public long Aid { get; set; }
+    public long Cid { get; set; }
+    public string Title { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public long Pubdate { get; set; }
+    public Owner Owner { get; set; } = new();
+    public Stat Stat { get; set; } = new();
+    public List<VideoPage> Pages { get; set; } = new();
+    public List<string> Tags { get; set; } = new();
+}
+
+public sealed class VideoPage
+{
+    public long Cid { get; set; }
+    public int Page { get; set; }
+    public string Part { get; set; } = "";
+    public long Duration { get; set; }
+}
+
+public sealed class Danmaku
+{
+    public double Time { get; set; }
+    public int Mode { get; set; }
+    public int Size { get; set; }
+    public uint Color { get; set; }
+    public string Text { get; set; } = "";
+    public long Uid { get; set; }
+}
+
+public sealed class LiveRoom
+{
+    public long RoomId { get; set; }
+    public long ShortId { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Keyframe { get; set; } = "";
+    public long Online { get; set; }
+    public int LiveStatus { get; set; }
+    public string AreaName { get; set; } = "";
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public long Uid { get; set; }
+    public long Attention { get; set; }
+    public string Format { get; set; } = "";
+    public string LiveUrl { get; set; } = "";
+    public List<Quality> Qualities { get; set; } = new();
+}
+
+public sealed class Comment
+{
+    public long Rpid { get; set; }
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public string Message { get; set; } = "";
+    public long Like { get; set; }
+    public long Count { get; set; }
+    public long Ctime { get; set; }
+}
+
+public sealed class CommentPage
+{
+    public List<Comment> Items { get; set; } = new();
+    public bool HasMore { get; set; }
+    public long Next { get; set; }
+}
+
+public sealed class DynamicBlocked
+{
+    public string Title { get; set; } = "";
+    public string Hint { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool Charging { get; set; }
+}
+
+public sealed class DynamicItem
+{
+    public string Id { get; set; } = "";
+    public string Type { get; set; } = "";
+    public long Time { get; set; }
+    public Owner Owner { get; set; } = new();
+    public string Text { get; set; } = "";
+    public List<string> Images { get; set; } = new();
+    public VideoCard? Video { get; set; }
+    public DynamicItem? Orig { get; set; }
+    public long Forward { get; set; }
+    public long Comment { get; set; }
+    public string CommentId { get; set; } = "";
+    public int CommentType { get; set; }
+    public long Like { get; set; }
+    public bool Liked { get; set; }
+    public bool IsTop { get; set; }
+    public string Badge { get; set; } = "";
+    public DynamicBlocked? Blocked { get; set; }
+}
+
+public sealed class DynamicReply
+{
+    public long Id { get; set; }
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long Time { get; set; }
+    public long Likes { get; set; }
+    public int Level { get; set; }
+    public string Location { get; set; } = "";
+    public List<string> Pictures { get; set; } = new();
+    /// <summary>Inline stickers returned in content.emote: bracketed token -> image.</summary>
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
+    public int SubCount { get; set; }
+    public List<DynamicReply> Replies { get; set; } = new();
+}
+
+public sealed class ReplyPage
+{
+    public List<DynamicReply> Items { get; set; } = new();
+    public int Total { get; set; }
+    public bool HasMore { get; set; }
+}
+
+public sealed class DynamicPage
+{
+    public List<DynamicItem> Items { get; set; } = new();
+    public string Offset { get; set; } = "";
+    public bool HasMore { get; set; }
+}
+
+public sealed class Channel
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public long Count { get; set; }
+}
+
+public sealed class MessageSession
+{
+    public long Id { get; set; }
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public string LastMsg { get; set; } = "";
+    public long Timestamp { get; set; }
+    public long Unread { get; set; }
+    /// <summary>Newest server sequence known for this conversation (max_seqno).</summary>
+    public long Seq { get; set; }
+    public bool LastMine { get; set; }
+    public bool LastRevoked { get; set; }
+    public bool AutoReply { get; set; }
+}
+
+public sealed class ChatMessage
+{
+    public long Id { get; set; }
+    public long SenderId { get; set; }
+    public bool Mine { get; set; }
+    public string Content { get; set; } = "";
+    public long Timestamp { get; set; }
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public int Type { get; set; } = 1;
+    public string ImageUrl { get; set; } = "";
+    public int ImageWidth { get; set; }
+    public int ImageHeight { get; set; }
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string ActionLabel { get; set; } = "";
+    public string ActionUrl { get; set; } = "";
+    public List<NoticeAction> Actions { get; set; } = new();
+    public List<MessageCardRow> Details { get; set; } = new();
+    public MessageCard? Card { get; set; }
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new();
+    public bool Revoked { get; set; }
+    public bool AutoReply { get; set; }
+    public bool Failed { get; set; }
+    public long Seqno { get; set; }
+    public bool HasText => Content.Length > 0;
+}
+
+public sealed class MessageEmote
+{
+    public string Text { get; set; } = "";
+    public string Url { get; set; } = "";
+    public int Width { get; set; } = 30;
+    public int Height { get; set; } = 30;
+    public bool IsText { get; set; }
+    public bool Big { get; set; }
+}
+
+public sealed class MessageEmotePack
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "表情";
+    public List<MessageEmote> Items { get; set; } = new();
+}
+
+public sealed class MessageCardRow
+{
+    public string Label { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
+public sealed class NoticeAction
+{
+    public string Label { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool Primary { get; set; }
+}
+
+public sealed class MessageCard
+{
+    public string Title { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Action { get; set; } = "";
+    public List<MessageCardRow> Rows { get; set; } = new();
+    public string Tone { get; set; } = "";
+}
+
+public sealed class MessageImageUpload
+{
+    public string Url { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public string ImageType { get; set; } = "";
+    public double Size { get; set; }
+}
+
+public sealed class NoticeUser
+{
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+}
+
+public sealed class MessageNotice
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public List<NoticeUser> Users { get; set; } = new();
+    public int More { get; set; }
+    public long Time { get; set; }
+    public string Verb { get; set; } = "";
+    public string Content { get; set; } = "";
+    public string Quote { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Image { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Cover { get; set; } = "";
+}
+
+public sealed class MessageNoticePage
+{
+    public List<MessageNotice> Items { get; set; } = new();
+    public long CursorId { get; set; }
+    public long CursorTime { get; set; }
+    public bool HasMore { get; set; }
+}
+
+public sealed class MessageUnreadSummary
+{
+    public long Reply { get; set; }
+    public long At { get; set; }
+    public long Like { get; set; }
+    public long System { get; set; }
+    public long Chat { get; set; }
+}
+
+public sealed class SearchResult
+{
+    public List<VideoCard> Items { get; set; } = new();
+    public int Page { get; set; }
+    public bool HasMore { get; set; }
+    public long Total { get; set; }
+}
+
+public sealed class SearchCounts
+{
+    public long Total { get; set; }
+    public long Video { get; set; }
+    public long Media { get; set; }
+    public long Bangumi { get; set; }
+    public long Live { get; set; }
+    public long Article { get; set; }
+    public long User { get; set; }
+}
+
+public sealed class SearchMediaEp
+{
+    public string Title { get; set; } = "";
+    public string LongName { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool Vip { get; set; }
+}
+
+public sealed class SearchMedia
+{
+    public string Kind { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string OrgTitle { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Badge { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public string Styles { get; set; } = "";
+    public string Areas { get; set; } = "";
+    public string IndexShow { get; set; } = "";
+    public long PubTime { get; set; }
+    public string Score { get; set; } = "";
+    public long ScoreUsers { get; set; }
+    public List<string> Badges { get; set; } = new();
+    public long SeasonId { get; set; }
+    public long Eps { get; set; }
+    // Go keeps ep_size as int64; SeasonType is a season_type id, not a small enum.
+    public string Url { get; set; } = "";
+    public string ButtonText { get; set; } = "";
+    public long SeasonType { get; set; }
+    public List<SearchMediaEp> EpsList { get; set; } = new();
+}
+
+public sealed class SearchAll
+{
+    public SearchCounts Counts { get; set; } = new();
+    public List<SearchMedia> Medias { get; set; } = new();
+    public List<UserCard> Users { get; set; } = new();
+    public List<VideoCard> Videos { get; set; } = new();
+    public int Page { get; set; }
+    public bool HasMore { get; set; }
+}
+
+public sealed class User
+{
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+    public int Level { get; set; }
+    public bool Vip { get; set; }
+    public long Coins { get; set; }
+    public bool Dynamic { get; set; }
+    public long Follower { get; set; }
+    public long Following { get; set; }
+    public string Sign { get; set; } = "";
+}
+
+public sealed class UserCard
+{
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+    public string Sign { get; set; } = "";
+    public long Fans { get; set; }
+    public long Videos { get; set; }
+    public int Level { get; set; }
+}
+
+public sealed class QRCode
+{
+    public string Url { get; set; } = "";
+    public string Key { get; set; } = "";
+}
+
+public sealed class QRState
+{
+    public string State { get; set; } = "";
+    public User? User { get; set; }
+}
+
+public sealed class WeeklyIssue
+{
+    public int Number { get; set; }
+    public string Subject { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class FavFolder
+{
+    public long Id { get; set; }
+    public string Title { get; set; } = "";
+    public long Count { get; set; }
+}
+
+public sealed class Following
+{
+    public long Mid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+    public string Sign { get; set; } = "";
+    public int Level { get; set; }
+}
+
+public sealed class FollowingPage
+{
+    public List<Following> Items { get; set; } = new();
+    public bool HasMore { get; set; }
+    public long Total { get; set; }
+}
+
+public sealed class HotWord
+{
+    public string Keyword { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Icon { get; set; } = "";
+}
+
+public sealed class LiveFollow
+{
+    public long Uid { get; set; }
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public long RoomId { get; set; }
+    public string Title { get; set; } = "";
+    public string Area { get; set; } = "";
+    public string Parent { get; set; } = "";
+    public long Online { get; set; }
+    public bool Stopped { get; set; }
+}
+
+public sealed class LiveArea
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class LiveAreaGroup
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = "";
+    public List<LiveArea> List { get; set; } = new();
+}
+
+public sealed class LiveMsg
+{
+    public string Kind { get; set; } = "";
+    /// <summary>Danmaku layout: 1 scrolling, 4 bottom-fixed, 5 top-fixed (DANMU_MSG info[0][1]).</summary>
+    public int Mode { get; set; } = 1;
+    /// <summary>Sender's requested glyph size; the overlay scales it against the configured live font size.</summary>
+    public int FontSize { get; set; } = 25;
+    /// <summary>24-bit RGB text color from the live chat server.</summary>
+    public uint Color { get; set; } = 0xFFFFFF;
+    public string Id { get; set; } = "";
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    public long Uid { get; set; }
+    public string Text { get; set; } = "";
+    public string Medal { get; set; } = "";
+    public int Level { get; set; }
+    public bool IsAdmin { get; set; }
+    public bool IsVip { get; set; }
+    public long Price { get; set; }
+    public long Time { get; set; }
+    public long Online { get; set; }
+    public LiveEmote? Sticker { get; set; }
+    public Dictionary<string, LiveEmote> Emotes { get; set; } = new();
+}
+
+public sealed class LiveEmote
+{
+    public string Text { get; set; } = "";
+    public string Url { get; set; } = "";
+    public int Width { get; set; } = 24;
+    public int Height { get; set; } = 24;
+}
+
+public sealed class Storyboard
+{
+    public long XLen { get; set; }
+    public long YLen { get; set; }
+    public long XSize { get; set; }
+    public long YSize { get; set; }
+    public List<string> Images { get; set; } = new();
+    public List<long> Index { get; set; } = new();
+}
+
+public sealed class CDNNode
+{
+    public string Key { get; set; } = "";
+    public string Provider { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Host { get; set; } = "";
+    public string Region { get; set; } = "";
+}
+
+public sealed class CDNResult
+{
+    public string Key { get; set; } = "";
+    public bool Ok { get; set; }
+    public long Latency { get; set; }
+    public double Speed { get; set; }
+    public long Bytes { get; set; }
+    public string Error { get; set; } = "";
+}
+
+public sealed class PlayResult
+{
+    public string Kind { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string AudioUrl { get; set; } = "";
+    public long Qn { get; set; }
+    public double Duration { get; set; }
+    public List<Quality> Qualities { get; set; } = new();
+    public string Cdn { get; set; } = "";
+}
+
+public sealed class AuthStatus
+{
+    public bool LoggedIn { get; set; }
+    public User? User { get; set; }
+}
+
+// ---------------------------------------------------------------------------
+// playurl payloads
+// ---------------------------------------------------------------------------
+
+public sealed class DashStream
+{
+    public long Id { get; set; }
+    public string BaseUrl { get; set; } = "";
+    public List<string> BackupUrl { get; set; } = new();
+    public long Bandwidth { get; set; }
+    public string Codecs { get; set; } = "";
+    public long Width { get; set; }
+    public long Height { get; set; }
+    public string FrameRate { get; set; } = "";
+    public string MimeType { get; set; } = "";
+    public string InitRange { get; set; } = "";
+    public string IndexRange { get; set; } = "";
+    public long StartWithSap { get; set; }
+    public long Codecid { get; set; }
+}
+
+public sealed class DashInfo
+{
+    public double Duration { get; set; }
+    public List<DashStream> Video { get; set; } = new();
+    public List<DashStream> Audio { get; set; } = new();
+}
+
+public sealed class PlayUrlData
+{
+    [JsonPropertyName("durl")]
+    public List<string> Durl { get; set; } = new();
+    public DashInfo? Dash { get; set; }
+    public long Qn { get; set; }
+    public double Duration { get; set; }
+    public List<Quality> Qualities { get; set; } = new();
+    public List<string> SupportFormats { get; set; } = new();
+
+    /// <summary>Durl entries carry their byte size upstream; kept for parity with BiliGo.</summary>
+    [JsonIgnore]
+    public List<long> DurlSize { get; set; } = new();
+}

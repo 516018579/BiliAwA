@@ -1,0 +1,116 @@
+<div class="list-tail" @ref="_tail">
+  @if (Pager.Loading && Pager.Page > 0)
+  {
+    <div class="loading-tail"><span class="spin"></span><text>正在加载更多</text></div>
+  }
+  else if (Pager.Error.Length > 0 && Pager.Page > 0)
+  {
+    <AwAUI.UI.Button class="btn-el btn small" @onclick="Retry"><text>加载失败，重试</text></AwAUI.UI.Button>
+  }
+  else if (Pager.HasMore)
+  {
+    <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="More"><text>加载更多</text></AwAUI.UI.Button>
+  }
+  else if (Pager.Items.Count > 0)
+  {
+    <div class="end-tail"><text>已经到底啦</text></div>
+  }
+</div>
+
+@code {
+    public Pager<VideoCard> Pager { get; set; } = null!;
+    public Action? OnMore { get; set; }
+
+    // Matches PagedList.tsx: the tail is the sentinel. After a page lands, keep topping up
+    // while it is still within 300px of the viewport bottom; scrolling arms loading when it
+    // comes within the 900px root margin. Hidden home tabs are mounted too, so never measure
+    // one that is not rendered.
+    private const double TopUpMargin = 300;
+    private const double ScrollMargin = 900;
+    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(160);
+
+    private readonly Ref<Element> _tail = new();
+    private UIRoot? _layoutRoot;
+    private ScrollController? _scroll;
+    private IDisposable? _topUp;
+    private double _lastScrollY = double.NaN;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot != null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_layoutRoot != null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        BindScroll(null);
+        CancelTopUp();
+        base.OnUnmount();
+    }
+
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!IsMounted) return;
+        BindScroll(_tail.Current?.GetScrollContainer());
+        var distance = DistanceToTail();
+        if (distance is { } gap && gap <= TopUpMargin) ScheduleTopUp();
+    }
+
+    private void BindScroll(ScrollController? next)
+    {
+        if (ReferenceEquals(_scroll, next)) return;
+        if (_scroll != null) _scroll.Scrolled -= OnScrolled;
+        _scroll = next;
+        _lastScrollY = double.NaN;
+        if (_scroll != null) _scroll.Scrolled += OnScrolled;
+    }
+
+    private void OnScrolled(ScrollEvent e)
+    {
+        if (!IsMounted || _topUp != null) return;
+        // Offset can be echoed when content grows; only a real scroll can arm the 900px margin.
+        if (!double.IsNaN(_lastScrollY) && Math.Abs(e.Offset.Y - _lastScrollY) < 0.5) return;
+        _lastScrollY = e.Offset.Y;
+        if (DistanceToTail() is { } gap && gap <= ScrollMargin) ScheduleTopUp();
+    }
+
+    private double? DistanceToTail()
+    {
+        var tail = _tail.Current;
+        var ctl = _scroll;
+        if (tail == null || ctl == null || !tail.IsAttached || !tail.IsVisible || !tail.IsRendered) return null;
+        if (Pager.Loading || !Pager.HasMore || Pager.Error.Length > 0) return null;
+        var rect = tail.GetBoundingClientRect();
+        if (rect.Width <= 0 || rect.Height <= 0) return null;
+        // MaxOffset is content height minus viewport height, so this is the gap between the
+        // bottom of the viewport and the top of the sentinel, in the same units as rect.top.
+        return Math.Max(0, ctl.MaxOffset.Y - ctl.OffsetY) - rect.Height;
+    }
+
+    private void ScheduleTopUp()
+    {
+        if (_topUp != null) return;
+        var clock = _layoutRoot?.Clock;
+        if (clock == null) return;
+        _topUp = clock.Schedule(TopUpDelay, OnTopUpDue);
+    }
+
+    private void OnTopUpDue()
+    {
+        _topUp = null;
+        if (!IsMounted) return;
+        if (DistanceToTail() is { } gap && gap <= ScrollMargin) More();
+    }
+
+    private void CancelTopUp()
+    {
+        _topUp?.Dispose();
+        _topUp = null;
+    }
+
+    private void More() => OnMore?.Invoke();
+    private void Retry() => Pager.Retry();
+}

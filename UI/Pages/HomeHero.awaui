@@ -1,0 +1,96 @@
+<div class="hero-wrap" @ref="_root" @onpointerenter="@(() => _hover.Value = true)" @onpointerleave="@(() => _hover.Value = false)">
+  @if (Items.Count > 0)
+  {
+    var v = Items[Math.Clamp(_idx.Value, 0, Items.Count - 1)];
+    <div class="hero" @onclick="@(() => Open(v))">
+      <img src="@Fmt.Img(v.Cover, 1600)" alt="" />
+      <div class="veil"></div>
+      <div class="content">
+        <span class="eyebrow">
+          <Icon Document="@Icons.Get("Sparkles")" Size="12px" />
+          <text>为你推荐</text>
+        </span>
+        <text class="t-h1">@v.Title</text>
+        <div class="meta">
+          @if (!string.IsNullOrEmpty(v.Owner.Face))
+          {
+            <img src="@Fmt.Face(v.Owner.Face)" alt="" style="width:20px;height:20px;border-radius:50%" />
+          }
+          <span>@v.Owner.Name</span>
+          <span>@Fmt.Count(v.Stat.View) 播放</span>
+          <span>@Fmt.Duration(v.Duration)</span>
+        </div>
+      </div>
+      <AwAUI.UI.Button class="btn-el play-cta" @onclick="@((e) =>
+      {
+          e.StopPropagation();
+          Open(v);
+      })">
+        <Icon Document="@Icons.Get("PlaySolid")" Size="17px" />
+        <text>立即播放</text>
+      </AwAUI.UI.Button>
+    </div>
+    @if (Items.Count > 1)
+    {
+      <AwAUI.UI.Button class="btn-el hero-arrow left" aria-label="上一条" @onclick="@(() => Step(-1))">
+        <Icon Document="@Icons.Get("ChevronLeft")" Size="18px" />
+      </AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el hero-arrow right" aria-label="下一条" @onclick="@(() => Step(1))">
+        <Icon Document="@Icons.Get("ChevronRight")" Size="18px" />
+      </AwAUI.UI.Button>
+      <div class="hero-dots">
+        @for (var i = 0; i < Items.Count; i++)
+        {
+          var n = i;
+          <AwAUI.UI.Button class="@($"btn-el hero-dot{(_idx.Value == n ? " on" : "")}")" aria-label="@($"第 {n + 1} 条推荐")" @onclick="@(() => _idx.Value = n)"></AwAUI.UI.Button>
+        }
+      </div>
+    }
+  }
+</div>
+
+@code {
+    public List<VideoCard> Items { get; set; } = new();
+
+    private readonly State<int> _idx = new(0);
+    private readonly State<bool> _hover = new(false);
+    private readonly Ref<Element> _root = new();
+    private System.Timers.Timer? _timer;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _timer = new System.Timers.Timer(5200);
+        _timer.Elapsed += (_, _) =>
+        {
+            // Home stays mounted while another route is open; don't rotate the
+            // carousel (and rebuild its VDOM) while it is hidden.
+            if (_root.Current?.IsRendered == false) return;
+            if (!_hover.Value && Items.Count > 1) _idx.Value = (_idx.Value + 1) % Items.Count;
+        };
+        _timer.AutoReset = true;
+        _timer.Start();
+    }
+
+    protected override void OnUnmount()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        base.OnUnmount();
+    }
+
+    private void Step(int d)
+    {
+        if (Items.Count == 0) return;
+        var next = (_idx.Value + d) % Items.Count;
+        if (next < 0) next += Items.Count;
+        _idx.Value = next;
+    }
+
+    private static void Open(VideoCard v)
+    {
+        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
+        else if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
+        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+    }
+}

@@ -1,0 +1,25 @@
+<AwAUI.UI.Button class="@(_spin.Value ? "btn-el fab spin" : "btn-el fab")" title="@Title" @onclick="Fire">
+    <Icon Document="@Icons.Get("RefreshCw")" Size="17px" />
+</AwAUI.UI.Button>
+
+@code {
+    private readonly State<bool> _spin = new(false);
+    private Timer? _timer;
+
+    public Action? OnRefresh { get; set; }
+    public string Title { get; set; } = "刷新";
+
+    private void Fire()
+    {
+        _spin.Value = true;
+        _timer?.Dispose();
+        _timer = new Timer(_ => { _spin.Value = false; }, null, 850, Timeout.Infinite);
+        OnRefresh?.Invoke();
+    }
+
+    protected override void OnUnmount()
+    {
+        _timer?.Dispose();
+        base.OnUnmount();
+    }
+}

@@ -1,0 +1,652 @@
+@* Port of /Users/kuro/Project/BiliGo/src/pages/Space.tsx (UP 主空间页). *@
+@if (_mid.Value <= 0 || _failed.Value)
+{
+  <div class="page">
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("UserRound")" Size="22px" />
+      </div>
+      <text class="t-h3">找不到这个用户</text>
+      <text class="t-p">用户不存在，或者空间暂时无法访问。</text>
+    </div>
+  </div>
+}
+else
+{
+  <div class="page space-page">
+    <div class="space-card">
+      <div class="space-main">
+        <img class="space-face" src="@Fmt.Face(_user.Value?.Face)" alt="" />
+        <div class="space-who">
+          <div class="me-name">
+            <text class="t-b">@(_user.Value?.Name is { Length: > 0 } name ? name : "加载中…")</text>
+            @if (_user.Value?.Vip == true)
+            {
+              <span class="chip vip">大会员</span>
+            }
+            @if (_user.Value is not null)
+            {
+              <span class="chip level">@("Lv." + _user.Value.Level)</span>
+            }
+          </div>
+          <text class="t-p me-sign">@Sign</text>
+          <div class="space-stats">
+            <span>
+              <text class="t-i">@Fmt.Count(_user.Value?.Following ?? 0)</text>
+              <text>关注</text>
+            </span>
+            <span>
+              <text class="t-i">@Fmt.Count(_user.Value?.Follower ?? 0)</text>
+              <text>粉丝</text>
+            </span>
+          </div>
+        </div>
+        <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="OpenWeb">
+          <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+          <text>网页版</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+
+    <div class="seg">
+      <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "video" ? " on" : ""))" @onclick="@(() => SetTab("video"))">
+        <text>投稿</text>
+      </AwAUI.UI.Button>
+      <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "dynamic" ? " on" : ""))" @onclick="@(() => SetTab("dynamic"))">
+        <text>动态</text>
+      </AwAUI.UI.Button>
+    </div>
+
+    @if (_tab.Value == "video")
+    {
+      <div class="grid">
+        @for (var i = 0; i < _videos.Value.Count; i++)
+        {
+          var v = _videos.Value[i];
+          <div class="card-cell" @key="@($"cell-{v.Bvid}")">
+            <VideoTile Card="@v" @key="v.Bvid" />
+          </div>
+        }
+      </div>
+
+      <div class="list-tail">
+        @if (_vInitial.Value && _vLoading.Value)
+        {
+          <div class="grid">
+            @foreach (var i in _sk6)
+            {
+              <div class="sk-card" @key="i">
+                <div class="sk thumb"></div>
+                <div class="sk line"></div>
+                <div class="sk line short"></div>
+              </div>
+            }
+          </div>
+        }
+        @if (!_vLoading.Value && _vError.Value.Length == 0 && _videos.Value.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">这位 UP 主还没有投稿</text>
+          </div>
+        }
+        @if (_vError.Value.Length > 0 && _videos.Value.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@_vError.Value</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="RetryVideos">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (_vLoading.Value && !_vInitial.Value)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!_vLoading.Value && _vError.Value.Length == 0 && _videos.Value.Count > 0 && _vHasMore.Value)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreVideos">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!_vLoading.Value && _vError.Value.Length == 0 && _videos.Value.Count > 0 && !_vHasMore.Value)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+    else
+    {
+      <div class="space-dyn">
+        @foreach (var d in _dyns.Value)
+        {
+          @* DynamicCard markup inlined (agent ui-dynamic owns UI/Components/DynamicCard.awaui);
+             swap this block for <DynamicCard Item="@d" /> once that component lands. *@
+          <div class="@(d.Type == "forward" ? "dyn-card forward" : "dyn-card")" @key="d.Id">
+            <div class="dyn-head">
+              <img class="dyn-face" src="@Fmt.Face(d.Owner.Face)" alt="" @onclick="@(() => OpenOwner(d.Owner.Mid))" />
+              <div class="dyn-who">
+                <text class="t-b" @onclick="@(() => OpenOwner(d.Owner.Mid))">@d.Owner.Name</text>
+                @if (d.Badge.Length > 0)
+                {
+                  <span class="dy-badge">@d.Badge</span>
+                }
+              </div>
+              @if (d.IsTop)
+              {
+                <span class="chip">置顶</span>
+              }
+            </div>
+
+            @if (d.Blocked is { } blocked)
+            {
+              <div class="@("dy-blocked" + (blocked.Charging ? " is-charging" : ""))">
+                <div class="dy-blocked-head">
+                  @if (blocked.Charging)
+                  {
+                    <span class="dy-blocked-tag">充电专属</span>
+                  }
+                  <text class="t-b">@blocked.Title</text>
+                </div>
+                @if (blocked.Hint.Length > 0)
+                {
+                  <text class="t-p dy-blocked-hint">@blocked.Hint</text>
+                }
+                @if (blocked.Action.Length > 0)
+                {
+                  <AwAUI.UI.Button class="btn-el dy-blocked-action" @onclick="@(() => OpenBlocked(blocked.Url))">@blocked.Action</AwAUI.UI.Button>
+                }
+              </div>
+            }
+
+            @if (d.Text.Length > 0)
+            {
+              <text class="@("t-p dyn-text" + (LongText(d) && !IsExpanded(d.Id) ? " clamp" : ""))">@d.Text</text>
+            }
+            @if (d.Text.Length > 0 && LongText(d))
+            {
+              <AwAUI.UI.Button class="btn-el dyn-more-text" @onclick="@(() => ToggleExpanded(d.Id))">@(IsExpanded(d.Id) ? "收起" : "全文")</AwAUI.UI.Button>
+            }
+
+            @if (d.Images is { Count: > 0 } images)
+            {
+              <div class="@("dyn-images" + ImageShape(images.Count))">
+                @foreach (var src in images.Take(9).ToList())
+                {
+                  <div class="dyn-img" @key="src">
+                    <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
+                  </div>
+                }
+                @if (images.Count > 9)
+                {
+                  <span class="chip more">@("+" + (images.Count - 9))</span>
+                }
+              </div>
+            }
+
+            @if (d.Video is { } video)
+            {
+              <span class="dyv" @onclick="@(() => OpenVideo(video.Bvid))">
+                <span class="dyv-cover">
+                  <img src="@Fmt.Img(video.Cover, 480)" alt="" loading="lazy" />
+                  <span class="dyv-play">
+                    <Icon Document="@Icons.Get("Play")" Size="15px" />
+                  </span>
+                  @if (video.Duration > 0)
+                  {
+                    <span class="dyv-dur">@Fmt.Duration(video.Duration)</span>
+                  }
+                </span>
+                <span class="dyv-body">
+                  <span class="dyv-title">@video.Title</span>
+                  @if (video.Desc.Length > 0)
+                  {
+                    <span class="dyv-desc">@video.Desc</span>
+                  }
+                  <span class="dyv-meta">@(video.PlayText.Length > 0 ? video.PlayText + " 播放" : "视频")</span>
+                </span>
+              </span>
+            }
+
+            @if (d.Orig is { } orig)
+            {
+              <div class="dyn-repost">
+                <div class="dyn-repost-head" @onclick="@(() => OpenOwner(orig.Owner.Mid))">
+                  <img src="@Fmt.Face(orig.Owner.Face)" alt="" />
+                  <text class="t-b">@orig.Owner.Name</text>
+                </div>
+                @if (orig.Text.Length > 0)
+                {
+                  <text class="t-p dyn-repost-text">@orig.Text</text>
+                }
+                @if (orig.Images is { Count: > 0 } origImages)
+                {
+                  <div class="dyn-images small">
+                    @foreach (var src in origImages.Take(3).ToList())
+                    {
+                      <div class="dyn-img" @key="src">
+                        <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
+                      </div>
+                    }
+                  </div>
+                }
+                @if (orig.Video is { } origVideo)
+                {
+                  <div class="dyn-repost-video" @onclick="@(() => OpenVideo(origVideo.Bvid))">
+                    <img src="@Fmt.Img(origVideo.Cover, 320)" alt="" />
+                    <span>@origVideo.Title</span>
+                  </div>
+                }
+                @if (orig.Text.Length == 0 && orig.Images is not { Count: > 0 } && orig.Video is null)
+                {
+                  <text class="t-p dyn-repost-text deleted">该动态已被原作者删除</text>
+                }
+              </div>
+            }
+
+            <div class="dyn-actions">
+              <AwAUI.UI.Button class="btn-el dyn-act" title="转发" @onclick="RepostHint">
+                <Icon Document="@Icons.Get("Repeat2")" Size="15px" />
+                <span>@(d.Forward > 0 ? Fmt.Count(d.Forward) : "转发")</span>
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el dyn-act" title="评论" @onclick="CommentHint">
+                <Icon Document="@Icons.Get("MessageCircle")" Size="15px" />
+                <span>@(d.Comment > 0 ? Fmt.Count(d.Comment) : "评论")</span>
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="@("btn-el dyn-act" + (d.Liked ? " on" : ""))" title="点赞" @onclick="@(() => _ = ToggleLike(d))">
+                <Icon Document="@Icons.Get("Heart")" Size="15px" />
+                <span>@(d.Like > 0 ? Fmt.Count(d.Like) : "点赞")</span>
+              </AwAUI.UI.Button>
+              <span class="dyn-time">@Fmt.Ago(d.Time)</span>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="list-tail">
+        @if (_dynInitial.Value && _dynLoading.Value)
+        {
+          <div class="grid">
+            @foreach (var i in _sk12)
+            {
+              <div class="sk-card" @key="i">
+                <div class="sk thumb"></div>
+                <div class="sk line"></div>
+                <div class="sk line short"></div>
+              </div>
+            }
+          </div>
+        }
+        @if (!_dynLoading.Value && _dynError.Value.Length == 0 && _dyns.Value.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">这位 UP 主还没有发动态</text>
+          </div>
+        }
+        @if (_dynError.Value.Length > 0 && _dyns.Value.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@_dynError.Value</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="RetryDynamic">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (_dynLoading.Value && !_dynInitial.Value)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!_dynLoading.Value && _dynError.Value.Length == 0 && _dyns.Value.Count > 0 && _dynHasMore.Value)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreDynamic">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!_dynLoading.Value && _dynError.Value.Length == 0 && _dyns.Value.Count > 0 && !_dynHasMore.Value)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+
+    @if (_user.Value is null && !_failed.Value)
+    {
+      <div class="hint">
+        <span class="spin">
+          <Icon Document="@Icons.Get("Loader2")" Size="13px" />
+        </span>
+        <text>正在加载空间…</text>
+      </div>
+    }
+  </div>
+}
+
+@code {
+    private readonly State<long> _mid = new(0);
+    private readonly State<User?> _user = new State<User?>((User?)null);
+    private readonly State<bool> _failed = new(false);
+    private readonly State<string> _tab = new("video");
+
+    private readonly State<List<VideoCard>> _videos = new(new List<VideoCard>());
+    private readonly State<bool> _vLoading = new(true);
+    private readonly State<bool> _vInitial = new(true);
+    private readonly State<bool> _vHasMore = new(true);
+    private readonly State<string> _vError = new("");
+
+    private readonly State<List<DynamicItem>> _dyns = new(new List<DynamicItem>());
+    private readonly State<bool> _dynLoading = new(false);
+    private readonly State<bool> _dynInitial = new(false);
+    private readonly State<bool> _dynHasMore = new(true);
+    private readonly State<string> _dynError = new("");
+    private readonly State<List<string>> _expanded = new(new List<string>());
+
+    private readonly int[] _sk6 = { 0, 1, 2, 3, 4, 5 };
+    private readonly int[] _sk12 = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+
+    private CancellationTokenSource? _cts;
+    private int _vPage;
+    private int _vGen;
+    private bool _vBusy;
+    private string _dynOffset = "";
+    private int _dynGen;
+    private bool _dynBusy;
+    private bool _dynLoaded;
+
+    private CancellationToken Token => _cts?.Token ?? CancellationToken.None;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        Router.Changed += OnRoute;
+        Apply(Router.Current.Value);
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRoute;
+        _cts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void OnRoute() => Apply(Router.Current.Value);
+
+    private static long MidOf(Route route) =>
+        long.TryParse(route.Part(1), out var mid) ? mid : 0;
+
+    private void Apply(Route route)
+    {
+        if (route.Name != "space") return;
+        var mid = MidOf(route);
+        if (mid == _mid.Value && !_failed.Value) return;
+
+        _mid.Value = mid;
+        _user.Value = null;
+        _failed.Value = false;
+        _tab.Value = "video";
+        _videos.Value = new List<VideoCard>();
+        _dyns.Value = new List<DynamicItem>();
+        _expanded.Value = new List<string>();
+        _vError.Value = "";
+        _dynError.Value = "";
+        _vHasMore.Value = true;
+        _dynHasMore.Value = true;
+        _vInitial.Value = true;
+        _vLoading.Value = true;
+        _dynInitial.Value = false;
+        _dynLoading.Value = false;
+        _vPage = 0;
+        _vBusy = false;
+        _vGen++;
+        _dynOffset = "";
+        _dynBusy = false;
+        _dynGen++;
+        _dynLoaded = false;
+
+        if (mid <= 0)
+        {
+            _vLoading.Value = false;
+            _vInitial.Value = false;
+            return;
+        }
+        _ = LoadProfileAsync(mid);
+        _ = LoadVideosAsync(mid, true);
+    }
+
+    private async Task LoadProfileAsync(long mid)
+    {
+        try
+        {
+            var user = await BiliAwA.Core.AppServices.Bili.SpaceProfile(mid, Token);
+            if (_mid.Value != mid) return;
+            _user.Value = user;
+        }
+        catch
+        {
+            if (_mid.Value != mid) return;
+            _failed.Value = true;
+        }
+    }
+
+    private async Task LoadVideosAsync(long mid, bool reset)
+    {
+        if (reset)
+        {
+            _vGen++;
+            _vPage = 0;
+            _vBusy = false;
+            _vHasMore.Value = true;
+            _vError.Value = "";
+            _vInitial.Value = true;
+            _vLoading.Value = true;
+        }
+        if (_vBusy) return;
+        if (!_vHasMore.Value && !reset) return;
+
+        _vBusy = true;
+        var gen = _vGen;
+        try
+        {
+            var page = await BiliAwA.Core.AppServices.Bili.SpaceVideos(mid, _vPage + 1, Token);
+            if (gen != _vGen || _mid.Value != mid) return;
+            _vPage += 1;
+            _vHasMore.Value = page.HasMore && page.Items.Count > 0;
+            _videos.Value = _videos.Value.Concat(page.Items).ToList();
+            _vError.Value = "";
+        }
+        catch (Exception ex)
+        {
+            if (gen != _vGen || _mid.Value != mid) return;
+            _vError.Value = ex.Message.Length > 0 ? ex.Message : "加载失败";
+            _vHasMore.Value = false;
+        }
+        finally
+        {
+            if (gen == _vGen)
+            {
+                _vBusy = false;
+                _vLoading.Value = false;
+                _vInitial.Value = false;
+            }
+        }
+    }
+
+    private async Task LoadDynamicAsync(long mid, bool reset)
+    {
+        if (reset)
+        {
+            _dynGen++;
+            _dynOffset = "";
+            _dynBusy = false;
+            _dynHasMore.Value = true;
+            _dynError.Value = "";
+            _dynInitial.Value = true;
+            _dynLoading.Value = true;
+            _dyns.Value = new List<DynamicItem>();
+        }
+        if (_dynBusy) return;
+        if (!_dynHasMore.Value && !reset) return;
+
+        _dynBusy = true;
+        var gen = _dynGen;
+        try
+        {
+            var res = await BiliAwA.Core.AppServices.Bili.DynamicSpace(mid, _dynOffset, Token);
+            if (gen != _dynGen || _mid.Value != mid) return;
+            _dynOffset = res.Offset;
+            _dynHasMore.Value = res.HasMore && res.Items.Count > 0;
+            _dyns.Value = _dyns.Value.Concat(res.Items).ToList();
+            _dynError.Value = "";
+            _dynLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            if (gen != _dynGen || _mid.Value != mid) return;
+            _dynError.Value = ex.Message.Length > 0 ? ex.Message : "加载失败";
+            _dynHasMore.Value = false;
+        }
+        finally
+        {
+            if (gen == _dynGen)
+            {
+                _dynBusy = false;
+                _dynLoading.Value = false;
+                _dynInitial.Value = false;
+            }
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        if (_tab.Value == tab) return;
+        _tab.Value = tab;
+        if (tab == "dynamic" && !_dynLoaded && !_dynBusy && _mid.Value > 0)
+        {
+            _ = LoadDynamicAsync(_mid.Value, true);
+        }
+    }
+
+    private void MoreVideos()
+    {
+        if (_mid.Value > 0) _ = LoadVideosAsync(_mid.Value, false);
+    }
+
+    private void RetryVideos()
+    {
+        if (_mid.Value > 0) _ = LoadVideosAsync(_mid.Value, true);
+    }
+
+    private void MoreDynamic()
+    {
+        if (_mid.Value > 0) _ = LoadDynamicAsync(_mid.Value, false);
+    }
+
+    private void RetryDynamic()
+    {
+        if (_mid.Value > 0) _ = LoadDynamicAsync(_mid.Value, true);
+    }
+
+    private string Sign =>
+        _user.Value?.Sign is { Length: > 0 } sign ? sign : "这个人很神秘，什么都没有写";
+
+    private static bool LongText(DynamicItem item) => item.Text.Length > 150;
+
+    private bool IsExpanded(string id) => _expanded.Value.Contains(id);
+
+    private void ToggleExpanded(string id)
+    {
+        var next = new List<string>(_expanded.Value);
+        if (!next.Remove(id)) next.Add(id);
+        _expanded.Value = next;
+    }
+
+    private static string ImageShape(int count) => count switch
+    {
+        1 => " one",
+        2 => " two",
+        4 => " four",
+        _ => "",
+    };
+
+    private void OpenOwner(long mid)
+    {
+        if (mid > 0) Router.Navigate($"/space/{mid}");
+    }
+
+    private void OpenVideo(string bvid)
+    {
+        if (!string.IsNullOrEmpty(bvid)) Router.Navigate($"/video/{bvid}");
+    }
+
+    private void OpenBlocked(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return;
+        OpenUrl(url);
+    }
+
+    private void OpenWeb()
+    {
+        var mid = _mid.Value;
+        if (mid > 0) OpenUrl($"https://space.bilibili.com/{mid}");
+    }
+
+    private void OpenUrl(string url)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+
+    private void RepostHint() => AppState.Toast("请在动态页转发");
+
+    private void CommentHint() => AppState.Toast("请在动态页查看评论");
+
+    private async Task ToggleLike(DynamicItem item)
+    {
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            AppState.Toast("请先登录");
+            return;
+        }
+        var next = !item.Liked;
+        item.Liked = next;
+        item.Like = Math.Max(0, item.Like + (next ? 1 : -1));
+        _dyns.Value = new List<DynamicItem>(_dyns.Value);
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.DynLike(item.Id, next, Token);
+        }
+        catch (Exception ex)
+        {
+            item.Liked = !next;
+            item.Like = Math.Max(0, item.Like + (next ? -1 : 1));
+            _dyns.Value = new List<DynamicItem>(_dyns.Value);
+            AppState.Toast(ex.Message.Length > 0 ? ex.Message : "点赞失败");
+        }
+    }
+}

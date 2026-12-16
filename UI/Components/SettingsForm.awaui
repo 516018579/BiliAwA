@@ -1,0 +1,1021 @@
+@using System.Globalization
+@using System.Runtime.InteropServices
+@using System.Text.Json
+@code {
+    // Shared settings form bodies. The settings page renders one instance per
+    // tab and the danmaku modal renders the same bodies, so the two can never
+    // drift apart. `Section` picks the body to paint.
+
+    // Which body: appearance, window, recommend, danmaku, danmaku-form,
+    // live-danmaku, player, assist, messages, cdn, about.
+    public string Section { get; set; } = "appearance";
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private static readonly (string Key, string Label)[] Themes =
+    {
+        ("dark", "深色"), ("light", "浅色"), ("auto", "跟随系统"),
+    };
+
+    private static readonly (string Key, string Label)[] WindowModes =
+    {
+        ("single", "单窗口"), ("multi", "多窗口"),
+    };
+
+    private static readonly (string Key, string Label)[] VideoLayouts =
+    {
+        ("web", "网页"), ("client", "客户端"),
+    };
+
+    private static readonly (int Quality, string Label)[] Qualities =
+    {
+        (120, "4K"), (80, "1080P"), (64, "720P"), (32, "480P"),
+    };
+
+    private static readonly double[] Speeds = { 0.75, 1, 1.25, 1.5, 2 };
+
+    // Swatches are the same eight accents the Go app shipped (lib/theme.ts).
+    private static readonly (string Name, string Value)[] Accents =
+    {
+        ("B站粉", "#fb7299"), ("云白", "#e8ebf2"), ("雾蓝", "#7aa2ff"), ("薄荷", "#4fd1a5"),
+        ("暖橙", "#ff9f45"), ("紫罗兰", "#a78bfa"), ("樱桃", "#ff5f7e"), ("青柠", "#b6e64a"),
+    };
+
+    private readonly State<SettingsModel> _settings = new(AppState.Settings.Value);
+    private readonly State<Dictionary<string, string>> _draft =
+        new(new Dictionary<string, string>(StringComparer.Ordinal));
+    private readonly State<List<CDNNode>> _nodes = new(new List<CDNNode>());
+    private readonly State<List<CDNResult>?> _results = new((List<CDNResult>?)null);
+    private readonly State<bool> _testing = new(false);
+    private readonly State<bool> _confirmReset = new(false);
+
+    private CancellationTokenSource? _cts;
+
+    private SettingsModel Settings => _settings.Value;
+    private bool IsLive => Section == "live-danmaku";
+    private string DmGroup => IsLive ? "liveDanmaku" : "danmaku";
+    private DanmakuSettings Dm => IsLive ? Settings.LiveDanmaku : Settings.Danmaku;
+
+    private string AccentValue => IsHex(Settings.Accent) ? Settings.Accent : "#fb7299";
+    private static string AppVersion
+    {
+        get
+        {
+            var v = typeof(AppState).Assembly.GetName().Version;
+            return v is null || v.Major == 0 ? "1.0.0" : v.ToString(3);
+        }
+    }
+    private static string PlatformName => RuntimeInformation.RuntimeIdentifier;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _settings.Value = AppState.Settings.Value;
+        AppState.SettingsChanged += OnSettingsChanged;
+        _nodes.Value = AppServices.Bili.CdnNodes();
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.SettingsChanged -= OnSettingsChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+        base.OnUnmount();
+    }
+
+    private void OnSettingsChanged() => _settings.Value = AppState.Settings.Value;
+
+    // ---------- write helpers ----------
+
+    private void Save(string json) => _ = AppState.UpdateSettingsJsonAsync(json);
+
+    private static string Str(string key, string value)
+        => "{\"" + key + "\":" + JsonSerializer.Serialize(value) + "}";
+
+    private static string Bool(string group, string field, bool value)
+    {
+        var flag = value ? "true" : "false";
+        return group.Length == 0
+            ? "{\"" + field + "\":" + flag + "}"
+            : "{\"" + group + "\":{\"" + field + "\":" + flag + "}}";
+    }
+
+    private static string NumJson(double value, bool integer)
+        => integer
+            ? ((int)Math.Round(value)).ToString(Inv)
+            : value.ToString("0.###", Inv);
+
+    private static string NumJson(string group, string field, double value, bool integer)
+    {
+        var raw = NumJson(value, integer);
+        return group.Length == 0
+            ? "{\"" + field + "\":" + raw + "}"
+            : "{\"" + group + "\":{\"" + field + "\":" + raw + "}}";
+    }
+
+    private void SetNum(string key, string? raw, double min, double max, string group, string field, bool integer)
+    {
+        var text = raw ?? "";
+        _draft.Value = With(_draft.Value, key, text);
+        if (!double.TryParse(text, NumberStyles.Float, Inv, out var value)) return;
+        if (integer) value = Math.Round(value);
+        value = Math.Clamp(value, min, max);
+        Save(NumJson(group, field, value, integer));
+    }
+
+    private string NumText(string key, double stored, bool integer)
+    {
+        if (_draft.Value.TryGetValue(key, out var typed)) return typed;
+        return integer
+            ? ((int)Math.Round(stored)).ToString(Inv)
+            : stored.ToString("0.##", Inv);
+    }
+
+    private static string Fill(double value, double min, double max)
+    {
+        if (max <= min) return "0";
+        var percent = Math.Clamp((value - min) / (max - min) * 100, 0, 100);
+        return percent.ToString("0.#", Inv);
+    }
+
+    private void Drop(string key)
+    {
+        if (_draft.Value.ContainsKey(key)) _draft.Value = Without(_draft.Value, key);
+    }
+
+    private static Dictionary<string, string> With(Dictionary<string, string> source, string key, string value)
+    {
+        var next = new Dictionary<string, string>(source, StringComparer.Ordinal) { [key] = value };
+        return next;
+    }
+
+    private static Dictionary<string, string> Without(Dictionary<string, string> source, string key)
+    {
+        if (!source.ContainsKey(key)) return source;
+        var next = new Dictionary<string, string>(source, StringComparer.Ordinal);
+        next.Remove(key);
+        return next;
+    }
+
+    // ---------- text-list helpers (the Go page used <textarea>) ----------
+
+    private string Draft(string key, string fallback)
+        => _draft.Value.TryGetValue(key, out var text) ? text : fallback;
+
+    private static string JoinList(List<string> items) => string.Join(", ", items);
+    private static string JoinLines(List<string> items) => string.Join("\n", items);
+
+    private void TextEdit(string key, string? value)
+        => _draft.Value = With(_draft.Value, key, value ?? "");
+
+    private void CommitList(string key, string group, string field)
+    {
+        if (!_draft.Value.TryGetValue(key, out var typed)) return;
+        _draft.Value = Without(_draft.Value, key);
+        var items = typed
+            .Split(new[] { '\n', ',', '，', '、' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(item => item.Length > 0)
+            .Distinct()
+            .ToList();
+        Save("{\"" + group + "\":{\"" + field + "\":" + JsonSerializer.Serialize(items) + "}}");
+    }
+
+    private void CommitKey(KeyEvent e, string key, string group, string field)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitList(key, group, field);
+    }
+
+    // ---------- accent helpers ----------
+
+    private static bool IsHex(string value)
+        => value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+
+    private bool IsAccent(string value) => string.Equals(Settings.Accent, value, StringComparison.OrdinalIgnoreCase);
+
+    private void CommitAccent()
+    {
+        if (!_draft.Value.TryGetValue("accent.custom", out var raw)) return;
+        _draft.Value = Without(_draft.Value, "accent.custom");
+        var text = raw.Trim();
+        if (text.Length == 0) return;
+        if (text[0] != '#') text = "#" + text;
+        if (!IsHex(text))
+        {
+            AppState.Toast("强调色格式应为 #RRGGBB");
+            return;
+        }
+        Save(Str("accent", text.ToLowerInvariant()));
+    }
+
+    private void AccentKey(KeyEvent e)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitAccent();
+    }
+
+    // ---------- CDN ----------
+
+    private void SelectCdn(string key)
+    {
+        var node = JsonSerializer.Serialize(key);
+        Save(key == "auto"
+            ? "{\"cdn\":{\"node\":" + node + ",\"mode\":\"auto\"}}"
+            : "{\"cdn\":{\"node\":" + node + ",\"mode\":\"manual\"}}");
+    }
+
+    private async Task TestAsync()
+    {
+        if (_testing.Value) return;
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _testing.Value = true;
+        _results.Value = null;
+        try
+        {
+            var list = await AppServices.Bili.TestCdn("", 0, token);
+            _results.Value = list;
+            AppState.Toast(list.Exists(r => r.Ok) ? $"已测速 {list.Count} 条线路" : "所有线路均不可用");
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast("测速失败：" + ex.Message);
+        }
+        finally
+        {
+            _testing.Value = false;
+        }
+    }
+
+    private string? BestKey()
+    {
+        var results = _results.Value;
+        if (results is null) return null;
+        foreach (var result in results)
+            if (result.Ok) return result.Key;
+        return null;
+    }
+
+    private void UseBest(string key)
+    {
+        var node = JsonSerializer.Serialize(key);
+        Save("{\"cdn\":{\"mode\":\"manual\",\"node\":" + node + "}}");
+        AppState.Toast("已锁定 " + key);
+    }
+
+    private double MaxSpeed()
+    {
+        var results = _results.Value;
+        if (results is null || results.Count == 0) return 1;
+        var max = 1.0;
+        foreach (var result in results) max = Math.Max(max, result.Speed);
+        return max;
+    }
+
+    private string BarWidth(double speed)
+        => Math.Max(2, speed / MaxSpeed() * 100).ToString("0.#", Inv);
+
+    private static string SpeedLabel(CDNResult result)
+        => result.Ok
+            ? ((int)(result.Speed / 1024.0)).ToString(Inv) + " KB/s · " + result.Latency + " ms"
+            : (string.IsNullOrEmpty(result.Error) ? "不可用" : result.Error);
+
+    // ---------- misc actions ----------
+
+    private async Task ResetAsync()
+    {
+        await AppState.ResetSettingsAsync();
+        _confirmReset.Value = false;
+    }
+
+
+    // Custom slider geometry mirrors the reference native range inputs: a
+    // 174px track whose 15px thumb travels between x=1031.8 and x=1190.4 in
+    // window coordinates at the 1320px default window width.
+    private double GlassPx => Px(Settings.Glass, 0, 100);
+
+    private void GlassAt(PointerEvent e) => Slide(e, "", "glass", 0, 100, 1, true);
+
+    private static double Px(double value, double min, double max)
+    {
+        var frac = max <= min ? 0 : Math.Clamp((value - min) / (max - min), 0.0, 1.0);
+        return 7.5 + 158.7 * frac;
+    }
+
+    private static string NumLabel(double value, double step, string suffix)
+        => (step < 1 ? value.ToString("0.00", Inv) : ((int)Math.Round(value)).ToString(Inv)) + suffix;
+
+    private void Slide(PointerEvent e, string group, string field, double min, double max, double step, bool integer)
+    {
+        var frac = Math.Clamp((e.Position.X - 1031.8) / 158.7, 0.0, 1.0);
+        var raw = min + Math.Round(frac * (max - min) / step) * step;
+        raw = Math.Clamp(raw, min, max);
+        if (integer) raw = Math.Round(raw);
+        Save(NumJson(group, field, raw, integer));
+    }
+
+    private async Task LogoutAsync() => await AppState.LogoutAsync();
+}
+
+@if (Section == "appearance")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">外观</div>
+    </div>
+
+    <div class="field">
+      <div class="label">
+        <text class="t-b">主题模式</text>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var theme in Themes)
+          {
+            <AwAUI.UI.Button @key="theme.Key" class="@("btn-el" + (Settings.Theme == theme.Key ? " on" : ""))" @onclick="@(() => Save(Str("theme", theme.Key)))">@theme.Label</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label">
+        <text class="t-b">强调色</text>
+      </div>
+      <div class="control">
+        <div class="accent-row">
+          @foreach (var accent in Accents)
+          {
+            <div @key="accent.Value" class="@("accent-dot" + (IsAccent(accent.Value) ? " on" : ""))" style="@($"background:{accent.Value}")" @onclick="@(() => Save(Str("accent", accent.Value)))"></div>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label">
+        <text class="t-b">毛玻璃强度</text>
+        <span>窗口与面板的模糊程度</span>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+          <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => GlassAt(e))">
+            <div class="range-thumb2" style="@($"left:{GlassPx}px")"></div>
+          </AwAUI.UI.Button>
+          <span class="range-val2">@Settings.Glass%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label">
+        <text class="t-b">界面动效</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Motion ? " on" : ""))" @onclick="@(() => Save(Bool("", "motion", !Settings.Motion)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (Section == "window")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">窗口与播放布局</div>
+      <div class="hint">多窗口适合边看边刷</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">窗口模式</text>
+        <span>多窗口：点击视频 / 直播时新开窗口</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var mode in WindowModes)
+          {
+            <AwAUI.UI.Button @key="mode.Key" class="@("btn-el" + (Settings.WindowMode == mode.Key ? " on" : ""))" @onclick="@(() => Save(Str("windowMode", mode.Key)))">@mode.Label</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">视频界面布局</text>
+        <span>客户端布局参考 BiliSail：大画面 + 可收起侧栏</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var layout in VideoLayouts)
+          {
+            <AwAUI.UI.Button @key="layout.Key" class="@("btn-el" + (Settings.VideoLayout == layout.Key ? " on" : ""))" @onclick="@(() => Save(Str("videoLayout", layout.Key)))">@layout.Label</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+    <text class="hint">多窗口模式下，视频与直播会在独立窗口中打开；重复点击同一内容会聚焦已打开的窗口。</text>
+  </div>
+}
+
+
+@if (Section == "recommend")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">推荐流</div>
+      <div class="hint">参考 BiliSail 的推荐流选项</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">过滤推广卡片</text>
+        <span>推广、广告卡永不进入推荐流</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Recommend.FilterAds ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "filterAds", !Settings.Recommend.FilterAds)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示直播卡片</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Recommend.ShowLive ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "showLive", !Settings.Recommend.ShowLive)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示番剧 / 影视卡片</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Recommend.ShowBangumi ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "showBangumi", !Settings.Recommend.ShowBangumi)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">悬停播放预览</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Recommend.HoverPreview ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "hoverPreview", !Settings.Recommend.HoverPreview)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">为你推荐轮播</text>
+        <span>关闭后首页直接以网格开场</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (!Settings.Recommend.HideHero ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "hideHero", !Settings.Recommend.HideHero)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">记住推荐流位置</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Recommend.RememberScroll ? " on" : ""))" @onclick="@(() => Save(Bool("recommend", "rememberScroll", !Settings.Recommend.RememberScroll)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽关键词</text>
+        <span>标题命中即从推荐流移除</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n短剧\n广告")" value="@Draft("recommend.blockedKeywords", JoinLines(Settings.Recommend.BlockedKeywords))" @oninput="@(e => TextEdit("recommend.blockedKeywords", e.Value))" @onblur="@(_ => CommitList("recommend.blockedKeywords", "recommend", "blockedKeywords"))"></textarea>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽 UP 主</text>
+        <span>每行一个 UP 名称</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n某某官方")" value="@Draft("recommend.blockedUps", JoinLines(Settings.Recommend.BlockedUps))" @oninput="@(e => TextEdit("recommend.blockedUps", e.Value))" @onblur="@(_ => CommitList("recommend.blockedUps", "recommend", "blockedUps"))"></textarea>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "danmaku")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">设置入口</div>
+      <div class="hint">决定播放器里的弹幕设置按钮怎么打开</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">弹窗显示弹幕设置</text>
+        <span>开启后，播放器内的弹幕设置按钮会在当前页面弹出面板；关闭时跳转到本页</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.DanmakuPopup ? " on" : ""))" @onclick="@(() => Save(Bool("", "danmakuPopup", !Settings.DanmakuPopup)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "danmaku" || Section == "danmaku-form" || Section == "live-danmaku")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">@(IsLive ? "直播弹幕" : "视频弹幕")</div>
+      <div class="hint">屏蔽规则与视频弹幕相互独立</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示弹幕</text>
+        <span>关闭后不再绘制任何弹幕</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.Enabled ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "enabled", !Dm.Enabled)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">不透明度</text>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "opacity", 0.2, 1.0, 0.05, false))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.Opacity, 0.2, 1.0)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.Opacity, 0.05, "")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">字号</text>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "fontSize", 14, 42, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.FontSize, 14, 42)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.FontSize, 1, "px")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">速度</text>
+        <span>数值越大滚动越快</span>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "speed", 1, 10, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.Speed, 1, 10)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.Speed, 1, "")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">密度</text>
+        <span>屏幕同时出现的弹幕上限</span>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "density", 10, 100, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.Density, 10, 100)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.Density, 1, "%")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示区域</text>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "area", 20, 100, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.Area, 20, 100)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.Area, 1, "%")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">滚动弹幕</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.ShowScroll ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "showScroll", !Dm.ShowScroll)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">顶部弹幕</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.ShowTop ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "showTop", !Dm.ShowTop)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">底部弹幕</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.ShowBottom ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "showBottom", !Dm.ShowBottom)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">加粗 / 描边</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.Bold ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "bold", !Dm.Bold)))"></AwAUI.UI.Button>
+        <div class="range-wrap2">
+          <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "stroke", 0, 4, 1, true))">
+            <div class="range-thumb2" style="@($"left:{Px(Dm.Stroke, 0, 4)}px")"></div>
+          </AwAUI.UI.Button>
+          <span class="range-val2">@NumLabel(Dm.Stroke, 1, "")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">合并重复弹幕</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.MergeSame ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "mergeSame", !Dm.MergeSame)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽关键词</text>
+        <span>每行一个，命中即隐藏</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n来了来了\n打卡")" value="@Draft(DmGroup + ".kw", JoinLines(Dm.BlockKeywords))" @oninput="@(e => TextEdit(DmGroup + ".kw", e.Value))" @onblur="@(_ => CommitList(DmGroup + ".kw", DmGroup, "blockKeywords"))"></textarea>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">正则屏蔽</text>
+        <span>高级：每行一条正则表达式</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n^\\d+$")" value="@Draft(DmGroup + ".rx", JoinLines(Dm.BlockRegex))" @oninput="@(e => TextEdit(DmGroup + ".rx", e.Value))" @onblur="@(_ => CommitList(DmGroup + ".rx", DmGroup, "blockRegex"))"></textarea>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽用户</text>
+        <span>每行一个 UID</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n12345678")" value="@Draft(DmGroup + ".usr", JoinLines(Dm.BlockUsers))" @oninput="@(e => TextEdit(DmGroup + ".usr", e.Value))" @onblur="@(_ => CommitList(DmGroup + ".usr", DmGroup, "blockUsers"))"></textarea>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">最低用户等级</text>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "minLevel", 0, 6, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Dm.MinLevel, 0, 6)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Dm.MinLevel, 1, " 级")</span>
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "player")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">播放</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">默认清晰度</text>
+        <span>受账号权限限制，取最接近的可用档位</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+            <AwAUI.UI.Button @key="120" class="@("btn-el" + (Settings.Player.Quality == 120 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 120, true)))">4K</AwAUI.UI.Button>
+            <AwAUI.UI.Button @key="80" class="@("btn-el" + (Settings.Player.Quality == 80 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 80, true)))">1080P</AwAUI.UI.Button>
+            <AwAUI.UI.Button @key="64" class="@("btn-el" + (Settings.Player.Quality == 64 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 64, true)))">720P</AwAUI.UI.Button>
+            <AwAUI.UI.Button @key="32" class="@("btn-el" + (Settings.Player.Quality == 32 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 32, true)))">480P</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动播放</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.AutoPlay ? " on" : ""))" @onclick="@(() => Save(Bool("player", "autoPlay", !Settings.Player.AutoPlay)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">默认音量</text>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "player", "volume", 0, 100, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Settings.Player.Volume, 0, 100)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Settings.Player.Volume, 1, "%")</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">默认倍速</text>
+      </div>
+      <div class="control">
+        <div class="seg">
+            <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 0.75) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 0.75, false)))">0.75x</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.0) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.0, false)))">1x</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.25) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.25, false)))">1.25x</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.5) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.5, false)))">1.5x</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 2.0) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 2.0, false)))">2x</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">记住播放进度</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.RememberTime ? " on" : ""))" @onclick="@(() => Save(Bool("player", "rememberTime", !Settings.Player.RememberTime)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">圆角播放器</text>
+        <span>关闭后播放器四角改为直角</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.RoundedCorners ? " on" : ""))" @onclick="@(() => Save(Bool("player", "roundedCorners", !Settings.Player.RoundedCorners)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "assist")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">空降助手</div>
+      <div class="hint">基于章节与高能看点自动跳过片头片尾</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">启用空降助手</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.Enabled ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "enabled", !Settings.Assist.Enabled)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动跳过片头</text>
+        <span>识别片头 / OP 章节</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.AutoSkipOP ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "autoSkipOP", !Settings.Assist.AutoSkipOP)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动跳过片尾</text>
+        <span>识别片尾 / ED 章节</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.AutoSkipED ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "autoSkipED", !Settings.Assist.AutoSkipED)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示空降按钮</text>
+        <span>在播放器右下角提示下一章节</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.ShowButton ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "showButton", !Settings.Assist.ShowButton)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">使用章节标记</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.UseChapters ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "useChapters", !Settings.Assist.UseChapters)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">最少点赞数</text>
+        <span>高能看点低于该赞数不采用</span>
+      </div>
+      <div class="control">
+        <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "assist", "minVotes", 0, 50, 1, true))">
+              <div class="range-thumb2" style="@($"left:{Px(Settings.Assist.MinVotes, 0, 50)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Settings.Assist.MinVotes, 1, "")</span>
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "messages")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">私信</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">新消息弹窗</text>
+        <span>开启后新私信会在当前界面右下角弹出，不再自动切换到私信页</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Messages.Popup ? " on" : ""))" @onclick="@(() => Save(Bool("messages", "popup", !Settings.Messages.Popup)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "cdn")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">CDN 检查与切换</div>
+      <div class="hint">思路参考 Bilibili-CDN-Lock：锁定指定镜像线路</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">工作模式</text>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Cdn.Mode == "auto" ? " on" : ""))" @onclick="@(() => Save("{\"cdn\":{\"mode\":\"auto\"}}"))">自动</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Cdn.Mode == "manual" ? " on" : ""))" @onclick="@(() => Save("{\"cdn\":{\"mode\":\"manual\"}}"))">手动锁定</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">屏蔽 PCDN</text>
+        <span>把 mcdn / szbdyd 等 P2P 节点换成普通 CDN</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Cdn.BlockPCDN ? " on" : ""))" @onclick="@(() => Save(Bool("cdn", "blockPCDN", !Settings.Cdn.BlockPCDN)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">播放前测速</text>
+        <span>每次播放前挑最快的线路（略慢）</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Cdn.TestOnPlay ? " on" : ""))" @onclick="@(() => Save(Bool("cdn", "testOnPlay", !Settings.Cdn.TestOnPlay)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">失败自动回退</text>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Cdn.Fallback ? " on" : ""))" @onclick="@(() => Save(Bool("cdn", "fallback", !Settings.Cdn.Fallback)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">线路节点</text>
+        <span>@(Settings.Cdn.Mode == "manual" ? "手动模式下生效" : "自动模式下仅作为测速参考")</span>
+      </div>
+      <div class="control">
+        <div class="cdn-list">
+          <AwAUI.UI.Button class="@("btn-el cdn-row" + (Settings.Cdn.Node == "auto" ? " active" : ""))" @onclick="@(() => SelectCdn("auto"))">
+            <span class="name">自动选择<span class="prov">跟随下发</span></span>
+            <span class="host">bilibili</span>
+            <span class="lat">—</span>
+            @if (Settings.Cdn.Node == "auto") { <Icon Document="@Icons.Get("Check")" Size="14px" /> } else { <span></span> }
+          </AwAUI.UI.Button>
+          @foreach (var node in _nodes.Value)
+          {
+            if (node.Key == "auto") continue;
+            <AwAUI.UI.Button @key="node.Key" class="@("btn-el cdn-row" + (Settings.Cdn.Node == node.Key ? " active" : ""))" @onclick="@(() => SelectCdn(node.Key))">
+              <span class="name">@node.Label<span class="prov">@node.Provider</span></span>
+              <span class="host">@node.Host</span>
+              <span class="lat">@(string.IsNullOrEmpty(node.Region) ? "—" : node.Region)</span>
+              @if (Settings.Cdn.Node == node.Key) { <Icon Document="@Icons.Get("Check")" Size="14px" /> } else { <span></span> }
+            </AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="cdn-test">
+      <AwAUI.UI.Button class="btn-el btn primary" disabled="@_testing.Value" @onclick="@(() => _ = TestAsync())">
+        @if (_testing.Value)
+        {
+          <span class="spin"><Icon Document="@Icons.Get("RotateCcw")" Size="14px" /></span>
+          <span>正在测速…</span>
+        }
+        else
+        {
+          <Icon Document="@Icons.Get("Gauge")" Size="14px" />
+          <span>开始测速</span>
+        }
+      </AwAUI.UI.Button>
+      @if (BestKey() is string best)
+      {
+        <AwAUI.UI.Button class="btn-el btn" @onclick="@(() => UseBest(best))">
+          <Icon Document="@Icons.Get("Zap")" Size="14px" />
+          <span>@("使用最快线路 " + best)</span>
+        </AwAUI.UI.Button>
+      }
+    </div>
+
+    @if (_results.Value is List<CDNResult> results && results.Count > 0)
+    {
+      <div class="speed-list">
+        @foreach (var result in results)
+        {
+          <div class="speed-row" @key="result.Key">
+            <span class="k">@result.Key</span>
+            <div class="speed-bar"><span class="t-i" style="@($"width:{BarWidth(result.Speed)}%")"></span></div>
+            <span class="v">@SpeedLabel(result)</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+}
+
+
+@if (Section == "about")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">关于</div>
+    </div>
+    <div class="about-card">
+      <div class="logo-dot"></div>
+      <div class="about-info">
+        <span class="t-b">BiliAwA</span>
+        <span>用 AwAUI 构建的哔哩哔哩桌面客户端</span>
+      </div>
+      <div class="grow"></div>
+      <span class="chip">v@(AppVersion)</span>
+    </div>
+
+    <div class="field">
+      <div class="label"><text class="t-b">运行平台</text></div>
+      <div class="control"><span class="mono">macos</span></div>
+    </div>
+    <div class="field">
+      <div class="label"><text class="t-b">数据目录</text></div>
+      <div class="control"><span class="mono ellipsis">@AppServices.DataDir</span></div>
+    </div>
+    <div class="field">
+      <div class="label"><text class="t-b">本地媒体服务</text></div>
+      <div class="control"><span class="mono">@AppServices.Media.Base</span></div>
+    </div>
+    <div class="field">
+      <div class="label"><text class="t-b">账号</text></div>
+      <div class="control">
+        @if (AppState.Auth.Value.LoggedIn)
+        {
+          <span class="chip">@(AppState.Auth.Value.User?.Name ?? "已登录")</span>
+          <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = LogoutAsync())">退出登录</AwAUI.UI.Button>
+        }
+        else
+        {
+          <AwAUI.UI.Button class="btn-el btn small primary" @onclick="@(() => AppState.LoginOpen.Value = true)">扫码登录</AwAUI.UI.Button>
+        }
+      </div>
+    </div>
+    <div class="field">
+      <div class="label"><text class="t-b">恢复默认设置</text></div>
+      <div class="control">
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => _ = ResetAsync())">
+          <Icon Document="@Icons.Get("RotateCcw")" Size="13px" />
+          <span>重置全部设置</span>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="hint about-note">本项目仅用于学习交流，所有内容版权归哔哩哔哩及原作者所有。@(Settings.Motion ? "" : "（动效已关闭）")</div>
+  </div>
+}
+

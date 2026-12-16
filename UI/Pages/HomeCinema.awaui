@@ -1,0 +1,169 @@
+<div class="cine-panel">
+  <div class="cine-topbar">
+    <div class="cine-cats">
+      @foreach (var (id, label) in Cats)
+      {
+        var c = id;
+        <AwAUI.UI.Button class="@($"btn-el cine-cat{(_cat.Value == c ? " on" : "")}")" @onclick="@(() => PickCat(c))"><text>@label</text></AwAUI.UI.Button>
+      }
+    </div>
+    <div class="cine-orders">
+      @foreach (var (key, label) in Orders)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cine-order{(_order.Value == k ? " on" : "")}")" @onclick="@(() => PickOrder(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+    </div>
+  </div>
+
+  @if (Feed.Initial)
+  {
+    <GridSkeleton Poster="@true" />
+  }
+  else if (Feed.Error.Length > 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">拉取失败</div>
+      <div class="hint">@Feed.Error</div>
+      <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+    </div>
+  }
+  else if (Feed.Items.Count == 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">这里还很安静</div>
+      <div class="hint">暂时没有影视内容</div>
+    </div>
+  }
+  else
+  {
+    var hero = Feed.Items[0];
+    <div class="cine-hero" @onclick="@(() => OpenPgc(hero))">
+      <img src="@Fmt.Img(hero.Cover, 1280)" alt="" />
+      <div class="veil"></div>
+      <div class="cine-hero-body">
+        <div class="cine-hero-tags">
+          <span class="chip">@(string.IsNullOrEmpty(hero.Badge) ? "独播" : hero.Badge)</span>
+          <span class="chip soft">@(string.IsNullOrEmpty(hero.Desc) ? "正在热播" : hero.Desc)</span>
+        </div>
+        <text class="t-h2">@hero.Title</text>
+        <text class="t-p">@(!string.IsNullOrEmpty(hero.SubTitle) ? hero.SubTitle : hero.Desc)</text>
+        <div class="cine-hero-meta">
+          @if (!string.IsNullOrEmpty(hero.Score))
+          {
+            <text class="cine-score">@hero.Score<span class="t-i">分</span></text>
+          }
+          <span>@hero.Reason</span>
+        </div>
+        <AwAUI.UI.Button class="btn-el btn primary small cine-play" @onclick="@(() => OpenPgc(hero))">
+          <Icon Document="@Icons.Get("Play")" Size="14px" />
+          <text>立即观看</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+
+    <div class="cine-grid">
+      @for (var i = 1; i < Feed.Items.Count; i++)
+      {
+        var v = Feed.Items[i];
+        var n = i - 1;
+        <div class="cine-card" style="@($"--i:{n}")" @onclick="@(() => OpenPgc(v))">
+          <div class="cine-cover">
+            <img src="@Fmt.Img(v.Cover, 640)" alt="" loading="lazy" />
+            @if (!string.IsNullOrEmpty(v.Score))
+            {
+              <span class="cine-badge-score">@v.Score<span class="t-i">分</span></span>
+            }
+            else
+            {
+              <span class="cine-badge-score muted">@(string.IsNullOrEmpty(v.Badge) ? "独播" : v.Badge)</span>
+            }
+            <span class="cine-badge-kind">@(string.IsNullOrEmpty(v.Desc) ? "热播中" : v.Desc)</span>
+          </div>
+          <div class="cine-title">@v.Title</div>
+          <div class="cine-sub">@(!string.IsNullOrEmpty(v.SubTitle) ? v.SubTitle : v.Reason)</div>
+        </div>
+      }
+    </div>
+    <HomePagerFooter Pager="_pager" OnMore="More" />
+  }
+</div>
+
+@code {
+    private static readonly (long Id, string Label)[] Cats =
+    {
+        (2, "电影"), (5, "电视剧"), (3, "纪录片"), (7, "综艺"), (4, "动画"),
+    };
+
+    private static readonly (string Key, string Label)[] Orders =
+    {
+        ("0", "最新"), ("2", "最热"), ("3", "评分"),
+    };
+
+    private readonly State<long> _cat = new(2);
+    private readonly State<string> _order = new("2");
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        HomeRefresh.Bumped += Load;
+        Load();
+    }
+
+    protected override void OnUnmount()
+    {
+        HomeRefresh.Bumped -= Load;
+        base.OnUnmount();
+    }
+
+    private void PickCat(long id)
+    {
+        if (_cat.Value == id) return;
+        _cat.Value = id;
+        Load();
+    }
+
+    private void PickOrder(string key)
+    {
+        if (_order.Value == key) return;
+        _order.Value = key;
+        Load();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void Load()
+    {
+        var cat = _cat.Value;
+        var order = _order.Value;
+        Feed.Reset(async page =>
+        {
+            var res = await AppServices.Bili.CinemaList(cat, order, page);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void More() => Feed.More();
+
+    private void OpenPgc(VideoCard v)
+    {
+        var page = v.SeasonId > 0 ? $"ss{v.SeasonId}" : v.Epid > 0 ? $"ep{v.Epid}" : "";
+        OpenExternal(page.Length > 0
+            ? $"https://www.bilibili.com/bangumi/play/{page}"
+            : "https://www.bilibili.com/video");
+    }
+
+    private void OpenExternal(string url)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+}

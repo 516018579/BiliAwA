@@ -1,0 +1,521 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace BiliAwA.Core;
+
+public partial class BiliClient
+{
+    private const string RefererDynamic = "https://t.bilibili.com/";
+
+    // -----------------------------------------------------------------------
+    // Timeline / space feed
+    // -----------------------------------------------------------------------
+
+    public async Task<DynamicPage> DynamicTimelineAsync(string offset, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string>
+        {
+            ["type"] = "all",
+            ["page"] = "1",
+            ["features"] = "itemOpusStyle",
+            ["timezone_offset"] = "-480",
+        };
+        if (offset.Length > 0) query["offset"] = offset;
+
+        var data = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all", query,
+            RefererMain, ct).ConfigureAwait(false);
+        var page = ParseDynamicPage(data);
+        await EnrichChargingDynamicsAsync(page, ct).ConfigureAwait(false);
+        return page;
+    }
+
+    public async Task<DynamicPage> DynamicSpaceAsync(long uid, string offset, CancellationToken ct = default)
+    {
+        var mid = uid.ToString();
+        var data = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space",
+            new Dictionary<string, string>
+            {
+                ["host_mid"] = mid,
+                ["offset"] = offset,
+                ["features"] = "itemOpusStyle",
+                ["timezone_offset"] = "-480",
+            }, "https://space.bilibili.com/" + mid + "/dynamic", ct).ConfigureAwait(false);
+        var page = ParseDynamicPage(data);
+        await EnrichChargingDynamicsAsync(page, ct).ConfigureAwait(false);
+        return page;
+    }
+
+    /// <summary>
+    /// The timeline feed omits module_dynamic for locked charging posts. Their web detail
+    /// carries the price tier ("30元充电" / "30元档包月充电") in major.blocked; fill only
+    /// those empty placeholders so regular items pay no extra request.
+    /// </summary>
+    private async Task EnrichChargingDynamicsAsync(DynamicPage page, CancellationToken ct)
+    {
+        var targets = page.Items.Where(i => i.Type != "blocked" && i.Badge.Contains("充电", StringComparison.Ordinal)
+            && i.Text.Length == 0 && i.Images.Count == 0 && i.Video is null && i.Orig is null).ToList();
+        if (targets.Count == 0) return;
+        using var gate = new SemaphoreSlim(3);
+        var tasks = targets.Select(async item =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var detail = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/detail",
+                    new Dictionary<string, string>
+                    {
+                        ["id"] = item.Id,
+                        ["features"] = "itemOpusStyle",
+                        ["timezone_offset"] = "-480",
+                    }, RefererDynamic + item.Id, ct).ConfigureAwait(false);
+                var rawItem = detail.Prop("item");
+                if (rawItem is null) return;
+                using var wrapped = JsonDocument.Parse("{\"items\":[" + rawItem.Value.GetRawText() + "]}");
+                var full = ParseDynamicPage(wrapped.RootElement).Items.FirstOrDefault();
+                if (full is null || (full.Blocked is null && full.Video is null && full.Images.Count == 0 && full.Text.Length == 0)) return;
+                item.Type = full.Type;
+                if (full.Badge.Length > 0) item.Badge = full.Badge;
+                if (full.Blocked is not null) item.Blocked = full.Blocked;
+                if (full.Text.Length > 0) item.Text = full.Text;
+                if (full.Video is not null) item.Video = full.Video;
+                if (full.Images.Count > 0) item.Images = full.Images;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[dynamic] charging detail {item.Id} failed: {ex.Message}");
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToArray();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    private static DynamicPage ParseDynamicPage(JsonElement data)
+    {
+        var page = new DynamicPage
+        {
+            Offset = data.Str("offset"),
+            HasMore = data.Bool("has_more"),
+        };
+
+        foreach (var itEl in data.Arr("items"))
+        {
+            var it = (JsonElement?)itEl;
+            var modules = it.Prop("modules");
+            var author = modules.Prop("module_author");
+            var dyn = modules.Prop("module_dynamic");
+            var major = dyn.Prop("major");
+            var basic = it.Prop("basic");
+            var type = it.Str("type");
+
+            var item = new DynamicItem
+            {
+                Id = it.Str("id_str"),
+                Time = author.Long("pub_ts"),
+                Owner = new Owner
+                {
+                    Mid = author.Long("mid"),
+                    Name = author.Str("name"),
+                    Face = J.AbsUrl(author.Str("face")),
+                },
+                CommentId = basic.Str("comment_id_str"),
+                CommentType = basic.Int("comment_type"),
+                IsTop = type.Contains("TOP", StringComparison.Ordinal),
+                Like = modules.Prop("module_stat").Prop("like").Long("count"),
+                Liked = it.Bool("has_like"),
+                Comment = modules.Prop("module_stat").Prop("comment").Long("count"),
+                Forward = modules.Prop("module_stat").Prop("forward").Long("count"),
+            };
+
+            // 充电专属 / blocked dynamics: same placeholder card the page renders.
+            var badge = author.Prop("icon_badge").Str("text");
+            var tagText = modules.Prop("module_tag").Str("text");
+            if (tagText.Contains("充电", StringComparison.Ordinal)) badge = tagText;
+            if (badge.Length == 0 && basic.Bool("is_only_fans")) badge = "充电专属";
+            item.Badge = badge;
+
+            var blockedEl = major.Prop("blocked");
+            var upowerEl = major.Prop("upower_common");
+            var noneEl = major.Prop("none");
+
+            if (blockedEl is not null)
+            {
+                var b = blockedEl.Value;
+                var blob = b.Str("title") + b.Str("hint_message") + b.Str("text") + b.Str("sub_title");
+                var charging = b.Int("blocked_type") is 3 or 4 || basic.Bool("is_only_fans") ||
+                               blob.Contains("充电", StringComparison.Ordinal);
+                var title = b.Str("title");
+                var hint = b.Str("hint_message");
+                if (hint.Length == 0) hint = b.Str("text");
+                var sub = b.Str("sub_title");
+                if (sub.Length > 0) hint = (hint + " · " + sub).Trim();
+                var action = "";
+                var jump = b.Str("jump_url");
+                if (b.Prop("button") is { } button)
+                {
+                    action = button.Str("text");
+                    jump = button.Str("jump_url");
+                }
+
+                if (charging)
+                {
+                    if (title.Length == 0)
+                    {
+                        var amount = Regex.Match(action + " " + blob, @"\d+(?:\.\d+)?\s*元").Value;
+                        title = amount.Length > 0 ? "充电专属动态 · " + amount : "充电专属动态";
+                    }
+                    if (action.Length == 0) action = "去充电查看";
+                    if (hint.Length == 0) hint = "该动态为充电专属，未开启充电时无法直接展示正文，前往原动态页可查看详情或开通充电";
+                    if (item.Badge.Length == 0) item.Badge = "充电专属";
+                }
+                else
+                {
+                    if (title.Length == 0) title = "内容暂不可见";
+                    if (action.Length == 0) action = "查看详情";
+                    if (hint.Length == 0) hint = "前往原动态页查看详情";
+                }
+
+                item.Blocked = new DynamicBlocked
+                {
+                    Title = title,
+                    Hint = hint,
+                    Action = action,
+                    Url = jump,
+                    Charging = charging,
+                };
+                item.Type = "blocked";
+            }
+            else if (upowerEl is not null)
+            {
+                var u = upowerEl.Value;
+                var title = (u.Str("title_prefix").Trim(' ', '·') + " · " + u.Str("title")).Trim(' ', '·');
+                if (title.Length == 0) title = "充电专属动态";
+                var hint = u.Str("sub_title");
+                if (hint.Length == 0) hint = "该动态为充电专属内容，前往原动态页查看详情";
+                var action = "查看详情";
+                var jump = u.Str("jump_url");
+                if (u.Prop("button") is { } button)
+                {
+                    action = button.Str("text");
+                    jump = button.Str("jump_url");
+                }
+                if (item.Badge.Length == 0)
+                {
+                    item.Badge = u.Str("title_prefix").Trim(' ', '·');
+                    if (item.Badge.Length == 0) item.Badge = "充电专属";
+                }
+                item.Blocked = new DynamicBlocked
+                {
+                    Title = title,
+                    Hint = hint,
+                    Action = action,
+                    Url = jump,
+                    Charging = true,
+                };
+                item.Type = "blocked";
+            }
+            else if (noneEl is not null && noneEl.Value.Str("tips").Length > 0)
+            {
+                var tips = noneEl.Value.Str("tips");
+                var charging = basic.Bool("is_only_fans") ||
+                               (tips + item.Badge).Contains("充电", StringComparison.Ordinal);
+                var title = charging ? "充电专属动态" : "动态暂不可见";
+                var action = charging ? "去充电查看" : "";
+                if (charging && item.Badge.Length == 0) item.Badge = "充电专属";
+                item.Blocked = new DynamicBlocked
+                {
+                    Title = title,
+                    Hint = tips,
+                    Action = action,
+                    Charging = charging,
+                };
+                item.Type = "blocked";
+            }
+
+            if (item.Type != "blocked")
+            {
+                if (type.Contains("AV", StringComparison.Ordinal)) item.Type = "video";
+                else if (type.Contains("DRAW", StringComparison.Ordinal)) item.Type = "draw";
+                else if (type.Contains("FORWARD", StringComparison.Ordinal)) item.Type = "forward";
+                else if (type.Contains("ARTICLE", StringComparison.Ordinal)) item.Type = "article";
+                else item.Type = "text";
+            }
+
+            if (dyn.Prop("desc") is { } desc) item.Text = desc.Str("text");
+
+            if (major.Prop("archive") is { } archive)
+            {
+                item.Video = new VideoCard
+                {
+                    Kind = "video",
+                    Bvid = archive.Str("bvid"),
+                    Title = archive.Str("title"),
+                    Cover = J.AbsUrl(archive.Str("cover")),
+                    Desc = archive.Str("desc"),
+                    Duration = ParseDuration(archive.Str("duration_text")),
+                    PlayText = archive.Prop("stat").Str("play"),
+                };
+                if (item.Text.Length == 0) item.Text = item.Video.Title;
+            }
+
+            if (major.Prop("draw") is { } draw)
+            {
+                foreach (var im in draw.Arr("items"))
+                {
+                    var src = J.AbsUrl(((JsonElement?)im).Str("src"));
+                    if (src.Length > 0) item.Images.Add(src);
+                }
+            }
+
+            if (major.Prop("opus") is { } opus)
+            {
+                foreach (var im in opus.Arr("pics"))
+                {
+                    var src = J.AbsUrl(((JsonElement?)im).Str("url"));
+                    if (src.Length > 0) item.Images.Add(src);
+                }
+                if (item.Text.Length == 0) item.Text = opus.Prop("summary").Str("text");
+            }
+
+            if (it.Prop("orig") is { } orig)
+            {
+                var origModules = orig.Prop("modules");
+                var origDynamic = origModules.Prop("module_dynamic");
+                var origAuthor = origModules.Prop("module_author");
+                var o = new DynamicItem
+                {
+                    Id = orig.Str("id_str"),
+                    Time = author.Long("pub_ts"),
+                    Owner = new Owner
+                    {
+                        Mid = origAuthor.Long("mid"),
+                        Name = origAuthor.Str("name"),
+                        Face = J.AbsUrl(origAuthor.Str("face")),
+                    },
+                };
+                if (origAuthor.Long("pub_ts") > 0) o.Time = origAuthor.Long("pub_ts");
+                if (origDynamic.Prop("desc") is { } odesc) o.Text = odesc.Str("text");
+
+                var origMajor = origDynamic.Prop("major");
+                if (origMajor.Prop("archive") is { } oarchive)
+                {
+                    o.Video = new VideoCard
+                    {
+                        Kind = "video",
+                        Bvid = oarchive.Str("bvid"),
+                        Title = oarchive.Str("title"),
+                        Cover = J.AbsUrl(oarchive.Str("cover")),
+                    };
+                }
+                if (origMajor.Prop("draw") is { } odraw)
+                {
+                    foreach (var im in odraw.Arr("items"))
+                    {
+                        var src = J.AbsUrl(((JsonElement?)im).Str("src"));
+                        if (src.Length > 0) o.Images.Add(src);
+                    }
+                }
+                item.Orig = o;
+            }
+
+            page.Items.Add(item);
+        }
+        return page;
+    }
+
+    // -----------------------------------------------------------------------
+    // Interactions
+    // -----------------------------------------------------------------------
+
+    public async Task DynLikeAsync(string dynId, bool up, CancellationToken ct = default)
+    {
+        var url = "https://api.bilibili.com/x/dynamic/feed/dyn/thumb?csrf=" +
+                  GoEscape(CookieValue("bili_jct"));
+        await PostJsonAsync(url, new Dictionary<string, object>
+        {
+            ["dyn_id_str"] = dynId,
+            ["up"] = up ? 1 : 2,
+        }, RefererDynamic + dynId, ct).ConfigureAwait(false);
+    }
+
+    public async Task DynRepostAsync(string dynId, string content, CancellationToken ct = default)
+    {
+        var url = "https://api.bilibili.com/x/dynamic/feed/dyn/republish?csrf=" +
+                  GoEscape(CookieValue("bili_jct"));
+        await PostJsonAsync(url, new Dictionary<string, object>
+        {
+            ["dyn_id_str"] = dynId,
+            ["content"] = content,
+        }, RefererDynamic + dynId, ct).ConfigureAwait(false);
+    }
+
+    public Task DynReplyAsync(string oid, int type, string message, CancellationToken ct = default)
+        => DynReplyToAsync(oid, type, message, 0, 0, ct);
+
+    public async Task DynReplyToAsync(string oid, int type, string message, long root, long parent,
+        CancellationToken ct = default)
+    {
+        if (type == 0) type = 11;
+        var form = new Dictionary<string, string>
+        {
+            ["oid"] = oid,
+            ["type"] = type.ToString(),
+            ["message"] = message,
+            ["plat"] = "1",
+            ["csrf"] = CookieValue("bili_jct"),
+        };
+        if (root > 0)
+        {
+            form["root"] = root.ToString();
+            form["parent"] = parent.ToString();
+        }
+        await PostFormAsync("https://api.bilibili.com/x/v2/reply/add", form,
+            RefererMain + "/", ct).ConfigureAwait(false);
+    }
+
+    public async Task<List<DynamicReply>> DynRepliesAsync(string oid, int type, CancellationToken ct = default)
+    {
+        var page = await DynRepliesPageAsync(oid, type, 1, ct).ConfigureAwait(false);
+        return page.Items;
+    }
+
+    public async Task<ReplyPage> DynRepliesPageAsync(string oid, int type, int pn, CancellationToken ct = default)
+    {
+        if (pn < 1) pn = 1;
+        var offset = "";
+        var result = new ReplyPage();
+        for (var i = 0; i < pn; i++)
+        {
+            ReplyPage page;
+            string next;
+            try
+            {
+                (page, next) = await DynamicReplyOffsetPageAsync(oid, type, offset, ct).ConfigureAwait(false);
+            }
+            catch (BiliException ex)
+            {
+                if (i == 0)
+                {
+                    if (ex.Code == -404) return new ReplyPage();
+                    throw;
+                }
+                return result;
+            }
+
+            if (page.Total > 0) result.Total = page.Total;
+            if (!page.HasMore)
+            {
+                if (i == pn - 1) result = page;
+                break;
+            }
+            if (i == pn - 1)
+            {
+                result = page;
+                // The hot-reply cursor often reports is_end=false with a next_offset
+                // even on the last page, and that offset returns no roots at all.
+                // (all_count can exceed the roots returned because it also counts
+                // nested replies.) Probe the next page so "load more" is only shown
+                // when there is actually something to append.
+                try
+                {
+                    var (following, _) = await DynamicReplyOffsetPageAsync(oid, type, next, ct).ConfigureAwait(false);
+                    result.HasMore = following.Items.Count > 0;
+                }
+                catch (BiliException)
+                {
+                    // Keep the cursor value on a transient failure; loading more can retry.
+                }
+                break;
+            }
+            offset = next;
+        }
+        return result;
+    }
+
+    private async Task<(ReplyPage Page, string Next)> DynamicReplyOffsetPageAsync(string oid, int type,
+        string offset, CancellationToken ct)
+    {
+        if (type == 0) type = 11;
+        var pagination = JsonSerializer.Serialize(new Dictionary<string, string> { ["offset"] = offset });
+        var data = await GetWbiAsync("https://api.bilibili.com/x/v2/reply/wbi/main",
+            new Dictionary<string, string>
+            {
+                ["oid"] = oid,
+                ["type"] = type.ToString(),
+                ["mode"] = "3",
+                ["plat"] = "1",
+                ["web_location"] = "1315875",
+                ["pagination_str"] = pagination,
+            }, RefererMain + "/", ct).ConfigureAwait(false);
+
+        var page = new ReplyPage { Total = data.Prop("cursor").Int("all_count") };
+        foreach (var r in data.Arr("replies")) page.Items.Add(ReplyItem(r));
+
+        var cursor = data.Prop("cursor");
+        var next = cursor.Prop("pagination_reply").Str("next_offset");
+        page.HasMore = !cursor.Bool("is_end") && next.Length > 0;
+        return (page, next);
+    }
+
+    public async Task<List<DynamicReply>> DynReplyChildrenAsync(string oid, int type, long root, int pn,
+        CancellationToken ct = default)
+    {
+        if (type == 0) type = 11;
+        var data = await GetAsync("https://api.bilibili.com/x/v2/reply/reply",
+            new Dictionary<string, string>
+            {
+                ["oid"] = oid,
+                ["type"] = type.ToString(),
+                ["root"] = root.ToString(),
+                ["ps"] = "20",
+                ["pn"] = pn.ToString(),
+            }, RefererMain + "/", ct).ConfigureAwait(false);
+
+        var list = new List<DynamicReply>();
+        foreach (var r in data.Arr("replies")) list.Add(ReplyItem(r));
+        return list;
+    }
+
+    private static DynamicReply ReplyItem(JsonElement? r)
+    {
+        var content = r.Prop("content");
+        var outReply = new DynamicReply
+        {
+            Id = r.Long("rpid"),
+            Mid = r.Prop("member").Long("mid"),
+            Name = r.Prop("member").Str("uname"),
+            Face = J.AbsUrl(r.Prop("member").Str("avatar")),
+            Text = content.Str("message"),
+            Time = r.Long("ctime"),
+            Likes = r.Long("like"),
+            Level = r.Prop("member").Prop("level_info").Int("current_level"),
+            Location = r.Prop("reply_control").Str("location"),
+            SubCount = r.Int("rcount"),
+        };
+        foreach (var p in content.Arr("pictures"))
+        {
+            var src = J.AbsUrl(((JsonElement?)p).Str("img_src"));
+            if (src.Length > 0) outReply.Pictures.Add(src);
+        }
+        // Replies carry the stickers actually used in content.emote, just like messages.
+        // Keep their tokens in the text and replace them with images in the comment renderer.
+        if (content.Prop("emote") is { ValueKind: JsonValueKind.Object } rawEmotes)
+        {
+            foreach (var entry in rawEmotes.EnumerateObject())
+            {
+                var emote = ParseMessageEmote(entry.Value);
+                if (emote is null) continue;
+                var token = entry.Name.Length > 0 ? entry.Name : emote.Text;
+                outReply.Emotes.TryAdd(token, emote);
+            }
+        }
+        foreach (var sub in r.Arr("replies")) outReply.Replies.Add(ReplyItem(sub));
+        return outReply;
+    }
+}

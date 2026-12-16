@@ -1,0 +1,1299 @@
+<!-- SearchView.awaui — port of BiliGo src/pages/Search.tsx (664 lines).
+     Tabs + sort/duration/tid filter popover + media cards + video/live/article/user lists. -->
+<div class="page srch-page">
+  @if (_q.Value.Length == 0)
+  {
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("Search")" Size="24px" />
+      </div>
+      <text class="t-h3">搜索整个 B 站</text>
+      <text class="t-p">在顶部搜索框输入关键词，按回车开始搜索。</text>
+    </div>
+  }
+  else
+  {
+    <div class="srch-tabs">
+      @foreach (var t in Tabs)
+      {
+        var key = t.Key;
+        var on = _tab.Value == key;
+        var cls = Cls("btn-el", on);
+        var n = CountOf(t.CountKey);
+        <AwAUI.UI.Button class="@cls" @onclick="@(() => PickTab(key))">
+          <text>@t.Label</text>
+          @if (n > 0)
+          {
+            <span class="t-i">@Num(n)</span>
+          }
+        </AwAUI.UI.Button>
+      }
+    </div>
+
+    @if (_tab.Value == "all" || _tab.Value == "video")
+    {
+      <div class="srch-tools">
+        <div class="srch-sorts">
+          @foreach (var s in Sorts)
+          {
+            var sk = s.Key;
+            var isLatest = s.Latest;
+            var on = isLatest ? _latest.Value : !_latest.Value && _sort.Value == sk;
+            var cls = Cls("btn-el", on);
+            <AwAUI.UI.Button class="@cls" @onclick="@(() => PickSort(sk, isLatest))">
+              <text>@s.Label</text>
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <div class="srch-filter-wrap">
+          <AwAUI.UI.Button class="@(Cls("btn-el srch-filter-btn", _openFilter.Value || ActiveFilters > 0))" @onclick="ToggleFilter">
+            <Icon Document="@Icons.Get("Filter")" Size="13px" />
+            <text>筛选</text>
+            @if (ActiveFilters > 0)
+            {
+              <span class="t-i">@ActiveFilters</span>
+            }
+          </AwAUI.UI.Button>
+          @if (_openFilter.Value)
+          {
+            <div style="position:fixed;top:0;right:0;bottom:0;left:0;z-index:29" @onclick="CloseFilter"></div>
+            <div class="srch-pop">
+              <div class="sp-sec">
+                <span class="sp-label">
+                  <Icon Document="@Icons.Get("Clock3")" Size="12px" />
+                  <text>时长</text>
+                </span>
+                <div class="sp-chips">
+                  @foreach (var d in Durations)
+                  {
+                    var dv = d.Value;
+                    var cls = Cls("btn-el", _duration.Value == dv);
+                    <AwAUI.UI.Button class="@cls" @onclick="@(() => PickDuration(dv))">
+                      <text>@d.Label</text>
+                    </AwAUI.UI.Button>
+                  }
+                </div>
+              </div>
+              <div class="sp-sec">
+                <span class="sp-label">
+                  <text>时间</text>
+                </span>
+                <div class="sp-chips">
+                  <AwAUI.UI.Button class="@(Cls("btn-el", !_latest.Value))" @onclick="PickComprehensive">
+                    <text>综合排序</text>
+                  </AwAUI.UI.Button>
+                  <AwAUI.UI.Button class="@(Cls("btn-el", _latest.Value))" @onclick="PickLatest">
+                    <text>最新发布</text>
+                  </AwAUI.UI.Button>
+                </div>
+              </div>
+              <div class="sp-sec">
+                <span class="sp-label">
+                  <Icon Document="@Icons.Get("Shapes")" Size="12px" />
+                  <text>分区</text>
+                </span>
+                <div class="sp-chips">
+                  @foreach (var t in Tids)
+                  {
+                    var tv = t.Value;
+                    var cls = Cls("btn-el", _tid.Value == tv);
+                    <AwAUI.UI.Button class="@cls" @onclick="@(() => PickTid(tv))">
+                      <text>@t.Label</text>
+                    </AwAUI.UI.Button>
+                  }
+                </div>
+              </div>
+              <div class="sp-foot">
+                <AwAUI.UI.Button class="btn-el btn small" @onclick="ResetFilters">
+                  <text>重置</text>
+                </AwAUI.UI.Button>
+                <AwAUI.UI.Button class="btn-el btn primary small" @onclick="CloseFilter">
+                  <text>确定</text>
+                </AwAUI.UI.Button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (_tab.Value == "all")
+    {
+      @if (MediaItems.Count > 0)
+      {
+        <div class="srch-mod srch-medias">
+          <div class="srch-mcards">
+            @foreach (var m0 in MediaItems)
+            {
+              var m = m0;
+              <div class="srch-mcard" @onclick="@(() => OpenMedia(m))">
+                <span class="mc-poster">
+                  @if (m.Cover.Length > 0)
+                  {
+                    <img src="@Fmt.Img(m.Cover, 360)" alt="" />
+                  }
+                  else
+                  {
+                    <span class="mc-ph">@MediaBadge(m)</span>
+                  }
+                  @if (m.Eps > 0)
+                  {
+                    <span class="mc-eps">@($"{m.Eps} 集")</span>
+                  }
+                </span>
+                <span class="mc-body">
+                  <span class="mc-head">
+                    <span class="mc-tag">@MediaBadge(m)</span>
+                    @if (IsVip(m))
+                    {
+                      <span class="mc-vip">大会员</span>
+                    }
+                    <text class="mc-title">@m.Title</text>
+                  </span>
+                  @if (m.OrgTitle.Length > 0 && m.OrgTitle != m.Title)
+                  {
+                    <span class="mc-sub">@m.OrgTitle</span>
+                  }
+                  @if (MediaMeta(m).Length > 0)
+                  {
+                    <span class="mc-meta">@MediaMeta(m)</span>
+                  }
+                  @if (m.Desc.Length > 0)
+                  {
+                    <span class="mc-desc">@m.Desc</span>
+                  }
+                  <span class="mc-foot">
+                    @if (m.Score.Length > 0)
+                    {
+                      <span class="mc-score">
+                        <text class="mcScoreEm">@(m.ScoreUsers > 0 ? $"{Fmt.Count(m.ScoreUsers)}人评分" : "评分")</text>
+                        <text>@m.Score</text>
+                        <text class="mcScoreUnit">分</text>
+                      </span>
+                    }
+                    <span class="mc-actions">
+                      <span class="mc-btn">@MediaButtonText(m)</span>
+                      @foreach (var e0 in EpsToShow(m))
+                      {
+                        var ep = e0;
+                        @if (ep is null)
+                        {
+                          <span class="mc-ep-more">…</span>
+                        }
+                        else
+                        {
+                          <AwAUI.UI.Button class="btn-el mc-ep" title="@EpTitle(ep)" @onclick="@((PointerEvent e) => OpenEp(e, ep, m))">
+                            <text>@ep.Title</text>
+                            @if (ep.Vip)
+                            {
+                              <text class="mcEpVip">会</text>
+                            }
+                          </AwAUI.UI.Button>
+                        }
+                      }
+                    </span>
+                  </span>
+                </span>
+              </div>
+            }
+          </div>
+        </div>
+        <AwAUI.UI.Button class="btn-el srch-more-all" @onclick="ShowAllCinema">
+          <text>@($"查看全部 {Num(MediaItems.Count)} 部相关作品")</text>
+          <span class="sma-arrow">›</span>
+        </AwAUI.UI.Button>
+      }
+      @if (MetaUsers.Count > 0)
+      {
+        <div class="srch-mod">
+          <div class="t-h2">
+            <text>相关用户</text>
+            <span class="t-i">@MetaUsers.Count</span>
+          </div>
+          <div class="srch-ulist">
+            @foreach (var u0 in MetaUsers)
+            {
+              var u = u0;
+              <AwAUI.UI.Button class="btn-el srch-ucard" @onclick="@(() => OpenUser(u))">
+                <img class="su-face" src="@Fmt.Face(u.Face)" alt="" />
+                <span class="su-body">
+                  <text class="t-b">@u.Name</text>
+                  <span class="su-fans-line">@FansLine(u)</span>
+                  @if (u.Sign.Length > 0)
+                  {
+                    <span class="su-sign">@u.Sign</span>
+                  }
+                </span>
+              </AwAUI.UI.Button>
+            }
+          </div>
+        </div>
+      }
+      <div class="srch-mod srch-videos">
+        <div class="t-h2">
+          <text>相关视频</text>
+          <span class="t-i">@VideoCountText</span>
+        </div>
+        <div class="srch-grid">
+          @foreach (var v0 in Video.Items)
+          {
+            var v = v0;
+            <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+              <span class="vt-cover">
+                @if (v.Cover.Length > 0)
+                {
+                  <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+                }
+                else
+                {
+                  <span class="vt-ph"></span>
+                }
+                @if (v.Kind == "live")
+                {
+                  <span class="vt-live">
+                    <span class="t-i"></span>
+                    <text>直播中</text>
+                  </span>
+                }
+                else
+                {
+                  <span class="vt-play">@Fmt.Count(v.Stat?.View ?? 0)</span>
+                }
+                @if (IsPgc(v.Kind) && v.Score.Length > 0)
+                {
+                  <span class="vt-score">@v.Score</span>
+                }
+                @if (v.Kind != "live" && v.Duration > 0)
+                {
+                  <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
+                }
+              </span>
+              <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+              <span class="vt-meta">
+                @if (v.Owner is not null && v.Owner.Name.Length > 0)
+                {
+                  <span class="vt-up">@v.Owner.Name</span>
+                }
+                @if (v.Pubdate > 0)
+                {
+                  <span>@Fmt.Ago(v.Pubdate)</span>
+                }
+              </span>
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <div class="list-tail">
+          @if (Video.Initial && Video.Loading)
+          {
+            <GridSkeleton />
+          }
+          @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count == 0)
+          {
+            <div class="state">
+              <div class="icon">
+                <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+              </div>
+              <text class="t-h3">这里还很安静</text>
+              <text class="t-p">@($"没有找到与“{_q.Value}”相关的视频")</text>
+            </div>
+          }
+          @if (Video.Error.Length > 0 && Video.Items.Count == 0)
+          {
+            <div class="state">
+              <div class="icon">
+                <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+              </div>
+              <text class="t-h3">内容加载失败</text>
+              <text class="t-p">@Video.Error</text>
+              <AwAUI.UI.Button class="btn-el btn small" @onclick="Video.Retry">
+                <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+                <text>重试</text>
+              </AwAUI.UI.Button>
+            </div>
+          }
+          @if (Video.Loading && !Video.Initial)
+          {
+            <div class="loading-tail">
+              <span class="spin">
+                <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+              </span>
+              <text>正在加载更多</text>
+            </div>
+          }
+          @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && Video.HasMore)
+          {
+            <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Video.More">
+              <text>加载更多</text>
+            </AwAUI.UI.Button>
+          }
+          @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && !Video.HasMore)
+          {
+            <div class="end-tail">已经到底啦</div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (_tab.Value == "cinema" || _tab.Value == "bangumi")
+    {
+      @if (_meta.Value is null)
+      {
+        <div class="srch-loading">
+          <span class="spin"></span>
+        </div>
+      }
+      else
+      {
+        <div class="srch-mcards">
+          @foreach (var m0 in PgcItems)
+          {
+            var m = m0;
+            <div class="srch-mcard" @onclick="@(() => OpenMedia(m))">
+              <span class="mc-poster">
+                @if (m.Cover.Length > 0)
+                {
+                  <img src="@Fmt.Img(m.Cover, 360)" alt="" />
+                }
+                else
+                {
+                  <span class="mc-ph">@MediaBadge(m)</span>
+                }
+                @if (m.Eps > 0)
+                {
+                  <span class="mc-eps">@($"{m.Eps} 集")</span>
+                }
+              </span>
+              <span class="mc-body">
+                <span class="mc-head">
+                  <span class="mc-tag">@MediaBadge(m)</span>
+                  @if (IsVip(m))
+                  {
+                    <span class="mc-vip">大会员</span>
+                  }
+                  <text class="mc-title">@m.Title</text>
+                </span>
+                @if (m.OrgTitle.Length > 0 && m.OrgTitle != m.Title)
+                {
+                  <span class="mc-sub">@m.OrgTitle</span>
+                }
+                @if (MediaMeta(m).Length > 0)
+                {
+                  <span class="mc-meta">@MediaMeta(m)</span>
+                }
+                @if (m.Desc.Length > 0)
+                {
+                  <span class="mc-desc">@m.Desc</span>
+                }
+                <span class="mc-foot">
+                  @if (m.Score.Length > 0)
+                  {
+                    <span class="mc-score">
+                      <text class="mcScoreEm">@(m.ScoreUsers > 0 ? $"{Fmt.Count(m.ScoreUsers)}人评分" : "评分")</text>
+                      <text>@m.Score</text>
+                      <text class="mcScoreUnit">分</text>
+                    </span>
+                  }
+                  <span class="mc-actions">
+                    <span class="mc-btn">@MediaButtonText(m)</span>
+                    @foreach (var e0 in EpsToShow(m))
+                    {
+                      var ep = e0;
+                      @if (ep is null)
+                      {
+                        <span class="mc-ep-more">…</span>
+                      }
+                      else
+                      {
+                        <AwAUI.UI.Button class="btn-el mc-ep" title="@EpTitle(ep)" @onclick="@((PointerEvent e) => OpenEp(e, ep, m))">
+                          <text>@ep.Title</text>
+                          @if (ep.Vip)
+                          {
+                            <text class="mcEpVip">会</text>
+                          }
+                        </AwAUI.UI.Button>
+                      }
+                    }
+                  </span>
+                </span>
+              </span>
+            </div>
+          }
+          @if (PgcItems.Count == 0)
+          {
+            <div class="hint">@($"没有找到相关{(_tab.Value == "cinema" ? "影视" : "番剧")}")</div>
+          }
+        </div>
+      }
+    }
+
+    @if (_tab.Value == "live")
+    {
+      <div class="srch-grid">
+        @foreach (var v0 in Live.Items)
+        {
+          var v = v0;
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+            <span class="vt-cover">
+              @if (v.Cover.Length > 0)
+              {
+                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+              }
+              else
+              {
+                <span class="vt-ph"></span>
+              }
+              <span class="vt-live">
+                <span class="t-i"></span>
+                <text>直播中</text>
+              </span>
+            </span>
+            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-meta">
+              @if (v.Owner is not null && v.Owner.Name.Length > 0)
+              {
+                <span class="vt-up">@v.Owner.Name</span>
+              }
+            </span>
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="list-tail">
+        @if (Live.Initial && Live.Loading)
+        {
+          <GridSkeleton />
+        }
+        @if (!Live.Loading && Live.Error.Length == 0 && Live.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">没有正在直播的相关主播</text>
+          </div>
+        }
+        @if (Live.Error.Length > 0 && Live.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@Live.Error</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="Live.Retry">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (Live.Loading && !Live.Initial)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!Live.Loading && Live.Error.Length == 0 && Live.Items.Count > 0 && Live.HasMore)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Live.More">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!Live.Loading && Live.Error.Length == 0 && Live.Items.Count > 0 && !Live.HasMore)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+
+    @if (_tab.Value == "video")
+    {
+      <div class="srch-grid">
+        @foreach (var v0 in Video.Items)
+        {
+          var v = v0;
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+            <span class="vt-cover">
+              @if (v.Cover.Length > 0)
+              {
+                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+              }
+              else
+              {
+                <span class="vt-ph"></span>
+              }
+              <span class="vt-play">@Fmt.Count(v.Stat?.View ?? 0)</span>
+              @if (IsPgc(v.Kind) && v.Score.Length > 0)
+              {
+                <span class="vt-score">@v.Score</span>
+              }
+              @if (v.Duration > 0)
+              {
+                <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
+              }
+            </span>
+            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-meta">
+              @if (v.Owner is not null && v.Owner.Name.Length > 0)
+              {
+                <span class="vt-up">@v.Owner.Name</span>
+              }
+              @if (v.Pubdate > 0)
+              {
+                <span>@Fmt.Ago(v.Pubdate)</span>
+              }
+            </span>
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="list-tail">
+        @if (Video.Initial && Video.Loading)
+        {
+          <GridSkeleton />
+        }
+        @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">@($"没有找到与“{_q.Value}”相关的视频")</text>
+          </div>
+        }
+        @if (Video.Error.Length > 0 && Video.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@Video.Error</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="Video.Retry">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (Video.Loading && !Video.Initial)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && Video.HasMore)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Video.More">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && !Video.HasMore)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+
+    @if (_tab.Value == "article")
+    {
+      <div class="srch-grid">
+        @foreach (var v0 in Article.Items)
+        {
+          var v = v0;
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+            <span class="vt-cover">
+              @if (v.Cover.Length > 0)
+              {
+                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+              }
+              else
+              {
+                <span class="vt-ph"></span>
+              }
+              <span class="vt-play">@Fmt.Count(v.Stat?.View ?? 0)</span>
+              @if (v.Duration > 0)
+              {
+                <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
+              }
+            </span>
+            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-meta">
+              @if (v.Owner is not null && v.Owner.Name.Length > 0)
+              {
+                <span class="vt-up">@v.Owner.Name</span>
+              }
+              @if (v.Pubdate > 0)
+              {
+                <span>@Fmt.Ago(v.Pubdate)</span>
+              }
+            </span>
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="list-tail">
+        @if (Article.Initial && Article.Loading)
+        {
+          <GridSkeleton />
+        }
+        @if (!Article.Loading && Article.Error.Length == 0 && Article.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">没有找到相关专栏</text>
+          </div>
+        }
+        @if (Article.Error.Length > 0 && Article.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@Article.Error</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="Article.Retry">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (Article.Loading && !Article.Initial)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!Article.Loading && Article.Error.Length == 0 && Article.Items.Count > 0 && Article.HasMore)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Article.More">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!Article.Loading && Article.Error.Length == 0 && Article.Items.Count > 0 && !Article.HasMore)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+
+    @if (_tab.Value == "user")
+    {
+      <div class="srch-ulist">
+        @foreach (var u0 in Users.Items)
+        {
+          var u = u0;
+          <AwAUI.UI.Button class="btn-el srch-ucard" @onclick="@(() => OpenUser(u))">
+            <img class="su-face" src="@Fmt.Face(u.Face)" alt="" />
+            <span class="su-body">
+              <text class="t-b">@u.Name</text>
+              <span class="su-fans-line">@FansLine(u)</span>
+              @if (u.Sign.Length > 0)
+              {
+                <span class="su-sign">@u.Sign</span>
+              }
+            </span>
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="list-tail">
+        @if (Users.Initial && Users.Loading)
+        {
+          <GridSkeleton />
+        }
+        @if (!Users.Loading && Users.Error.Length == 0 && Users.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">这里还很安静</text>
+            <text class="t-p">@($"没有找到与“{_q.Value}”相关的 UP 主")</text>
+          </div>
+        }
+        @if (Users.Error.Length > 0 && Users.Items.Count == 0)
+        {
+          <div class="state">
+            <div class="icon">
+              <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+            </div>
+            <text class="t-h3">内容加载失败</text>
+            <text class="t-p">@Users.Error</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="Users.Retry">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重试</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        @if (Users.Loading && !Users.Initial)
+        {
+          <div class="loading-tail">
+            <span class="spin">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+            </span>
+            <text>正在加载更多</text>
+          </div>
+        }
+        @if (!Users.Loading && Users.Error.Length == 0 && Users.Items.Count > 0 && Users.HasMore)
+        {
+          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Users.More">
+            <text>加载更多</text>
+          </AwAUI.UI.Button>
+        }
+        @if (!Users.Loading && Users.Error.Length == 0 && Users.Items.Count > 0 && !Users.HasMore)
+        {
+          <div class="end-tail">已经到底啦</div>
+        }
+      </div>
+    }
+
+    @if (_tab.Value == "all")
+    {
+      <div class="srch-more-link">
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllVideos">
+          <Icon Document="@Icons.Get("Video")" Size="13px" />
+          <text>查看全部视频</text>
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllLive">
+          <Icon Document="@Icons.Get("Radio")" Size="13px" />
+          <text>查看相关直播</text>
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllUsers">
+          <Icon Document="@Icons.Get("UserRound")" Size="13px" />
+          <text>查看相关用户</text>
+        </AwAUI.UI.Button>
+        <span class="hint">
+          <Icon Document="@Icons.Get("ExternalLink")" Size="12px" />
+          <text>影视条目在浏览器中打开</text>
+        </span>
+      </div>
+    }
+
+    @if (_tab.Value == "cinema" || _tab.Value == "bangumi")
+    {
+      <div class="srch-more-link">
+        <span class="hint">
+          <Icon Document="@Icons.Get("Play")" Size="12px" />
+          <text>影视 / 番剧条目点击后在浏览器中播放</text>
+        </span>
+      </div>
+    }
+  }
+</div>
+
+@code {
+    private static readonly (string Key, string Label, string CountKey)[] Tabs =
+    [
+        ("all", "综合", "total"),
+        ("video", "视频", "video"),
+        ("bangumi", "番剧", "bangumi"),
+        ("cinema", "影视", "media"),
+        ("live", "直播", "live"),
+        ("article", "专栏", "article"),
+        ("user", "用户", "user"),
+    ];
+
+    private static readonly (string Key, string Label, bool Latest)[] Sorts =
+    [
+        ("totalrank", "综合排序", false),
+        ("click", "最多播放", false),
+        ("pubdate", "最新发布", true),
+        ("danmaku", "最多弹幕", false),
+        ("favorites", "最多收藏", false),
+    ];
+
+    private static readonly (long Value, string Label)[] Durations =
+    [
+        (0L, "全部"),
+        (1L, "10 分钟以下"),
+        (2L, "10-30 分钟"),
+        (3L, "30-60 分钟"),
+        (4L, "60 分钟以上"),
+    ];
+
+    private static readonly (long Value, string Label)[] Tids =
+    [
+        (0L, "全部"),
+        (1L, "动画"),
+        (13L, "番剧"),
+        (167L, "国创"),
+        (3L, "音乐"),
+        (129L, "舞蹈"),
+        (4L, "游戏"),
+        (36L, "知识"),
+        (188L, "科技"),
+        (234L, "运动"),
+        (223L, "汽车"),
+        (160L, "生活"),
+        (211L, "美食"),
+        (217L, "动物圈"),
+        (119L, "鬼畜"),
+        (155L, "时尚"),
+        (202L, "资讯"),
+        (5L, "娱乐"),
+        (181L, "影视"),
+        (177L, "纪录片"),
+    ];
+
+    private static readonly List<SearchMedia> NoMedia = new();
+    private static readonly List<UserCard> NoUsers = new();
+
+    private readonly State<string> _q = new(InitialQuery());
+    private readonly State<string> _tab = new(InitialTab());
+    private readonly State<string> _sort = new("totalrank");
+    private readonly State<bool> _latest = new(false);
+    private readonly State<long> _duration = new(0L);
+    private readonly State<long> _tid = new(0L);
+    private readonly State<bool> _openFilter = new(false);
+    private readonly State<SearchAll?> _meta = new((SearchAll?)null);
+
+    private Pager<VideoCard>? _video;
+    private Pager<VideoCard>? _live;
+    private Pager<VideoCard>? _article;
+    private Pager<UserCard>? _users;
+    private string _videoKey = "";
+    private string _liveKey = "";
+    private string _articleKey = "";
+    private string _usersKey = "";
+
+    private static string InitialQuery() => Router.Current.Value.Get("q") ?? "";
+
+    private static string InitialTab()
+    {
+        var t = Router.Current.Value.Get("tab") ?? "";
+        foreach (var x in Tabs)
+        {
+            if (x.Key == t) return t;
+        }
+        return "all";
+    }
+
+    private static string Cls(string baseCls, bool on) => on ? baseCls + " on" : baseCls;
+
+    private static string Num(long n) => n <= 0 ? "" : n > 99 ? "99+" : n.ToString();
+
+    private static bool IsPgc(string kind) => kind == "bangumi" || kind == "cinema";
+
+    // ------------------------------------------------------------------
+    // paged lists
+    // ------------------------------------------------------------------
+
+    private Pager<VideoCard> Video => _video ??= new Pager<VideoCard>(OnChanged);
+    private Pager<VideoCard> Live => _live ??= new Pager<VideoCard>(OnChanged);
+    private Pager<VideoCard> Article => _article ??= new Pager<VideoCard>(OnChanged);
+    private Pager<UserCard> Users => _users ??= new Pager<UserCard>(OnChanged);
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private string Order => _latest.Value ? "pubdate" : _sort.Value;
+
+    private int ActiveFilters => (_duration.Value != 0 ? 1 : 0) + (_tid.Value != 0 ? 1 : 0) + (_latest.Value ? 1 : 0);
+
+    private void EnsureVideo()
+    {
+        var key = _q.Value + "|" + Order + "|" + _duration.Value + "|" + _tid.Value;
+        if (key == _videoKey) return;
+        _videoKey = key;
+        var q = _q.Value;
+        var order = Order;
+        var duration = _duration.Value;
+        var tid = _tid.Value;
+        Video.Reset(async page =>
+        {
+            var res = await AppServices.Bili.SearchFiltered(q, (int)page, order, duration, tid);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void EnsureLive()
+    {
+        var key = _q.Value;
+        if (key == _liveKey) return;
+        _liveKey = key;
+        var q = _q.Value;
+        Live.Reset(async page =>
+        {
+            var res = await AppServices.Bili.SearchLive(q, (int)page);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void EnsureArticle()
+    {
+        var key = _q.Value;
+        if (key == _articleKey) return;
+        _articleKey = key;
+        var q = _q.Value;
+        Article.Reset(async page =>
+        {
+            var res = await AppServices.Bili.SearchArticles(q, (int)page);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void EnsureUsers()
+    {
+        var key = _q.Value;
+        if (key == _usersKey) return;
+        _usersKey = key;
+        var q = _q.Value;
+        Users.Reset(async page =>
+        {
+            var list = await AppServices.Bili.SearchUsers(q, (int)page);
+            var items = list ?? new List<UserCard>();
+            return new PageResult<UserCard>(items, items.Count >= 20);
+        });
+    }
+
+    private void SyncTab()
+    {
+        switch (_tab.Value)
+        {
+            case "all":
+            case "video":
+                EnsureVideo();
+                break;
+            case "live":
+                EnsureLive();
+                break;
+            case "article":
+                EnsureArticle();
+                break;
+            case "user":
+                EnsureUsers();
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // aggregate (搜索综合) payload
+    // ------------------------------------------------------------------
+
+    private void LoadMeta()
+    {
+        _meta.Value = null;
+        if (_q.Value.Length == 0) return;
+        _ = FetchMetaAsync(_q.Value);
+    }
+
+    private async Task FetchMetaAsync(string q)
+    {
+        try
+        {
+            var res = await AppServices.Bili.SearchAll(q, 1);
+            if (!IsMounted || _q.Value != q) return;
+            _meta.Value = res;
+            Invalidate();
+        }
+        catch
+        {
+            if (!IsMounted || _q.Value != q) return;
+            _meta.Value = null;
+            Invalidate();
+        }
+    }
+
+    private List<SearchMedia> MediaItems => _meta.Value?.Medias ?? NoMedia;
+
+    private List<UserCard> MetaUsers => _meta.Value?.Users ?? NoUsers;
+
+    private List<SearchMedia> PgcItems
+    {
+        get
+        {
+            var medias = MediaItems;
+            if (medias.Count == 0) return NoMedia;
+            var kind = _tab.Value;
+            var list = new List<SearchMedia>();
+            foreach (var m in medias)
+            {
+                if (m.Kind == kind) list.Add(m);
+            }
+            return list;
+        }
+    }
+
+    private long CountOf(string key)
+    {
+        var counts = _meta.Value?.Counts;
+        if (counts is null) return 0;
+        return key switch
+        {
+            "total" => counts.Total,
+            "video" => counts.Video,
+            "bangumi" => counts.Bangumi,
+            "media" => counts.Media,
+            "live" => counts.Live,
+            "article" => counts.Article,
+            "user" => counts.User,
+            _ => 0,
+        };
+    }
+
+    private string VideoCountText
+    {
+        get
+        {
+            var n = CountOf("video");
+            return n > 0 ? Num(n) : "";
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // events
+    // ------------------------------------------------------------------
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        Router.Changed += OnRouteChanged;
+        if (_q.Value.Length > 0)
+        {
+            LoadMeta();
+            SyncTab();
+        }
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRouteChanged;
+        base.OnUnmount();
+    }
+
+    private void OnRouteChanged()
+    {
+        var route = Router.Current.Value;
+        if (route.Name != "search") return;
+        var q = route.Get("q") ?? "";
+        if (q == _q.Value) return;
+
+        // 换关键词时回到「综合」，并清空上一次的综合结果（与网页版一致）。
+        _q.Value = q;
+        _tab.Value = "all";
+        _meta.Value = null;
+        _videoKey = "";
+        _liveKey = "";
+        _articleKey = "";
+        _usersKey = "";
+        _openFilter.Value = false;
+
+        if (q.Length == 0)
+        {
+            Invalidate();
+            return;
+        }
+
+        LoadMeta();
+        SyncTab();
+        Invalidate();
+    }
+
+    private void PickTab(string key)
+    {
+        if (_tab.Value == key) return;
+        _tab.Value = key;
+        _openFilter.Value = false;
+        SyncTab();
+    }
+
+    private void PickSort(string key, bool latest)
+    {
+        _latest.Value = latest;
+        if (!latest) _sort.Value = key;
+        EnsureVideo();
+    }
+
+    private void PickDuration(long value)
+    {
+        _duration.Value = value;
+        EnsureVideo();
+    }
+
+    private void PickTid(long value)
+    {
+        _tid.Value = value;
+        EnsureVideo();
+    }
+
+    private void PickLatest()
+    {
+        _latest.Value = true;
+        EnsureVideo();
+    }
+
+    private void PickComprehensive()
+    {
+        _latest.Value = false;
+        EnsureVideo();
+    }
+
+    private void ResetFilters()
+    {
+        _duration.Value = 0L;
+        _tid.Value = 0L;
+        _latest.Value = false;
+        EnsureVideo();
+    }
+
+    private void ToggleFilter() => _openFilter.Value = !_openFilter.Value;
+
+    private void CloseFilter() => _openFilter.Value = false;
+
+    private void ShowAllCinema() => PickTab("cinema");
+
+    private void ShowAllVideos() => PickTab("video");
+
+    private void ShowAllLive() => PickTab("live");
+
+    private void ShowAllUsers() => PickTab("user");
+
+    // ------------------------------------------------------------------
+    // navigation + external links
+    // ------------------------------------------------------------------
+
+    private void OpenExternal(string url)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+
+    private void OpenCard(VideoCard v)
+    {
+        if (v.Kind == "live" && v.RoomId > 0)
+        {
+            Router.Navigate("/live/" + v.RoomId);
+            return;
+        }
+        if (IsPgc(v.Kind))
+        {
+            var page = v.SeasonId > 0 ? "ss" + v.SeasonId : v.Epid > 0 ? "ep" + v.Epid : "";
+            OpenExternal(page.Length > 0
+                ? "https://www.bilibili.com/bangumi/play/" + page
+                : "https://www.bilibili.com/video/" + (v.Bvid.Length > 0 ? v.Bvid : "av" + v.Aid));
+            return;
+        }
+        if (v.Kind == "article" && v.Aid > 0)
+        {
+            OpenExternal("https://www.bilibili.com/read/cv" + v.Aid);
+            return;
+        }
+        if (v.Bvid.Length > 0) Router.Navigate("/video/" + v.Bvid);
+        else if (v.Aid > 0) Router.Navigate("/video/av" + v.Aid);
+    }
+
+    private void OpenUser(UserCard u) => Router.Navigate("/space/" + u.Mid);
+
+    private void OpenMedia(SearchMedia m)
+    {
+        OpenExternal(m.Url.Length > 0
+            ? m.Url
+            : "https://www.bilibili.com/bangumi/play/ss" + m.SeasonId);
+    }
+
+    private void OpenEp(PointerEvent e, SearchMediaEp ep, SearchMedia m)
+    {
+        e.StopPropagation();
+        if (ep.Url.Length > 0) OpenExternal(ep.Url);
+        else OpenMedia(m);
+    }
+
+    // ------------------------------------------------------------------
+    // presentation helpers
+    // ------------------------------------------------------------------
+
+    private static string MediaBadge(SearchMedia m) => m.Badge.Length > 0 ? m.Badge : "影视";
+
+    private static bool IsVip(SearchMedia m) => m.Badges is not null && m.Badges.Contains("大会员");
+
+    private static string MediaMeta(SearchMedia m)
+    {
+        var parts = new List<string>(3);
+        if (m.Styles.Length > 0) parts.Add(m.Styles);
+        if (m.Areas.Length > 0) parts.Add(m.Areas);
+        var index = (m.IndexShow ?? "").Replace("上映", "");
+        if (index.Length > 0) parts.Add(index);
+        return string.Join(" · ", parts);
+    }
+
+    private static string MediaButtonText(SearchMedia m) => m.ButtonText.Length > 0 ? m.ButtonText : "立即观看";
+
+    private static string FansLine(UserCard u)
+    {
+        var text = Fmt.Count(u.Fans) + " 粉丝";
+        if (u.Videos > 0) text += " · " + Fmt.Count(u.Videos) + " 投稿";
+        return text;
+    }
+
+    private static string EpTitle(SearchMediaEp ep)
+        => ep.LongName.Length > 0 ? ep.Title + " " + ep.LongName : ep.Title;
+
+    /// <summary>分集按钮宽度估算：11.5px/汉字，6.8px/其他字符（对应 Search.tsx 的 chipWidth）。</summary>
+    private static double ChipWidth(string text)
+    {
+        double w = 0;
+        foreach (var ch in text)
+        {
+            var cjk = (ch >= '\u3200' && ch <= '\u9fff') || (ch >= '\uff00' && ch <= '\uffef');
+            w += cjk ? 11.5 : 6.8;
+        }
+        return Math.Max(25, Math.Ceiling(w) + 13);
+    }
+
+    /// <summary>
+    /// 分集按钮的数量取决于卡片宽度：放不下时只显示前几条 + 省略号 + 最后一集。
+    /// 原生版没有 ResizeObserver，按卡片正文可用宽度（正文约 236px − 按钮约 70px − 6px）估算。
+    /// </summary>
+    private static List<SearchMediaEp?> EpsToShow(SearchMedia m)
+    {
+        var shown = new List<SearchMediaEp?>();
+        var eps = m.EpsList;
+        if (eps is null || eps.Count == 0) return shown;
+
+        const double available = 160;
+        double total = -6;
+        foreach (var ep in eps) total += ChipWidth(ep.Title) + 6;
+        if (total <= available)
+        {
+            foreach (var ep in eps) shown.Add(ep);
+            return shown;
+        }
+
+        var last = eps[eps.Count - 1];
+        var lastWidth = ChipWidth(last.Title) + 6;
+        double used = 0;
+        var fit = 0;
+        for (var i = 0; i < eps.Count - 1; i++)
+        {
+            var w = ChipWidth(eps[i].Title) + 6;
+            if (used + w + 20 + lastWidth <= available)
+            {
+                used += w;
+                fit++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        var head = Math.Max(1, fit);
+        for (var i = 0; i < head && i < eps.Count; i++) shown.Add(eps[i]);
+        if (head < eps.Count)
+        {
+            shown.Add(null);
+            shown.Add(last);
+        }
+        return shown;
+    }
+}

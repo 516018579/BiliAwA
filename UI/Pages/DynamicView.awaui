@@ -1,0 +1,415 @@
+@if (!AppState.Auth.Value.LoggedIn)
+{
+  <div class="page">
+    <div class="page-head">
+      <text class="t-h1">动态</text>
+    </div>
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("LogIn")" Size="22px" />
+      </div>
+      <text class="t-h3">登录后查看关注动态</text>
+      <text class="t-p">扫码登录即可同步你关注 UP 主的动态时间线。</text>
+      <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => AppState.LoginOpen.Value = true)">扫码登录</AwAUI.UI.Button>
+    </div>
+  </div>
+}
+else
+{
+  <div class="page dyn-page">
+    <div class="dyn-shell">
+      <div class="follow-panel">
+        <div class="fp-head">
+          <span>
+            <Icon Document="@Icons.Get("UserRound")" Size="13px" />
+            <text>我的关注</text>
+          </span>
+          <span class="fp-count">@_follows.Value.Count</span>
+        </div>
+        <div class="fp-search">
+          <Icon Document="@Icons.Get("Search")" Size="12px" />
+          <input value="@_fpQ.Value" placeholder="搜索关注的人"
+                 @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
+        </div>
+        <div class="fp-list">
+          @foreach (var f in ShownFollows)
+          {
+            <AwAUI.UI.Button class="@("btn-el fp-item" + (IsOnly(f) ? " on" : ""))"
+                             title="@(string.IsNullOrEmpty(f.Sign) ? f.Name : f.Sign)"
+                             @onclick="@(() => ToggleOnly(f))">
+              <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
+              <span>
+                <text class="t-b">@f.Name</text>
+                @if (!string.IsNullOrEmpty(f.Sign))
+                {
+                  <text class="t-i">@f.Sign</text>
+                }
+              </span>
+            </AwAUI.UI.Button>
+          }
+          @if (ShownFollows.Count == 0)
+          {
+            <span class="hint" style="padding: 10px 8px">没有匹配的关注</span>
+          }
+          @if (_fpMore.Value)
+          {
+            <AwAUI.UI.Button class="btn-el fp-more" @onclick="@(() => _ = LoadFollowsAsync(_fpPage.Value + 1))">
+              @(_fpBusy.Value ? "加载中…" : "加载更多关注")
+            </AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+
+      <div class="dyn-main">
+        @if (_only.Value != null)
+        {
+          var only = _only.Value!;
+          <div class="only-row">
+            <AwAUI.UI.Button class="btn-el only-chip" title="显示全部动态" @onclick="@(() => SelectOnly(null))">只看 @only.Name ✕</AwAUI.UI.Button>
+            <span class="hint">仅显示该 UP 主的动态</span>
+          </div>
+        }
+        <div class="dyn-list" @onscroll="OnScroll">
+          @foreach (var item in ShownItems)
+          {
+            <DynamicCard Item="@item" />
+          }
+          <div class="list-tail">
+            @if (_initial.Value && _loading.Value)
+            {
+              <div class="grid">
+                @for (var i = 0; i < 12; i++)
+                {
+                  <div class="sk-card">
+                    <div class="sk thumb"></div>
+                    <div class="sk line"></div>
+                    <div class="sk line short"></div>
+                  </div>
+                }
+              </div>
+            }
+            else if (!_loading.Value && _error.Value.Length == 0 && _items.Value.Count == 0)
+            {
+              <div class="state">
+                <div class="icon">
+                  <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+                </div>
+                <text class="t-h3">这里还很安静</text>
+                <text class="t-p">@EmptyText</text>
+              </div>
+            }
+            @if (_error.Value.Length > 0 && _items.Value.Count == 0)
+            {
+              <div class="state">
+                <div class="icon">
+                  <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+                </div>
+                <text class="t-h3">内容加载失败</text>
+                <text class="t-p">@_error.Value</text>
+                <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => Retry())">
+                  <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+                  <text>重试</text>
+                </AwAUI.UI.Button>
+              </div>
+            }
+            @if (_loading.Value && !_initial.Value)
+            {
+              <div class="loading-tail">
+                <span class="spin">
+                  <Icon Document="@Icons.Get("RefreshCw")" Size="14px" />
+                </span>
+                <text>正在加载更多</text>
+              </div>
+            }
+            @if (!_loading.Value && _error.Value.Length == 0 && _items.Value.Count > 0 && _hasMore.Value)
+            {
+              <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="@(() => _ = LoadMoreAsync())">加载更多</AwAUI.UI.Button>
+            }
+            @if (!_loading.Value && _error.Value.Length == 0 && _items.Value.Count > 0 && !_hasMore.Value)
+            {
+              <div class="end-tail">已经到底啦</div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="dyn-live-col">
+        <div class="dyn-live-head">
+          <span>
+            <Icon Document="@Icons.Get("Radio")" Size="12px" />
+            <text>关注正在直播</text>
+          </span>
+          <span class="hint">@LiveCountText</span>
+        </div>
+        <div class="dyn-live-list">
+          @if (_live.Value == null)
+          {
+            @for (var i = 0; i < 5; i++)
+            {
+              <div class="dyn-live-item">
+                <div class="sk" style="width: 36px; height: 36px; border-radius: 50%"></div>
+                <div class="dyn-live-meta">
+                  <div class="sk" style="width: 60%; height: 10px; border-radius: 4px"></div>
+                  <div class="sk" style="width: 85%; height: 8px; border-radius: 4px; margin-top: 6px"></div>
+                </div>
+              </div>
+            }
+          }
+          else if (_live.Value.Count == 0)
+          {
+            <div class="dyn-live-empty">
+              <div>关注列表里暂时没有</div>
+              <div>正在直播的 UP 主</div>
+            </div>
+          }
+          else
+          {
+            @foreach (var f in _live.Value)
+            {
+              <div class="dyn-live-item" title="@f.Title" @onclick="@(() => OpenLive(f))">
+                <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
+                <div class="dyn-live-meta">
+                  <text class="t-b">@f.Uname</text>
+                  <span>@(string.IsNullOrEmpty(f.Title) ? "直播中" : f.Title)</span>
+                  <span class="dyn-live-online">@Fmt.Count(f.Online) 人气</span>
+                </div>
+              </div>
+            }
+          }
+        </div>
+      </div>
+    </div>
+
+    <RefreshFab Title="刷新动态" OnRefresh="@(() => _ = RefreshAsync())" />
+  </div>
+}
+
+@code {
+    private readonly State<List<Following>> _follows = new(new List<Following>());
+    private readonly State<int> _fpPage = new(0);
+    private readonly State<bool> _fpMore = new(false);
+    private readonly State<bool> _fpBusy = new(false);
+    private readonly State<string> _fpQ = new("");
+
+    private readonly State<List<DynamicItem>> _items = new(new List<DynamicItem>());
+    private readonly State<bool> _loading = new(true);
+    private readonly State<bool> _initial = new(true);
+    private readonly State<bool> _hasMore = new(true);
+    private readonly State<string> _error = new("");
+    private readonly State<Following?> _only = new((Following?)null);
+
+    private readonly State<List<LiveFollow>?> _live = new((List<LiveFollow>?)null);
+
+    private CancellationTokenSource? _cts;
+    private string _offset = "";
+    private bool _busy;
+    private bool _started;
+
+    private string EmptyText => _only.Value != null ? "这位 UP 主最近没有发动态" : "关注的人还没有发新动态";
+
+    private string LiveCountText => _live.Value is { Count: > 0 } l ? $"{l.Count} 个" : "";
+
+    private List<DynamicItem> ShownItems
+    {
+        get
+        {
+            var filter = AppState.DynamicFilter.Value;
+            var all = _items.Value;
+            if (filter == "video") return all.Where(i => i.Video != null).ToList();
+            if (filter == "image") return all.Where(i => i.Images.Count > 0 && i.Video == null).ToList();
+            return all;
+        }
+    }
+
+    private List<Following> ShownFollows
+    {
+        get
+        {
+            var kw = _fpQ.Value.Trim().ToLowerInvariant();
+            if (kw.Length == 0) return _follows.Value;
+            return _follows.Value.Where(f => PinyinSearch.Matches(f.Name, kw)).ToList();
+        }
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        AppState.AuthChanged += OnAuthChanged;
+        _ = StartAsync();
+        _ = LiveLoopAsync(_cts.Token);
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.AuthChanged -= OnAuthChanged;
+        _cts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (AppState.Auth.Value.LoggedIn) _ = StartAsync();
+    }
+
+    private async Task StartAsync()
+    {
+        if (_started || !AppState.Auth.Value.LoggedIn) return;
+        _started = true;
+        await LoadFollowsAsync(1);
+        await ResetAsync();
+    }
+
+    private async Task LoadFollowsAsync(int page)
+    {
+        if (_fpBusy.Value) return;
+        _fpBusy.Value = true;
+        try
+        {
+            var ct = _cts?.Token ?? CancellationToken.None;
+            var res = await BiliAwA.Core.AppServices.Bili.Followings(page, ct);
+            var list = page <= 1 ? new List<Following>() : new List<Following>(_follows.Value);
+            list.AddRange(res.Items);
+            _follows.Value = list;
+            _fpPage.Value = page;
+            _fpMore.Value = res.HasMore && res.Items.Count > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // leaving the page
+        }
+        catch
+        {
+            _fpMore.Value = false;
+        }
+        finally
+        {
+            _fpBusy.Value = false;
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        // a scroll-triggered page load may still be in flight; let it finish so
+        // the reset is not swallowed by the reentrancy guard
+        for (var i = 0; i < 40 && _busy; i++) await Task.Delay(25);
+        _offset = "";
+        _items.Value = new List<DynamicItem>();
+        _hasMore.Value = true;
+        _error.Value = "";
+        _initial.Value = true;
+        await LoadMoreAsync();
+        await TopUpAsync();
+    }
+
+    private async Task TopUpAsync()
+    {
+        var guard = 0;
+        while (_hasMore.Value && guard++ < 3 && ShownItems.Count < 6) await LoadMoreAsync();
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        if (_busy || !_hasMore.Value) return;
+        _busy = true;
+        _loading.Value = true;
+        try
+        {
+            var ct = _cts?.Token ?? CancellationToken.None;
+            var only = _only.Value;
+            var page = only != null
+                ? await BiliAwA.Core.AppServices.Bili.DynamicSpace(only.Mid, _offset, ct)
+                : await BiliAwA.Core.AppServices.Bili.DynamicTimeline(_offset, ct);
+            _offset = page.Offset;
+            _hasMore.Value = page.HasMore && page.Items.Count > 0;
+            var list = new List<DynamicItem>(_items.Value);
+            list.AddRange(page.Items);
+            _items.Value = list;
+            _error.Value = "";
+        }
+        catch (OperationCanceledException)
+        {
+            // leaving the page
+        }
+        catch (Exception ex)
+        {
+            _error.Value = string.IsNullOrEmpty(ex.Message) ? "动态加载失败" : ex.Message;
+            _hasMore.Value = false;
+        }
+        finally
+        {
+            _busy = false;
+            _loading.Value = false;
+            _initial.Value = false;
+        }
+    }
+
+    private void OnScroll(ScrollEvent e)
+    {
+        if (_busy || !_hasMore.Value) return;
+        if (e.Controller is not { } ctl) return;
+        if (ctl.MaxOffset.Y - ctl.OffsetY <= 760) _ = LoadMoreAsync();
+    }
+
+    private void ToggleOnly(Following f)
+    {
+        SelectOnly(IsOnly(f) ? null : f);
+    }
+
+    private void Retry()
+    {
+        _hasMore.Value = true;
+        _error.Value = "";
+        _ = LoadMoreAsync();
+    }
+
+    private void SelectOnly(Following? f)
+    {
+        _only.Value = f;
+        // restart paging against the new source
+        _ = ResetAsync();
+    }
+
+    private bool IsOnly(Following f) => _only.Value != null && _only.Value.Mid == f.Mid;
+
+    private async Task RefreshAsync()
+    {
+        await LoadFollowsAsync(1);
+        await ResetAsync();
+    }
+
+    private void OpenLive(LiveFollow f)
+    {
+        // LiveRoomView resolves the URL segment as a live room ID, not the broadcaster's UID.
+        // The live-status endpoint returns the current room_id separately from uid.
+        if (f.RoomId > 0) Router.Navigate($"/live/{f.RoomId}");
+    }
+
+    private async Task LiveLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var list = await BiliAwA.Core.AppServices.Bili.LiveFollows(ct);
+                    _live.Value = list.Where(f => !f.Stopped).OrderByDescending(f => f.Online).ToList();
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    if (_live.Value == null) _live.Value = new List<LiveFollow>();
+                }
+                await Task.Delay(90000, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page closed
+        }
+    }
+}

@@ -1,0 +1,189 @@
+<div class="popular-panel">
+  <div class="subbar">
+    @foreach (var (key, label) in SubItems)
+    {
+      var k = key;
+      <AwAUI.UI.Button class="@($"btn-el subbar-item{(_sub.Value == k ? " on" : "")}")" @onclick="@(() => Pick(k))"><text>@label</text></AwAUI.UI.Button>
+    }
+  </div>
+
+  @if (_sub.Value == "weekly")
+  {
+    <div class="week-head">
+      <span class="week-pick">
+        <Icon Document="@Icons.Get("Zap")" Size="13px" />
+        <Select Value="@_number.Value.ToString()" ValueChanged="@OnPickIssue">
+          <SelectTrigger><SelectValue Placeholder="选择期数" /></SelectTrigger>
+          <SelectContent>
+            @foreach (var it in (_issues ?? new List<WeeklyIssue>()).Take(60))
+            {
+              <SelectItem Value="@it.Number.ToString()">@($"第 {it.Number} 期")</SelectItem>
+            }
+          </SelectContent>
+        </Select>
+      </span>
+      <text class="t-b">@(_current?.Subject ?? "每周必看")</text>
+      <span class="hint">@(_current?.Name ?? "")</span>
+    </div>
+  }
+
+  @if (Feed.Initial)
+  {
+    <GridSkeleton />
+  }
+  else if (Feed.Error.Length > 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">拉取失败</div>
+      <div class="hint">@Feed.Error</div>
+      <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+    </div>
+  }
+  else if (Feed.Items.Count == 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">这里还很安静</div>
+      <div class="hint">@EmptyText</div>
+    </div>
+  }
+  else if (_sub.Value == "rank")
+  {
+    <div class="rank-list">
+      @for (var i = 0; i < Feed.Items.Count; i++)
+      {
+        var v = Feed.Items[i];
+        var n = i;
+        <div class="@($"rank-row{(n < 3 ? " top" : "")}")" @onclick="@(() => Open(v))">
+          <text class="rank-no">@(n + 1)</text>
+          <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+          <div class="rank-main">
+            <div class="rank-title">@v.Title</div>
+            <div class="rank-sub">
+              <span>@v.Owner.Name</span>
+              <span class="dot"></span>
+              <span>@Fmt.Count(v.Stat.View) 播放</span>
+              <span class="dot"></span>
+              <span>@Fmt.Count(v.Stat.Danmaku) 弹幕</span>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="grid">
+      @for (var i = 0; i < Feed.Items.Count; i++)
+      {
+        var v = Feed.Items[i];
+        <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
+          <VideoTile Card="@v" Index="@i" @key="@($"{v.Bvid}{i}")" />
+        </div>
+      }
+    </div>
+  }
+
+  <HomePagerFooter Pager="_pager" OnMore="More" />
+</div>
+
+@code {
+    private static readonly (string Key, string Label)[] SubItems =
+    {
+        ("hot", "综合热门"), ("weekly", "每周必看"), ("precious", "入站必刷"), ("rank", "排行榜"),
+    };
+
+    private readonly State<string> _sub = new("hot");
+    private readonly State<int> _number = new(0);
+    private List<WeeklyIssue>? _issues;
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+
+    private WeeklyIssue? _current => _issues?.FirstOrDefault(i => i.Number == _number.Value);
+
+    private string EmptyText => _sub.Value switch
+    {
+        "weekly" => "这一期暂时没有内容",
+        "precious" => "入站必刷暂时拉取不到",
+        "rank" => "排行榜暂时拉取不到",
+        _ => "热门榜单暂时拉取不到",
+    };
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        HomeRefresh.Bumped += Load;
+        Load();
+    }
+
+    protected override void OnUnmount()
+    {
+        HomeRefresh.Bumped -= Load;
+        base.OnUnmount();
+    }
+
+    private void Pick(string key)
+    {
+        if (_sub.Value == key) return;
+        _sub.Value = key;
+        Load();
+    }
+
+    private void OnPickIssue(string? value)
+    {
+        if (!int.TryParse(value, out var n) || n == _number.Value) return;
+        _number.Value = n;
+        Load();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void Load()
+    {
+        var sub = _sub.Value;
+        Feed.Reset(async page =>
+        {
+            switch (sub)
+            {
+                case "weekly":
+                    if (_issues == null)
+                    {
+                        var list = await AppServices.Bili.WeeklyIssues();
+                        _issues = list;
+                        if (_number.Value == 0 && list.Count > 0) _number.Value = list[0].Number;
+                    }
+                    if (_number.Value == 0) return new PageResult<VideoCard>(new List<VideoCard>(), false);
+                    var wk = await AppServices.Bili.Weekly((int)_number.Value);
+                    return new PageResult<VideoCard>(wk.Items, false);
+                case "precious":
+                {
+                    var res = await AppServices.Bili.Precious((int)page);
+                    return new PageResult<VideoCard>(res.Items, res.HasMore);
+                }
+                case "rank":
+                {
+                    var res = await AppServices.Bili.Ranking(0);
+                    return new PageResult<VideoCard>(res.Items, false);
+                }
+                default:
+                {
+                    var res = await AppServices.Bili.Popular((int)page);
+                    return new PageResult<VideoCard>(res.Items, res.HasMore);
+                }
+            }
+        });
+    }
+
+    private void More() => Feed.More();
+
+    private static void Open(VideoCard v)
+    {
+        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
+    }
+}

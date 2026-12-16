@@ -1,0 +1,179 @@
+<div class="sidebar">
+  <div class="nav-group">
+    @foreach (var item in _top)
+    {
+      <AwAUI.UI.Button class="@("btn-el nav-item" + (Active(item.Key) ? " active" : ""))" title="@item.Label" @onclick="@(() => Go(item.To))">
+        <Icon Document="@Icons.Get(item.Icon)" Size="25px" />
+        <span>@item.Label</span>
+      </AwAUI.UI.Button>
+    }
+  </div>
+
+  <div class="grow"></div>
+
+  <div class="nav-group">
+    <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("messages") ? " active" : ""))" title="私信" @onclick="@(() => Go("/messages"))">
+      <Icon Document="@Icons.Get("Mail")" Size="25px" />
+      <span>私信</span>
+      @if (_unread.Value > 0)
+      {
+        <span class="nav-badge" style="font-style: normal">@(_unread.Value > 99 ? "99+" : _unread.Value.ToString())</span>
+      }
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="btn-el nav-item" title="@(_dark.Value ? "切换到浅色主题" : "切换到深色主题")" @onclick="ToggleTheme">
+      <Icon Document="@Icons.Get(_dark.Value ? "Sun" : "Moon")" Size="25px" />
+      <span>主题</span>
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("settings") ? " active" : ""))" title="设置" @onclick="@(() => Go("/settings"))">
+      <Icon Document="@Icons.Get("Settings")" Size="25px" />
+      <span>设置</span>
+    </AwAUI.UI.Button>
+  </div>
+
+  <div style="height: 12px"></div>
+
+  <AwAUI.UI.Button class="btn-el avatar-chip" title="@(_auth.Value.LoggedIn ? _auth.Value.User?.Name : "登录")" @onclick="OpenProfile">
+    @if (_auth.Value.LoggedIn && !string.IsNullOrEmpty(_auth.Value.User?.Face))
+    {
+      <img class="avatar" src="@Fmt.Face(_auth.Value.User!.Face)" width="40" height="40" alt="" />
+    }
+    else
+    {
+      <span class="avatar-fallback" style="width: 40px; height: 40px">
+        <Icon Document="@Icons.Get("UserRound")" Size="20px" />
+      </span>
+    }
+  </AwAUI.UI.Button>
+</div>
+
+@code {
+    private sealed record NavItem(string Key, string Label, string Icon, string To);
+
+    private readonly NavItem[] _top =
+    {
+        new("home", "首页", "House", "/home"),
+        new("dynamic", "动态", "Fan", "/dynamic"),
+        new("mine", "我的", "UserRound", "/mine"),
+        new("live", "直播", "Video", "/live"),
+    };
+
+    private readonly State<int> _unread = new(0);
+    private readonly State<bool> _dark = new(true);
+    private readonly State<AuthStatus> _auth = new(new AuthStatus());
+    private CancellationTokenSource? _pollCts;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _auth.Value = AppState.Auth.Value;
+        _dark.Value = AppState.IsDark;
+        _pollCts = new CancellationTokenSource();
+        _ = PollAsync(_pollCts.Token);
+        AppState.MessagesRead += OnMessagesRead;
+        AppState.AuthChanged += OnAuthChanged;
+        AppState.SettingsChanged += OnSettingsChanged;
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.MessagesRead -= OnMessagesRead;
+        AppState.AuthChanged -= OnAuthChanged;
+        AppState.SettingsChanged -= OnSettingsChanged;
+        _pollCts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void OnMessagesRead() => _ = PollAsync(_pollCts?.Token ?? CancellationToken.None);
+
+    private void OnAuthChanged()
+    {
+        _auth.Value = AppState.Auth.Value;
+        _ = PollAsync(_pollCts?.Token ?? CancellationToken.None);
+    }
+
+    private void OnSettingsChanged()
+    {
+        _dark.Value = AppState.IsDark;
+    }
+
+    private bool Is(string name) => Router.Current.Value.Name == name;
+
+    private bool Active(string key) => key switch
+    {
+        "home" => Router.Current.Value.Name is "home" or "video" or "search",
+        "live" => Router.Current.Value.Name == "live",
+        _ => Router.Current.Value.Name == key,
+    };
+
+    private void Go(string to) => Router.Navigate(to);
+
+    private void ToggleTheme()
+    {
+        var next = AppState.IsDark ? "light" : "dark";
+        _dark.Value = next != "light";
+        _ = AppState.UpdateSettingsAsync(new { theme = next });
+    }
+
+    private void OpenProfile()
+    {
+        var auth = AppState.Auth.Value;
+        if (!auth.LoggedIn)
+        {
+            AppState.LoginOpen.Value = true;
+            return;
+        }
+        if (auth.User?.Mid > 0) Router.Navigate($"/space/{auth.User.Mid}");
+        else Router.Navigate("/mine");
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        var wasLoggedIn = false;
+        while (!ct.IsCancellationRequested)
+        {
+            var auth = AppState.Auth.Value;
+            _auth.Value = auth;
+            _dark.Value = AppState.IsDark;
+            if (!auth.LoggedIn)
+            {
+                if (wasLoggedIn) _unread.Value = 0;
+                wasLoggedIn = false;
+            }
+            else
+            {
+                wasLoggedIn = true;
+                try
+                {
+                    var total = await BiliAwA.Core.AppServices.Bili.MessageUnread(ct);
+                    if (total > 0)
+                    {
+                        _unread.Value = total;
+                    }
+                    else
+                    {
+                        var sessions = await BiliAwA.Core.AppServices.Bili.MessageSessions(ct);
+                        long n = 0;
+                        foreach (var s in sessions)
+                        {
+                            AppState.SeenConversations.TryGetValue(s.Id, out var seen);
+                            if (s.Unread > 0 && s.Timestamp > seen) n += s.Unread;
+                        }
+                        _unread.Value = (int)n;
+                    }
+                }
+                catch
+                {
+                    // offline: keep the last count
+                }
+            }
+            try
+            {
+                await Task.Delay(30000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+}

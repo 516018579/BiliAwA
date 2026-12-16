@@ -1,0 +1,21 @@
+<div class="home-skeleton">
+  @if (Hero)
+  {
+    <div class="sk hero"></div>
+  }
+  <div class="grid">
+    @for (var i = 0; i < Count; i++)
+    {
+      <div class="sk-card">
+        <div class="sk thumb"></div>
+        <div class="sk line"></div>
+        <div class="sk line short"></div>
+      </div>
+    }
+  </div>
+</div>
+
+@code {
+    public bool Hero { get; set; } = true;
+    public int Count { get; set; } = 8;
+}

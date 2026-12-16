@@ -1,0 +1,134 @@
+/* page-specific additions */
+
+/* The live-room uploader portrait is already a clean circular image.
+   Drop the generic video-page outline: on a dark surface it reads as a
+   charcoal/black rim around the coloured avatar. */
+.live-head .up-chip img {
+  border: none;
+}
+
+/* Followed streamers in the live hub use the gradient .ring purely as their
+   avatar halo. The former dark separator border read as a black outline
+   around every portrait; let the halo meet the circular image directly. */
+.live-follow .ring img {
+  border: none;
+}
+
+/* live danmaku picture stickers and inline emote tokens */
+.chat-line img.live-emote {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  object-fit: contain;
+  flex: none;
+  display: inline-block;
+  margin: 0 1px;
+  background: transparent;
+}
+
+.chat-line img.live-sticker {
+  width: auto;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex: none;
+  display: block;
+  background: transparent;
+}
+
+.chat-line .txt.live-txt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  flex: 0 1 auto;
+  line-height: 1.5;
+}
+
+.chat-line .live-txt-piece {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+  color: var(--text);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The room stage fills its flex viewport instead of ending after the chat
+   transcript. The danmaku panel stretches to that full row height and owns
+   the only vertical scroll area on the right. */
+.live-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-content: stretch;
+}
+
+.live-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The shared player is a fixed-height 16:9 block. In a live room the stage owns
+   the whole left column, with only the room metadata kept below it. */
+.live-main > .player {
+  flex: 1 1 0;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.live-main > .live-head {
+  flex: none;
+}
+
+.live-page .chat-panel {
+  position: relative;
+  top: auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  align-self: stretch;
+}
+
+.live-page .chat-list {
+  min-height: 0;
+  /* Tail pinning jumps after each layout; smooth-scrolling that jump would
+     leave the view behind the newest message and echo intermediate offsets. */
+  scroll-behavior: auto;
+}
+
+/* Keep "back to latest" above the composer rather than over its input row. */
+.live-page .chat-jump {
+  bottom: 60px;
+  z-index: 2;
+}
+
+/* Below the two-column breakpoint the chat stacks under the player and the
+   page can exceed the viewport, so restore ordinary stage scrolling. */
+@media (max-width: 1180px) {
+  .main-scroll:has(> .live-page) {
+    display: block;
+    margin: 20px 0;
+    padding: 0 24px 24px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .live-page {
+    flex: none;
+    min-height: 0;
+    grid-template-rows: auto;
+  }
+
+  .live-page .chat-panel {
+    position: relative;
+    height: 420px;
+    min-height: 320px;
+    max-height: 420px;
+  }
+}

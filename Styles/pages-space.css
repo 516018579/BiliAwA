@@ -1,0 +1,20 @@
+/* page-specific additions */
+
+/* Space page (port of src/pages/Space.tsx). The global stylesheet already ships
+   .space-card/.space-main/.space-face/.space-who/.space-stats/.space-dyn/.seg,
+   so only the profile-loading hint needs a rule: the original uses a bare
+   <p className="hint"> that has no global styling of its own. */
+
+.space-page > .hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 12px 0 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.space-page > .hint .spin {
+  display: inline-flex;
+}

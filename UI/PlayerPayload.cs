@@ -1,0 +1,113 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace BiliAwA.UI;
+
+/// <summary>Composes the JSON `load` message understood by Player/player.js.</summary>
+public static class PlayerPayload
+{
+    private static readonly JsonSerializerOptions Camel = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>Wire shape of one danmaku item, shared by the initial payload and late pushes.</summary>
+    private static object ToJsonDanmaku(Danmaku d) =>
+        new { time = d.Time, mode = d.Mode, size = d.Size, color = d.Color, text = d.Text };
+
+    /// <summary>Serializes a danmaku batch on its own so it can be appended after playback starts.</summary>
+    public static string DanmakuJson(List<Danmaku>? list) =>
+        JsonSerializer.Serialize((list ?? new List<Danmaku>()).Select(ToJsonDanmaku).ToList(), Camel);
+
+    /// <summary>Serializes the storyboard block (or "null") for a late push.</summary>
+    public static string StoryboardJson(Storyboard? storyboard)
+    {
+        if (storyboard is null || storyboard.Images.Count == 0) return "null";
+        var media = AppServices.Media;
+        return JsonSerializer.Serialize(new
+        {
+            xLen = storyboard.XLen,
+            yLen = storyboard.YLen,
+            xSize = storyboard.XSize,
+            ySize = storyboard.YSize,
+            images = storyboard.Images.Select(media.Image).ToList(),
+            index = storyboard.Index,
+        }, Camel);
+    }
+
+    public static string Build(
+        PlayResult play,
+        List<Danmaku>? danmaku,
+        HighEnergy? heat,
+        List<ViewPoint>? marks,
+        Storyboard? storyboard,
+        string title,
+        VideoDetail? detail,
+        double startTime,
+        long currentQn,
+        SettingsModel settings)
+    {
+        var media = AppServices.Media;
+        var payload = new
+        {
+            kind = string.IsNullOrEmpty(play.Kind) ? "dash" : play.Kind,
+            url = play.Url,
+            audioUrl = string.IsNullOrEmpty(play.AudioUrl) ? null : play.AudioUrl,
+            title,
+            subtitle = detail?.Owner?.Name ?? "",
+            poster = detail == null ? "" : Fmt.Img(detail.Cover, 1280),
+            duration = play.Duration,
+            startTime,
+            currentQn,
+            qualities = play.Qualities.Select(q => new { qn = q.Qn, desc = string.IsNullOrEmpty(q.Desc) ? q.Qn.ToString() : q.Desc }).ToList(),
+            chapters = (marks ?? new List<ViewPoint>())
+                .Select(m => new { from = m.From, to = m.To, type = m.Type, content = m.Content })
+                .ToList(),
+            heat = heat == null ? null : new { stepSec = heat.StepSec, maxTime = heat.MaxTime, values = heat.Values },
+            storyboard = storyboard == null ? null : new
+            {
+                xLen = storyboard.XLen,
+                yLen = storyboard.YLen,
+                xSize = storyboard.XSize,
+                ySize = storyboard.YSize,
+                images = storyboard.Images.Select(media.Image).ToList(),
+                index = storyboard.Index,
+            },
+            danmaku = (danmaku ?? new List<Danmaku>())
+                .Select(ToJsonDanmaku)
+                .ToList(),
+            settings = new
+            {
+                volume = settings.Player.Volume / 100.0,
+                speed = settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
+                autoPlay = settings.Player.AutoPlay,
+                skipOpEd = settings.Player.SkipOpEd,
+                roundedCorners = settings.Player.RoundedCorners,
+                danmaku = new
+                {
+                    enabled = settings.Danmaku.Enabled,
+                    opacity = settings.Danmaku.Opacity,
+                    fontSize = settings.Danmaku.FontSize,
+                    speed = settings.Danmaku.Speed,
+                    density = settings.Danmaku.Density,
+                    area = settings.Danmaku.Area,
+                    showScroll = settings.Danmaku.ShowScroll,
+                    showTop = settings.Danmaku.ShowTop,
+                    showBottom = settings.Danmaku.ShowBottom,
+                    bold = settings.Danmaku.Bold,
+                    stroke = settings.Danmaku.Stroke,
+                    mergeSame = settings.Danmaku.MergeSame,
+                },
+                assist = new
+                {
+                    enabled = settings.Assist.Enabled,
+                    autoSkipOp = settings.Assist.AutoSkipOP,
+                    autoSkipEd = settings.Assist.AutoSkipED,
+                    showButton = settings.Assist.ShowButton,
+                    minVotes = settings.Assist.MinVotes,
+                    useChapters = settings.Assist.UseChapters,
+                },
+            },
+        };
+        return JsonSerializer.Serialize(new { type = "load", payload }, Camel);
+    }
+}

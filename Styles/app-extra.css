@@ -1,0 +1,115 @@
+/* Port-specific additions the original WebKit bundle got for free. */
+
+/* Laid-out placeholder used to size the native player surface in live rooms. */
+.ph-live-host {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* custom macOS traffic lights (system decorations are disabled) */
+.window-lights {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 10px;
+  flex: none;
+}
+
+.window-lights .light {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+.window-lights .light.close { background: #ff5f57; }
+.window-lights .light.min { background: #febc2e; }
+.window-lights .light.max { background: #28c840; }
+
+/* Windows caption buttons: small square-hit-area controls pinned to the top-right.
+   Minimize/maximize/restore stay quiet; close gets the standard warm-red hover.
+   The matching titlebar right inset lives in compat.css after the base padding rule. */
+.win-caption {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 32px;
+  display: flex;
+  align-items: stretch;
+  z-index: 70;
+}
+
+.win-caption .win-btn {
+  width: 46px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f0f0f0;
+  opacity: 1;
+  cursor: default;
+}
+
+.win-caption .win-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.win-caption .win-btn:active { background: rgba(255, 255, 255, 0.06); }
+
+.win-caption .win-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.win-caption .win-close:active { background: rgba(196, 43, 28, 0.9); color: #ffffff; }
+
+.theme-light .win-caption .win-btn { color: #1a1a1a; }
+
+.theme-light .win-caption .win-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #1a1a1a;
+}
+
+.theme-light .win-caption .win-btn:active { background: rgba(0, 0, 0, 0.09); }
+
+/* The red close state comes after the light-theme hover rules so it always wins. */
+.theme-light .win-caption .win-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.theme-light .win-caption .win-close:active {
+  background: rgba(196, 43, 28, 0.9);
+  color: #ffffff;
+}
+
+/* keep the titlebar compact now the left inset is ours */
+.titlebar { padding-left: 16px; }
+
+/* popup veil sits under the popover but above the page */
+.search-veil {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 55;
+}
+
+.search-box .search-pop { z-index: 60; }
+
+.sp-loading { padding: 4px 2px; }

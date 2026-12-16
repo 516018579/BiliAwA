@@ -1,0 +1,68 @@
+<div class="page home-page">
+  <div class="tab-stage">
+    @if (_visited.Contains("recommend"))
+    {
+      <div style="@(_tab.Value != "recommend" ? "display:none" : "")"><HomeRecommend /></div>
+    }
+    @if (_visited.Contains("popular"))
+    {
+      <div style="@(_tab.Value != "popular" ? "display:none" : "")"><HomePopular /></div>
+    }
+    @if (_visited.Contains("bangumi"))
+    {
+      <div style="@(_tab.Value != "bangumi" ? "display:none" : "")"><HomeIndex Kind="bangumi" /></div>
+    }
+    @if (_visited.Contains("cinema"))
+    {
+      <div style="@(_tab.Value != "cinema" ? "display:none" : "")"><HomeCinema /></div>
+    }
+    @if (_visited.Contains("channel"))
+    {
+      <div style="@(_tab.Value != "channel" ? "display:none" : "")"><HomeChannel /></div>
+    }
+  </div>
+  <RefreshFab Title="刷新当前栏目" OnRefresh="Refresh" />
+</div>
+
+@code {
+    private static readonly string[] Tabs = { "recommend", "popular", "bangumi", "cinema", "channel" };
+
+    private readonly State<string> _tab = new("recommend");
+    private readonly HashSet<string> _visited = new() { "recommend" };
+    private int _mark;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _tab.Value = CurrentTab();
+        _mark = _tab.Value.GetHashCode();
+        Router.Changed += OnRoute;
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRoute;
+        base.OnUnmount();
+    }
+
+    private static string CurrentTab()
+    {
+        var tab = Router.Current.Value.Get("tab") ?? "recommend";
+        return Array.IndexOf(Tabs, tab) >= 0 ? tab : "recommend";
+    }
+
+    private void OnRoute()
+    {
+        var next = CurrentTab();
+        if (next == _tab.Value && _mark == next.GetHashCode()) return;
+        if (_tab.Value != next)
+        {
+            _tab.Value = next;
+            _visited.Add(next);
+            _mark = next.GetHashCode();
+        }
+        Invalidate();
+    }
+
+    private void Refresh() => HomeRefresh.Bump();
+}

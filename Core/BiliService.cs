@@ -1,0 +1,583 @@
+using System.Diagnostics;
+
+namespace BiliAwA.Core;
+
+/// <summary>
+/// Single façade the UI talks to: wraps <see cref="BiliClient"/>, applies the
+/// stored settings (feed filters, preferred quality, CDN pinning) and routes
+/// media through the loopback proxy. Mirrors BiliGo's internal/app services.
+/// </summary>
+public sealed class BiliService
+{
+    private readonly BiliClient _bili;
+    private readonly SettingsStore _settings;
+    private readonly MediaServer _media;
+
+    private readonly object _chatMu = new();
+    private readonly Dictionary<long, CancellationTokenSource> _chats = new();
+
+    private readonly object _accountMu = new();
+    private AuthStatus _account = new();
+
+    public BiliService(BiliClient bili, SettingsStore settings, MediaServer media)
+    {
+        _bili = bili;
+        _settings = settings;
+        _media = media;
+    }
+
+    internal BiliClient Client => _bili;
+    internal MediaServer Server => _media;
+
+    // -----------------------------------------------------------------------
+    // Auth
+    // -----------------------------------------------------------------------
+
+    public async Task<AuthStatus> AuthStatus(CancellationToken ct = default)
+    {
+        var (user, loggedIn) = await _bili.NavAsync(ct).ConfigureAwait(false);
+        var status = new AuthStatus { LoggedIn = loggedIn, User = user };
+        lock (_accountMu) _account = status;
+        return status;
+    }
+
+    public Task<QRCode> QrGenerate(CancellationToken ct = default) => _bili.QrGenerateAsync(ct);
+
+    public Task<QRState> QrPoll(string key, CancellationToken ct = default) => _bili.QrPollAsync(key, ct);
+
+    public Task Logout(CancellationToken ct = default)
+    {
+        _bili.Logout();
+        lock (_accountMu) _account = new AuthStatus();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Re-reads the account behind the stored cookies.</summary>
+    public async Task RefreshAccount(CancellationToken ct = default)
+    {
+        if (_bili.CookieValue("SESSDATA").Length == 0)
+        {
+            lock (_accountMu) _account = new AuthStatus();
+            return;
+        }
+        try
+        {
+            await AuthStatus(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is BiliException or HttpRequestException)
+        {
+            Debug.WriteLine($"[bili] refresh account failed: {ex.Message}");
+        }
+    }
+
+    public AuthStatus Account
+    {
+        get
+        {
+            lock (_accountMu) return _account;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // History / watch later / favourites
+    // -----------------------------------------------------------------------
+
+    /// <summary>Watch history for one business type: video, live, article or pgc.</summary>
+    public Task<FeedPage> History(string kind, CancellationToken ct = default)
+        => History(kind, "", ct);
+
+    /// <summary>Continuation of <see cref="History(string, CancellationToken)"/> using a <see cref="FeedPage.Cursor"/>.</summary>
+    public Task<FeedPage> History(string kind, string cursor, CancellationToken ct = default)
+    {
+        var business = kind switch
+        {
+            "live" => "live",
+            "article" => "article",
+            "pgc" => "pgc",
+            _ => "archive",
+        };
+        var (max, viewAt) = ParseHistoryCursor(cursor);
+        return _bili.WatchHistoryBusinessAsync(business, 24, max, viewAt, ct);
+    }
+
+    public Task DeleteHistory(string kid, CancellationToken ct = default) => _bili.DeleteHistoryAsync(kid, ct);
+
+    public async Task<List<VideoCard>> WatchLater(CancellationToken ct = default)
+        => (await _bili.WatchLaterAsync(ct).ConfigureAwait(false)).Items;
+
+    public Task AddWatchLater(long aid, CancellationToken ct = default) => _bili.AddWatchLaterAsync(aid, ct);
+
+    public Task<List<FavFolder>> FavFolders(CancellationToken ct = default) => _bili.FavFoldersAsync(ct);
+
+    public Task<FeedPage> FavItems(long mediaId, int page, CancellationToken ct = default)
+        => _bili.FavItemsAsync(mediaId, page, ct);
+
+    // -----------------------------------------------------------------------
+    // Feeds
+    // -----------------------------------------------------------------------
+
+    public async Task<FeedPage> Recommend(string cursor, bool fresh, CancellationToken ct = default)
+        => FilterFeed(await _bili.RecommendAsync(cursor, fresh, ct).ConfigureAwait(false));
+
+    public async Task<FeedPage> Popular(int page, CancellationToken ct = default)
+        => FilterFeed(await _bili.PopularAsync(page, ct).ConfigureAwait(false));
+
+    public Task<FeedPage> Weekly(int number, CancellationToken ct = default) => _bili.WeeklyAsync(number, ct);
+
+    public Task<List<WeeklyIssue>> WeeklyIssues(CancellationToken ct = default) => _bili.WeeklyIssuesAsync(ct);
+
+    public Task<FeedPage> Precious(int page, CancellationToken ct = default) => _bili.PreciousAsync(page, ct);
+
+    public Task<FeedPage> CinemaList(long seasonType, string order, long page, CancellationToken ct = default)
+        => _bili.CinemaListAsync(seasonType, order, page, ct);
+
+    public Task<List<HotWord>> HotWords(CancellationToken ct = default) => _bili.HotWordsAsync(ct);
+
+    public Task<FeedPage> Ranking(long rid, CancellationToken ct = default) => _bili.RankingAsync(rid, ct);
+
+    public Task<FeedPage> Bangumi(long page, CancellationToken ct = default) => _bili.BangumiAsync(page, ct);
+
+    public Task<FeedPage> Cinema(long page, CancellationToken ct = default) => _bili.CinemaAsync(page, ct);
+
+    public Task<FeedPage> Region(long rid, int page, CancellationToken ct = default)
+        => _bili.RegionAsync(rid, page, ct);
+
+    /// <summary>Synchronous because the UI builds its sidebar before anything is awaited.</summary>
+    public List<Channel> Channels()
+    {
+        try
+        {
+            return _bili.ChannelsAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is BiliException or HttpRequestException)
+        {
+            Debug.WriteLine($"[bili] channels failed: {ex.Message}");
+            return new List<Channel>();
+        }
+    }
+
+    public Task<SearchResult> Search(string keyword, int page, string order, CancellationToken ct = default)
+        => _bili.SearchAsync(keyword, page, order, ct);
+
+    public Task<SearchAll> SearchAll(string keyword, int page, CancellationToken ct = default)
+        => _bili.SearchAllAsync(keyword, page, ct);
+
+    public Task<SearchResult> SearchLive(string keyword, int page, CancellationToken ct = default)
+        => _bili.SearchLiveAsync(keyword, page, ct);
+
+    public Task<SearchResult> SearchArticles(string keyword, int page, CancellationToken ct = default)
+        => _bili.SearchArticlesAsync(keyword, page, ct);
+
+    public Task<SearchResult> SearchFiltered(string keyword, int page, string order, long duration, long tid,
+        CancellationToken ct = default)
+        => _bili.SearchFilteredAsync(keyword, page, order, duration, tid, ct);
+
+    public Task<List<UserCard>> SearchUsers(string keyword, int page, CancellationToken ct = default)
+        => _bili.SearchUsersAsync(keyword, page, ct);
+
+    /// <summary>Drops blank/ad cards and anything matching the blocked lists.</summary>
+    private FeedPage FilterFeed(FeedPage page)
+    {
+        var cfg = _settings.Get();
+        if (!cfg.Recommend.FilterAds) return page;
+
+        var kept = new List<VideoCard>(page.Items.Count);
+        foreach (var item in page.Items)
+        {
+            if (item.Title.Length == 0 && item.Bvid.Length == 0 && item.RoomId == 0) continue;
+            if (Blocked(item.Title, cfg.Recommend.BlockedKeywords)) continue;
+            if (Blocked(item.Owner?.Name ?? "", cfg.Recommend.BlockedUps)) continue;
+            kept.Add(item);
+        }
+        page.Items = kept;
+        return page;
+    }
+
+    private static bool Blocked(string text, List<string> words)
+    {
+        if (text.Length == 0 || words.Count == 0) return false;
+        var lower = text.ToLowerInvariant();
+        foreach (var raw in words)
+        {
+            var word = raw.Trim();
+            if (word.Length == 0) continue;
+            if (lower.Contains(word.ToLowerInvariant(), StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Video
+    // -----------------------------------------------------------------------
+
+    public async Task Heartbeat(string bvid, long aid, long cid, long played, CancellationToken ct = default)
+    {
+        // Anonymous heartbeats are rejected upstream; skip them like BiliGo does.
+        if (_bili.CookieValue("SESSDATA").Length == 0) return;
+        await _bili.HeartbeatAsync(bvid, aid, cid, played, ct).ConfigureAwait(false);
+    }
+
+    public async Task<Storyboard> Storyboard(string bvid, long cid, CancellationToken ct = default)
+    {
+        var shot = await _bili.StoryboardAsync(bvid, cid, ct).ConfigureAwait(false);
+        for (var i = 0; i < shot.Images.Count; i++) shot.Images[i] = _media.Image(shot.Images[i]);
+        return shot;
+    }
+
+    public Task<VideoDetail> Detail(string bvid, CancellationToken ct = default) => _bili.DetailAsync(bvid, ct);
+
+    /// <summary>
+    /// Resolves a playback session: picks the requested quality, pins the
+    /// configured CDN and builds a loopback DASH manifest.
+    /// </summary>
+    public async Task<PlayResult> Play(string bvid, long cid, long qn, CancellationToken ct = default)
+    {
+        var cfg = _settings.Get();
+        if (qn == 0) qn = cfg.Player.Quality;
+        if (qn == 0) qn = 80;
+
+        if (cid == 0)
+        {
+            var detail = await _bili.DetailAsync(bvid, ct).ConfigureAwait(false);
+            cid = detail.Cid;
+        }
+
+        var data = await _bili.PlayUrlAsync(bvid, cid, qn, ct).ConfigureAwait(false);
+        var res = new PlayResult { Qn = data.Qn, Duration = data.Duration, Qualities = data.Qualities };
+
+        if (data.Dash is null || data.Dash.Video.Count == 0)
+        {
+            if (data.Durl.Count > 0)
+            {
+                res.Kind = "flv";
+                res.Url = _media.Proxy(Rewrite(data.Durl[0], cfg.Cdn));
+                return res;
+            }
+            throw new BiliException(-1, "没有可用的播放地址，可能需要在网页版登录后重试");
+        }
+
+        var video = PickVideo(data.Dash.Video, data.Qn);
+        var audio = PickAudio(data.Dash.Audio);
+        if (video.BaseUrl.Length == 0)
+            throw new BiliException(-1, "没有可用的播放地址，可能需要在网页版登录后重试");
+
+        video.BaseUrl = Rewrite(video.BaseUrl, cfg.Cdn);
+        if (audio.BaseUrl.Length > 0) audio.BaseUrl = Rewrite(audio.BaseUrl, cfg.Cdn);
+
+        res.Kind = "dash";
+        res.Cdn = cfg.Cdn.Node;
+        res.Url = _media.BuildMpd(data, video, audio);
+        res.AudioUrl = _media.Proxy(audio.BaseUrl);
+        if (data.Qn > 0) res.Qn = video.Id;
+        return res;
+    }
+
+    /// <summary>Applies the CDN pin and the PCDN block to one media URL.</summary>
+    private static string Rewrite(string raw, CdnSettings cdn)
+    {
+        if (raw.Length == 0) return raw;
+        if (cdn.Mode == "manual" && cdn.Node.Length > 0 && cdn.Node != "auto")
+            return BiliClient.ApplyNode(raw, cdn.Node);
+        if (cdn.BlockPCDN && BiliClient.IsPcdn(raw))
+            return BiliClient.ApplyNode(raw, "08c");
+        return raw;
+    }
+
+    /// <summary>Chooses the track for the requested quality, preferring AVC.</summary>
+    private static DashStream PickVideo(List<DashStream> streams, long want)
+    {
+        var best = new DashStream();
+        var bestScore = long.MinValue;
+
+        static long Score(DashStream s) => s.Id + (s.Codecid == 7 ? 1000 : 0);
+
+        foreach (var s in streams)
+        {
+            if (s.Id > want) continue;
+            if (best.BaseUrl.Length == 0 || Score(s) > bestScore)
+            {
+                best = s;
+                bestScore = Score(s);
+            }
+        }
+        if (best.BaseUrl.Length == 0)
+        {
+            foreach (var s in streams)
+            {
+                if (best.BaseUrl.Length == 0 || Score(s) > bestScore)
+                {
+                    best = s;
+                    bestScore = Score(s);
+                }
+            }
+        }
+        return best;
+    }
+
+    private static DashStream PickAudio(List<DashStream> streams)
+    {
+        var best = new DashStream();
+        foreach (var s in streams)
+        {
+            // Dolby and Hi-Res cannot be decoded by the webview.
+            if (s.Id is 30250 or 30251) continue;
+            if (best.BaseUrl.Length == 0 || s.Bandwidth > best.Bandwidth) best = s;
+        }
+        return best;
+    }
+
+    public Task<List<Danmaku>> Danmaku(long cid, CancellationToken ct = default) => _bili.DanmakuAsync(cid, ct);
+
+    public Task<List<ViewPoint>> Viewpoints(string bvid, long cid, CancellationToken ct = default)
+        => _bili.ViewpointsAsync(bvid, cid, ct);
+
+    public Task<HighEnergy?> Heat(string bvid, long aid, long cid, CancellationToken ct = default)
+        => _bili.HighEnergyAsync(bvid, aid, cid, ct);
+
+    public Task<List<VideoCard>> Related(string bvid, CancellationToken ct = default)
+        => _bili.RelatedAsync(bvid, ct);
+
+    public Task<CommentPage> Comments(long aid, int page, CancellationToken ct = default)
+        => _bili.CommentsAsync(aid, page, ct);
+
+    // -----------------------------------------------------------------------
+    // Live
+    // -----------------------------------------------------------------------
+
+    public Task<FeedPage> LiveList(int page, CancellationToken ct = default) => _bili.LiveListAsync(page, ct);
+
+    public Task<LiveRoom> LiveInfo(long roomId, CancellationToken ct = default)
+        => _bili.LiveRoomInfoAsync(roomId, ct);
+
+    public Task<List<LiveFollow>> LiveFollows(CancellationToken ct = default) => _bili.LiveFollowsAsync(ct);
+
+    public Task<List<LiveAreaGroup>> LiveAreas(CancellationToken ct = default) => _bili.LiveAreasAsync(ct);
+
+    public Task<FeedPage> LiveAreaRooms(long parentId, long areaId, int page, CancellationToken ct = default)
+        => _bili.LiveAreaRoomsAsync(parentId, areaId, page, ct);
+
+    public async Task<PlayResult> LivePlay(long roomId, CancellationToken ct = default)
+    {
+        var room = await _bili.LivePlayUrlAsync(roomId, 10000, ct).ConfigureAwait(false);
+        var res = new PlayResult { Kind = "flv", Qualities = room.Qualities };
+        if (room.Format == "hls")
+        {
+            res.Kind = "hls";
+            res.Url = _media.ProxyHls(room.LiveUrl);
+        }
+        else
+        {
+            res.Url = _media.Proxy(room.LiveUrl);
+        }
+        return res;
+    }
+
+    /// <summary>
+    /// Opens the danmaku websocket of a room and forwards messages through
+    /// <see cref="AppServices.LiveMessage"/> until <see cref="LiveStopChat"/>.
+    /// </summary>
+    public Task LiveStartChat(long roomId, CancellationToken ct = default)
+    {
+        CancellationTokenSource cts;
+        lock (_chatMu)
+        {
+            if (_chats.ContainsKey(roomId)) return Task.CompletedTask;
+            cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _chats[roomId] = cts;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _bili.LiveChatAsync(roomId, AppServices.PublishLiveMessage, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // StopChat or page navigation: expected.
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[live] chat {roomId} closed: {ex.Message}");
+                AppServices.PublishLiveMessage(new LiveMsg { Kind = "system", Text = "弹幕连接中断：" + ex.Message });
+            }
+            finally
+            {
+                lock (_chatMu)
+                {
+                    if (_chats.TryGetValue(roomId, out var current) && current == cts) _chats.Remove(roomId);
+                }
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+
+        return Task.CompletedTask;
+    }
+
+    public void LiveStopChat(long roomId)
+    {
+        CancelChat(roomId);
+    }
+
+    private void CancelChat(long roomId)
+    {
+        CancellationTokenSource? cts;
+        lock (_chatMu)
+        {
+            if (!_chats.TryGetValue(roomId, out cts)) return;
+            _chats.Remove(roomId);
+        }
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already torn down by the reader loop.
+        }
+    }
+
+    /// <summary>Closes every chat socket; used when the window goes away.</summary>
+    public void LiveStopAllChats()
+    {
+        long[] rooms;
+        lock (_chatMu) rooms = _chats.Keys.ToArray();
+        foreach (var room in rooms) CancelChat(room);
+    }
+
+    public Task LiveSendDanmaku(long roomId, string text, CancellationToken ct = default)
+        => _bili.SendDanmakuAsync(roomId, text, ct);
+
+    // -----------------------------------------------------------------------
+    // Dynamic
+    // -----------------------------------------------------------------------
+
+    public Task<DynamicPage> DynamicTimeline(string offset, CancellationToken ct = default)
+        => _bili.DynamicTimelineAsync(offset, ct);
+
+    public Task<DynamicPage> DynamicSpace(long uid, string offset, CancellationToken ct = default)
+        => _bili.DynamicSpaceAsync(uid, offset, ct);
+
+    public Task<FollowingPage> Followings(int page, CancellationToken ct = default)
+        => _bili.FollowingsAsync(page, ct);
+
+    public Task DynLike(string dynId, bool up, CancellationToken ct = default)
+        => _bili.DynLikeAsync(dynId, up, ct);
+
+    public Task DynRepost(string dynId, string content, CancellationToken ct = default)
+        => _bili.DynRepostAsync(dynId, content, ct);
+
+    public Task DynReply(string oid, int type, string message, CancellationToken ct = default)
+        => _bili.DynReplyAsync(oid, type, message, ct);
+
+    public Task<ReplyPage> DynRepliesPage(string oid, int type, int pn, CancellationToken ct = default)
+        => _bili.DynRepliesPageAsync(oid, type, pn, ct);
+
+    public Task<List<DynamicReply>> DynReplyChildren(string oid, int type, long root, int pn,
+        CancellationToken ct = default)
+        => _bili.DynReplyChildrenAsync(oid, type, root, pn, ct);
+
+    public Task DynReplyTo(string oid, int type, string message, long root, long parent,
+        CancellationToken ct = default)
+        => _bili.DynReplyToAsync(oid, type, message, root, parent, ct);
+
+    public Task<List<DynamicReply>> DynReplies(string oid, int type, CancellationToken ct = default)
+        => _bili.DynRepliesAsync(oid, type, ct);
+
+    public Task<FeedPage> DynHistory(CancellationToken ct = default) => DynHistory("", ct);
+
+    /// <summary>Continuation of <see cref="DynHistory(CancellationToken)"/> using a <see cref="FeedPage.Cursor"/>.</summary>
+    public Task<FeedPage> DynHistory(string cursor, CancellationToken ct = default)
+    {
+        var (max, viewAt) = ParseHistoryCursor(cursor);
+        return _bili.WatchHistoryAsync(max, viewAt, ct);
+    }
+
+    // -----------------------------------------------------------------------
+    // Space / messages
+    // -----------------------------------------------------------------------
+
+    public Task<User> SpaceProfile(long mid, CancellationToken ct = default) => _bili.SpaceProfileAsync(mid, ct);
+
+    public Task<FeedPage> SpaceVideos(long mid, int page, CancellationToken ct = default)
+        => _bili.SpaceVideosAsync(mid, page, ct);
+
+    public Task<List<MessageSession>> MessageSessions(CancellationToken ct = default)
+        => _bili.MessageSessionsAsync(ct);
+
+    public Task<int> MessageUnread(CancellationToken ct = default) => _bili.MessageUnreadAsync(ct);
+
+    public Task<ChatMessage> MessageSend(long talkerId, string text, CancellationToken ct = default)
+        => _bili.MessageSendAsync(talkerId, text, ct);
+
+    public Task<List<ChatMessage>> MessageHistory(long talkerId, CancellationToken ct = default)
+        => _bili.MessageHistoryAsync(talkerId, ct);
+
+    public Task<MessageUnreadSummary> MessageUnreadSummary(CancellationToken ct = default)
+        => _bili.MessageUnreadSummaryAsync(ct);
+
+    /// <summary>Splits a watch-history cursor of the form "max:view_at".</summary>
+    private static (long Max, long ViewAt) ParseHistoryCursor(string cursor)
+    {
+        if (string.IsNullOrEmpty(cursor)) return (0, 0);
+        var sep = cursor.IndexOf(':');
+        if (sep <= 0) return (0, 0);
+        long.TryParse(cursor.AsSpan(0, sep), out var max);
+        long.TryParse(cursor.AsSpan(sep + 1), out var viewAt);
+        return (max, viewAt);
+    }
+
+    public Task<MessageNoticePage> MessageNotices(string kind, long cursorId, long cursorTime, CancellationToken ct = default)
+        => _bili.MessageNoticesAsync(kind, cursorId, cursorTime, ct);
+
+    public Task MessageAck(long talkerId, long sequence, CancellationToken ct = default)
+        => _bili.MessageAckAsync(talkerId, sequence, ct);
+
+    public Task<int> MessageReadAll(CancellationToken ct = default)
+        => _bili.MessageReadAllAsync(ct);
+
+    public Task<List<MessageEmotePack>> MessageEmotes(CancellationToken ct = default)
+        => _bili.MessageEmotesAsync(ct);
+
+    public Task<MessageImageUpload> MessageUploadImage(byte[] bytes, string fileName, string mime, CancellationToken ct = default)
+        => _bili.MessageUploadImageAsync(bytes, fileName, mime, ct);
+
+    public Task<ChatMessage> MessageSendImage(long talkerId, MessageImageUpload image, CancellationToken ct = default)
+        => _bili.MessageSendImageAsync(talkerId, image, ct);
+
+    // -----------------------------------------------------------------------
+    // Settings
+    // -----------------------------------------------------------------------
+
+    public SettingsModel GetSettings() => _settings.Get();
+
+    public SettingsModel UpdateSettings(string patchJson) => _settings.Update(patchJson);
+
+    public SettingsModel ResetSettings() => _settings.Reset();
+
+    // -----------------------------------------------------------------------
+    // CDN
+    // -----------------------------------------------------------------------
+
+    public List<CDNNode> CdnNodes() => BiliClient.Nodes.ToList();
+
+    public async Task<List<CDNResult>> TestCdn(string bvid, long cid, CancellationToken ct = default)
+    {
+        if (bvid.Length == 0) bvid = "BV1GJ411x7h7";
+        var sample = await _bili.PlaySampleUrlAsync(bvid, cid, ct).ConfigureAwait(false);
+        if (sample.Length == 0)
+            throw new BiliException(-1, "无法获取测速样本，请先打开任意视频再测试");
+        return await _bili.TestCdnAsync(sample, null, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
+    // Proxy helpers
+    // -----------------------------------------------------------------------
+
+    public string Proxy(string raw) => _media.Proxy(raw);
+
+    public string Image(string raw) => _media.Image(raw);
+
+    public string ProxyHls(string raw) => _media.ProxyHls(raw);
+
+}

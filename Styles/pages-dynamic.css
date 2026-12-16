@@ -1,0 +1,20 @@
+/* page-specific additions */
+
+/* AwAUI has no intrinsic <textarea>, so the comment drawer composer uses a
+   single-line <input class="cd-input"> that mirrors .cd-compose textarea. */
+.cd-compose .cd-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+  outline: none;
+}
+
+.cd-compose .cd-input:focus {
+  border-color: var(--accent-glow);
+}

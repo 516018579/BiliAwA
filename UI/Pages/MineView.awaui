@@ -1,0 +1,636 @@
+@* Port of /Users/kuro/Project/BiliGo/src/pages/Mine.tsx (我的). *@
+<div class="page">
+  @if (!AppState.Auth.Value.LoggedIn)
+  {
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("UserRound")" Size="24px" />
+      </div>
+      <text class="t-h3">还没有登录</text>
+      <text class="t-p">登录后可查看个人信息、观看历史与关注数据。</text>
+      <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => AppState.LoginOpen.Value = true)">
+        <Icon Document="@Icons.Get("LogIn")" Size="14px" />
+        <text>扫码登录</text>
+      </AwAUI.UI.Button>
+    </div>
+  }
+  else
+  {
+    <div class="me-card">
+      <img class="me-face" src="@Fmt.Face(Me?.Face ?? "")" alt="" />
+      <div class="me-main">
+        <div class="me-name">
+          <text class="t-b">@(Me?.Name ?? "")</text>
+          @if (Me?.Vip == true)
+          {
+            <span class="chip vip">大会员</span>
+          }
+          <span class="chip level">@("Lv." + (Me?.Level ?? 0))</span>
+        </div>
+        <text class="t-p me-sign">@(string.IsNullOrWhiteSpace(Me?.Sign) ? "这个人很神秘，什么都没有写" : Me!.Sign)</text>
+        <div class="me-stats">
+          <div class="stat-cell">
+            <text class="t-b">@Fmt.Count(Me?.Following ?? 0)</text>
+            <span>关注</span>
+          </div>
+          <div class="stat-cell">
+            <text class="t-b">@Fmt.Count(Me?.Follower ?? 0)</text>
+            <span>粉丝</span>
+          </div>
+          <div class="stat-cell">
+            <text class="t-b">@Fmt.Count(_folders.Value?.Count ?? 0)</text>
+            <span>收藏夹</span>
+          </div>
+          <div class="stat-cell">
+            <text class="t-b">@Fmt.Count(Me?.Coins ?? 0)</text>
+            <span>硬币</span>
+          </div>
+        </div>
+      </div>
+      <div class="me-actions">
+        <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@(!(Me?.Mid > 0))" @onclick="@(() => GoSpace())">
+          <Icon Document="@Icons.Get("UserRound")" Size="14px" />
+          <text>空间</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+
+    <div class="me-toolbar">
+      <div class="seg">
+        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "history" ? " on" : ""))" @onclick="@(() => _tab.Value = "history")">
+          <Icon Document="@Icons.Get("History")" Size="13px" />
+          <text>历史记录</text>
+          <text class="t-i">@(_history.Value?.Count ?? 0)</text>
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "later" ? " on" : ""))" @onclick="@(() => _tab.Value = "later")">
+          <Icon Document="@Icons.Get("Clock")" Size="13px" />
+          <text>稍后再看</text>
+          <text class="t-i">@(_later.Value?.Count ?? 0)</text>
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "fav" ? " on" : ""))" @onclick="@(() => _tab.Value = "fav")">
+          <Icon Document="@Icons.Get("Star")" Size="13px" />
+          <text>收藏</text>
+          <text class="t-i">@(_folders.Value?.Count ?? 0)</text>
+        </AwAUI.UI.Button>
+      </div>
+      <div class="me-search">
+        <Icon Document="@Icons.Get("Search")" Size="15px" />
+        <input value="@_q.Value" placeholder="搜索观看记录、稍后再看与收藏" @oninput="@(e => _q.Value = e.Value ?? "")" />
+        @if (_q.Value.Length > 0)
+        {
+          <AwAUI.UI.Button class="btn-el me-search-clear" title="清空" @onclick="@(() => _q.Value = "")">
+            <Icon Document="@Icons.Get("X")" Size="13px" />
+          </AwAUI.UI.Button>
+        }
+      </div>
+    </div>
+
+    @if (_tab.Value == "history")
+    {
+      <div class="me-section">
+        <div class="fav-folders hist-folders">
+          @foreach (var c in _histKinds)
+          {
+            <AwAUI.UI.Button class="@("btn-el area-chip" + (_histKind.Value == c.Key ? " on" : ""))" @key="c.Key" @onclick="@(() => _histKind.Value = c.Key)">
+              <text>@c.Label</text>
+              <text class="t-i">@KindCount(c.Key)</text>
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <div class="hist-scroll" @onscroll="OnHistoryScroll">
+          @if (_history.Value is null)
+          {
+            <div class="grid">
+              @foreach (var i in _sk8)
+              {
+                <div class="sk-card" @key="i">
+                  <div class="sk thumb"></div>
+                  <div class="sk line"></div>
+                  <div class="sk line short"></div>
+                </div>
+              }
+            </div>
+          }
+          else if (ShownHistory.Count > 0)
+          {
+            <div class="grid">
+              @for (var i = 0; i < ShownHistory.Count; i++)
+              {
+                var v = ShownHistory[i];
+                <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Kind}-{v.RoomId}-{v.Aid}")">
+                  <VideoTile Card="@v" History="@true" OnDelete="RequestDeleteHistory" @key="v.Bvid + '-' + v.Kind + '-' + v.RoomId + '-' + v.Aid" />
+                </div>
+              }
+            </div>
+          }
+          else
+          {
+            <text class="t-p hint">@(_q.Value.Length > 0 || _histKind.Value != "all" ? "这个分类下没有记录" : "还没有观看记录，去看点什么吧。")</text>
+          }
+          @if (_loadingHistory.Value)
+          {
+            <div class="hist-tail">
+              <span class="spin-dot"></span>
+              <text class="t-p hint">正在加载更早的记录…</text>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (_tab.Value == "later")
+    {
+      <div class="me-section">
+        @if (_later.Value is null)
+        {
+          <div class="grid">
+            @foreach (var i in _sk8)
+            {
+              <div class="sk-card" @key="i">
+                <div class="sk thumb"></div>
+                <div class="sk line"></div>
+                <div class="sk line short"></div>
+              </div>
+            }
+          </div>
+        }
+        else if (ShownLater.Count > 0)
+        {
+          <div class="grid">
+            @for (var i = 0; i < ShownLater.Count; i++)
+            {
+              var v = ShownLater[i];
+              <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Cid}")">
+                <VideoTile Card="@v" @key="v.Bvid + '-' + v.Cid" />
+              </div>
+            }
+          </div>
+        }
+        else
+        {
+          <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的稍后再看视频" : "稍后再看是空的，去视频页点一下吧。")</text>
+        }
+      </div>
+    }
+
+    @if (_tab.Value == "fav")
+    {
+      <div class="me-section">
+        @if (_folders.Value is null)
+        {
+          <div class="grid">
+            @foreach (var i in _sk8)
+            {
+              <div class="sk-card" @key="i">
+                <div class="sk thumb"></div>
+                <div class="sk line"></div>
+                <div class="sk line short"></div>
+              </div>
+            }
+          </div>
+        }
+        else if (_folders.Value.Count > 0)
+        {
+          <div class="fav-folders">
+            @foreach (var f in _folders.Value)
+            {
+              <AwAUI.UI.Button class="@("btn-el area-chip" + (_folder.Value == f.Id ? " on" : ""))" title="@(f.Title + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => SelectFolder(f.Id))">
+                <text>@(string.IsNullOrWhiteSpace(f.Title) ? "默认收藏夹" : f.Title)</text>
+                <text class="t-i">@f.Count</text>
+              </AwAUI.UI.Button>
+            }
+          </div>
+          @if (_favItems.Value is null)
+          {
+            <div class="grid">
+              @foreach (var i in _sk8)
+              {
+                <div class="sk-card" @key="i">
+                  <div class="sk thumb"></div>
+                  <div class="sk line"></div>
+                  <div class="sk line short"></div>
+                </div>
+              }
+            </div>
+          }
+          else if (ShownFavs.Count > 0)
+          {
+            <div class="grid">
+              @for (var i = 0; i < ShownFavs.Count; i++)
+              {
+                var v = ShownFavs[i];
+                <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Aid}")">
+                  <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" />
+                </div>
+              }
+            </div>
+          }
+          else
+          {
+            <text class="t-p hint">@(_q.Value.Length > 0 ? "这个收藏夹里没有匹配的内容" : "这个收藏夹还是空的。")</text>
+          }
+        }
+        else
+        {
+          <text class="t-p hint">还没有创建收藏夹。</text>
+        }
+      </div>
+    }
+
+    <AwAUI.UI.Button class="@("btn-el fab" + (_spin.Value ? " spin" : ""))" title="刷新账号信息" @onclick="@(() => _ = ReloadAsync())">
+      <Icon Document="@Icons.Get("RefreshCw")" Size="17px" />
+    </AwAUI.UI.Button>
+  }
+
+  @if (_pendingDelete.Value is not null)
+  {
+    <div class="modal-veil" @onclick="CancelHistoryDelete">
+      <div class="modal confirm-delete" role="dialog" @onclick="Stop">
+        <text class="t-h2">删除这条观看记录？</text>
+        <text class="confirm-target" title="@_pendingDelete.Value.Title">@_pendingDelete.Value.Title</text>
+        <text class="sub">删除后将从云端观看历史中移除，且无法恢复。</text>
+        <div class="confirm-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_deletingHistory.Value" @onclick="CancelHistoryDelete">取消</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_deletingHistory.Value" @onclick="@(() => _ = ConfirmDeleteHistoryAsync())">
+            <Icon Document="@Icons.Get("Trash2")" Size="14px" />
+            <text>@(_deletingHistory.Value ? "删除中…" : "确认删除")</text>
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+</div>
+
+@code {
+    private sealed record ChipDef(string Key, string Label);
+
+    private readonly ChipDef[] _histKinds =
+    {
+        new("all", "全部"),
+        new("video", "视频"),
+        new("live", "直播"),
+        new("article", "专栏"),
+    };
+
+    private readonly int[] _sk8 = { 0, 1, 2, 3, 4, 5, 6, 7 };
+
+    private readonly State<string> _tab = new("history");
+    private readonly State<string> _q = new("");
+    private readonly State<string> _histKind = new("all");
+    private readonly State<List<VideoCard>?> _history = new((List<VideoCard>?)null);
+    private readonly State<List<VideoCard>?> _later = new((List<VideoCard>?)null);
+    private readonly State<List<FavFolder>?> _folders = new((List<FavFolder>?)null);
+    private readonly State<List<VideoCard>?> _favItems = new((List<VideoCard>?)null);
+    private readonly State<long> _folder = new(0);
+    private readonly State<VideoCard?> _pendingDelete = new((VideoCard?)null);
+    private readonly State<bool> _deletingHistory = new(false);
+    private readonly State<bool> _loadingHistory = new(false);
+    private readonly State<bool> _spin = new(false);
+
+    private CancellationTokenSource? _cts;
+    private bool _loaded;
+    private string _historyCursor = "";
+    private bool _historyHasMore = true;
+    private int _historyGeneration;
+
+    private static BiliService Bili => AppServices.Bili;
+
+    private CancellationToken Token => _cts?.Token ?? CancellationToken.None;
+
+    private User? Me => AppState.Auth.Value.User;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        AppState.AuthChanged += OnAuthChanged;
+        _loaded = AppState.Auth.Value.LoggedIn;
+        if (_loaded) LoadAll();
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.AuthChanged -= OnAuthChanged;
+        _cts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            _cts?.Cancel();
+            _cts = new CancellationTokenSource();
+            _loaded = false;
+            _history.Value = null;
+            _later.Value = null;
+            _folders.Value = null;
+            _favItems.Value = null;
+            _folder.Value = 0;
+            _pendingDelete.Value = null;
+            _deletingHistory.Value = false;
+            _loadingHistory.Value = false;
+            _historyCursor = "";
+            _historyHasMore = true;
+            _historyGeneration++;
+            _tab.Value = "history";
+            _histKind.Value = "all";
+            return;
+        }
+
+        if (_loaded) return;
+        _loaded = true;
+        LoadAll();
+    }
+
+    private void LoadAll()
+    {
+        _ = LoadHistoryAsync(false);
+        _ = LoadLaterAsync();
+        _ = LoadFoldersAsync();
+    }
+
+    private async Task LoadHistoryAsync(bool more)
+    {
+        if (more && (_loadingHistory.Value || !_historyHasMore || _history.Value is null)) return;
+
+        var generation = more ? _historyGeneration : ++_historyGeneration;
+        var cursor = more ? _historyCursor : "";
+        if (more) _loadingHistory.Value = true;
+        try
+        {
+            FeedPage page;
+            try
+            {
+                page = await Bili.DynHistory(cursor, Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                page = await Bili.History("video", cursor, Token);
+            }
+
+            if (generation != _historyGeneration) return;
+
+            var items = page.Items;
+            if (!more)
+            {
+                _history.Value = items;
+                _historyCursor = page.Cursor;
+                _historyHasMore = page.HasMore && items.Count > 0;
+                return;
+            }
+
+            var current = _history.Value ?? new List<VideoCard>();
+            var seen = new HashSet<string>();
+            foreach (var v in current) seen.Add(HistoryKey(v));
+            var merged = new List<VideoCard>(current.Count + items.Count);
+            merged.AddRange(current);
+            var added = 0;
+            foreach (var v in items)
+            {
+                if (!seen.Add(HistoryKey(v))) continue;
+                merged.Add(v);
+                added++;
+            }
+            _history.Value = merged;
+            _historyCursor = page.Cursor;
+            _historyHasMore = page.HasMore && added > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (generation != _historyGeneration) return;
+            if (!more) _history.Value = new List<VideoCard>();
+            AppState.Toast("观看记录加载失败：" + ex.Message);
+        }
+        finally
+        {
+            if (more && generation == _historyGeneration) _loadingHistory.Value = false;
+        }
+    }
+
+    private void OnHistoryScroll(ScrollEvent e)
+    {
+        if (_loadingHistory.Value || !_historyHasMore) return;
+        if (e.Controller is not { } ctl) return;
+        if (ctl.MaxOffset.Y - ctl.OffsetY <= 420) _ = LoadHistoryAsync(true);
+    }
+
+    private static string HistoryKey(VideoCard v) => v.Bvid + "-" + v.Kind + "-" + v.RoomId + "-" + v.Aid;
+
+    private async Task LoadLaterAsync()
+    {
+        try
+        {
+            _later.Value = await Bili.WatchLater(Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            _later.Value = new List<VideoCard>();
+            AppState.Toast("稍后再看加载失败：" + ex.Message);
+        }
+    }
+
+    private async Task LoadFoldersAsync()
+    {
+        try
+        {
+            var folders = await Bili.FavFolders(Token);
+            _folders.Value = folders;
+            if (folders.Count == 0)
+            {
+                _favItems.Value = new List<VideoCard>();
+                return;
+            }
+
+            var id = _folder.Value != 0 && folders.Any(f => f.Id == _folder.Value) ? _folder.Value : folders[0].Id;
+            _folder.Value = id;
+            await LoadFavItemsAsync(id);
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            _folders.Value = new List<FavFolder>();
+            _favItems.Value = new List<VideoCard>();
+            AppState.Toast("收藏夹加载失败：" + ex.Message);
+        }
+    }
+
+    private async Task LoadFavItemsAsync(long id)
+    {
+        if (id <= 0) return;
+        _favItems.Value = null;
+        try
+        {
+            var page = await Bili.FavItems(id, 1, Token);
+            if (_folder.Value != id) return;
+            _favItems.Value = page.Items;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (_folder.Value == id) _favItems.Value = new List<VideoCard>();
+            AppState.Toast("收藏内容加载失败：" + ex.Message);
+        }
+    }
+
+    private void SelectFolder(long id)
+    {
+        if (id <= 0) return;
+        if (id == _folder.Value && _favItems.Value is not null) return;
+        _folder.Value = id;
+        _ = LoadFavItemsAsync(id);
+    }
+
+    private void GoSpace()
+    {
+        var mid = Me?.Mid ?? 0;
+        if (mid > 0) Router.Navigate("/space/" + mid);
+    }
+
+    private void RequestDeleteHistory(VideoCard v)
+    {
+        if (_deletingHistory.Value) return;
+        _pendingDelete.Value = v;
+    }
+
+    private void CancelHistoryDelete()
+    {
+        if (_deletingHistory.Value) return;
+        _pendingDelete.Value = null;
+    }
+
+    private void Stop(PointerEvent e) => e.StopPropagation();
+
+    private async Task ConfirmDeleteHistoryAsync()
+    {
+        var target = _pendingDelete.Value;
+        if (target is null || _deletingHistory.Value) return;
+        _deletingHistory.Value = true;
+        try
+        {
+            await Bili.DeleteHistory(target.HistoryKid, Token);
+            _pendingDelete.Value = null;
+            RemoveHistory(target);
+            AppState.Toast("已删除观看记录");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            // Keep the card and confirmation open so the user can retry or cancel.
+            AppState.Toast("删除记录失败：" + ex.Message);
+        }
+        finally
+        {
+            _deletingHistory.Value = false;
+        }
+    }
+
+    private void RemoveHistory(VideoCard target)
+    {
+        var list = _history.Value;
+        if (list is null) return;
+        var next = new List<VideoCard>(list.Count);
+        foreach (var x in list)
+        {
+            if (ReferenceEquals(x, target)) continue;
+            if (target.HistoryKid.Length > 0 && x.HistoryKid == target.HistoryKid) continue;
+            next.Add(x);
+        }
+        _history.Value = next;
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_spin.Value) return;
+        _spin.Value = true;
+        try
+        {
+            await AppState.RefreshAuthAsync();
+            if (!AppState.Auth.Value.LoggedIn) return;
+            await LoadHistoryAsync(false);
+            await LoadLaterAsync();
+            await LoadFoldersAsync();
+            AppState.Toast("账号状态已刷新");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast("刷新失败：" + ex.Message);
+        }
+        finally
+        {
+            _spin.Value = false;
+        }
+    }
+
+    private static bool MatchKind(string kind, string want) => want switch
+    {
+        "video" => kind is "video" or "bangumi" or "cinema",
+        "pgc" => kind is "bangumi" or "cinema",
+        _ => kind == want,
+    };
+
+    private static bool Match(VideoCard v, string keyword)
+    {
+        if (keyword.Length == 0) return true;
+        if ((v.Title ?? "").ToLowerInvariant().Contains(keyword)) return true;
+        return (v.Owner?.Name ?? "").ToLowerInvariant().Contains(keyword);
+    }
+
+    private static List<VideoCard> Filter(List<VideoCard>? list, string kind, string keyword)
+    {
+        var shown = new List<VideoCard>();
+        if (list is null) return shown;
+        var key = keyword.Trim().ToLowerInvariant();
+        foreach (var v in list)
+        {
+            if (kind != "all" && !MatchKind(v.Kind, kind)) continue;
+            if (!Match(v, key)) continue;
+            shown.Add(v);
+        }
+        return shown;
+    }
+
+    private int KindCount(string kind)
+    {
+        var list = _history.Value;
+        if (list is null) return 0;
+        if (kind == "all") return list.Count;
+        var n = 0;
+        foreach (var v in list)
+        {
+            if (MatchKind(v.Kind, kind)) n++;
+        }
+        return n;
+    }
+
+    private List<VideoCard> ShownHistory => Filter(_history.Value, _histKind.Value, _q.Value);
+
+    private List<VideoCard> ShownLater => Filter(_later.Value, "all", _q.Value);
+
+    private List<VideoCard> ShownFavs => Filter(_favItems.Value, "all", _q.Value);
+}

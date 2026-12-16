@@ -1,0 +1,8 @@
+<div class="sk-card">
+  <div class="sk thumb"></div>
+  <div class="sk line"></div>
+  <div class="sk line short"></div>
+</div>
+
+@code {
+}

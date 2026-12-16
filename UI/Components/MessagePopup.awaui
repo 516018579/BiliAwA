@@ -1,0 +1,125 @@
+@if (_visible.Value.Count > 0)
+{
+  <div class="dm-popup" role="status">
+    <div class="dm-popup-head">
+      <Icon Document="@Icons.Get("MessageSquare")" Size="13px" />
+      <text class="t-b">新私信</text>
+      <span class="grow"></span>
+      <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" @onclick="@(() => Dismiss())">
+        <Icon Document="@Icons.Get("X")" Size="12px" />
+      </AwAUI.UI.Button>
+    </div>
+    @foreach (var m in _visible.Value)
+    {
+      <div class="dm-popup-row" @onclick="@(() => Open(m.Id))">
+        <img src="@Fmt.Face(m.Face)" width="34" height="34" alt="" />
+        <div class="dm-popup-body">
+          <div class="dm-name">@m.Uname</div>
+          <div class="dm-text">@(string.IsNullOrWhiteSpace(m.LastMsg) ? "发来一条新消息" : m.LastMsg)</div>
+        </div>
+        <span class="dm-popup-time">@Fmt.Ago(m.Timestamp)</span>
+      </div>
+    }
+  </div>
+}
+
+@code {
+    private readonly State<List<MessageSession>> _visible = new(new List<MessageSession>());
+    private readonly HashSet<long> _seen = new();
+    private CancellationTokenSource? _cts;
+    private bool _paused;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        _ = PollAsync(_cts.Token);
+        Router.Changed += OnRoute;
+        AppState.MessagesRead += Dismiss;
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRoute;
+        AppState.MessagesRead -= Dismiss;
+        _cts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void OnRoute()
+    {
+        _paused = Router.Current.Value.Name == "messages";
+        if (_paused) _visible.Value = new List<MessageSession>();
+    }
+
+    private void Dismiss()
+    {
+        foreach (var m in _visible.Value) _seen.Add(m.Id);
+        _visible.Value = new List<MessageSession>();
+    }
+
+    private void Open(long id)
+    {
+        Dismiss();
+        Router.Navigate($"/messages?to={id}");
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        // seed existing conversations so only genuinely new arrivals pop
+        try
+        {
+            foreach (var s in await BiliAwA.Core.AppServices.Bili.MessageSessions(ct)) _seen.Add(s.Id);
+        }
+        catch
+        {
+            // offline
+        }
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(20000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (_paused || !AppState.Settings.Value.Messages.Popup) continue;
+            if (!AppState.Auth.Value.LoggedIn) continue;
+            try
+            {
+                var sessions = await BiliAwA.Core.AppServices.Bili.MessageSessions(ct);
+                var fresh = sessions
+                    .Where(s => s.Unread > 0 && !_seen.Contains(s.Id))
+                    .OrderByDescending(s => s.Timestamp)
+                    .Take(3)
+                    .ToList();
+                if (fresh.Count == 0) continue;
+                _visible.Value = fresh;
+                foreach (var m in fresh) _seen.Add(m.Id);
+                _ = ClearLaterAsync(fresh.Select(f => f.Id).ToHashSet(), ct);
+            }
+            catch
+            {
+                // transient
+            }
+        }
+    }
+
+    private async Task ClearLaterAsync(HashSet<long> ids, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(12000, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (_visible.Value.Any(v => ids.Contains(v.Id)))
+        {
+            _visible.Value = _visible.Value.Where(v => !ids.Contains(v.Id)).ToList();
+        }
+    }
+}

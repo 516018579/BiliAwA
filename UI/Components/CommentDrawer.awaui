@@ -1,0 +1,659 @@
+@if (_shown.Value)
+{
+  <div class="drawer-mask" @onclick="@(() => Close())"></div>
+  <div class="comment-drawer">
+    <div class="cd-head">
+      <div>
+        <text class="t-b">全部评论</text>
+        <span class="hint">@TotalText</span>
+      </div>
+      <AwAUI.UI.Button class="btn-el cd-close" title="关闭评论" @onclick="@(() => Close())">
+        <Icon Document="@Icons.Get("X")" Size="16px" />
+      </AwAUI.UI.Button>
+    </div>
+
+    <div class="cd-body">
+      @if (_loading.Value)
+      {
+        @for (var i = 0; i < 4; i++)
+        {
+          <div class="cm-row">
+            <div class="sk" style="width: 34px; height: 34px; border-radius: 50%"></div>
+            <div class="cm-body">
+              <div class="sk" style="width: 90px; height: 10px; border-radius: 4px"></div>
+              <div class="sk" style="width: 82%; height: 10px; border-radius: 4px; margin-top: 8px"></div>
+              <div class="sk" style="width: 48%; height: 10px; border-radius: 4px; margin-top: 6px"></div>
+            </div>
+          </div>
+        }
+      }
+      else if (_items.Value.Count > 0)
+      {
+        @foreach (var r in _items.Value)
+        {
+          var open = _openRoot.Value == r.Id;
+          <div class="cm-row">
+            <img class="cm-face" src="@Fmt.Face(r.Face)" alt="" loading="lazy" />
+            <div class="cm-body">
+              <div class="cm-head">
+                <text class="t-b">@r.Name</text>
+                @if (r.Level > 0)
+                {
+                  <span class="@("cm-lv" + (r.Level >= 6 ? " high" : ""))">Lv@(r.Level)</span>
+                }
+              </div>
+              @if (!string.IsNullOrEmpty(r.Text))
+              {
+                <div class="cm-text">
+                @foreach (var piece in RichPieces(r))
+                {
+                  if (piece.Emote is { } em)
+                  {
+                    <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                  }
+                  else
+                  {
+                    <span class="cm-chunk">@piece.Text</span>
+                  }
+                }
+              </div>
+              }
+              @if (r.Pictures.Count > 0)
+              {
+                <div class="cm-pics">
+                  @foreach (var p in r.Pictures)
+                  {
+                    <img @key="p" src="@Fmt.Img(p, 320)" alt="评论图片" title="点击查看大图" loading="lazy" @onclick="@(() => OpenPicture(r.Pictures, p))" />
+                  }
+                </div>
+              }
+              <div class="cm-meta">
+                <span>@Fmt.Ago(r.Time)</span>
+                @if (!string.IsNullOrEmpty(r.Location))
+                {
+                  <span class="cm-loc">
+                    <Icon Document="@Icons.Get("MapPin")" Size="10px" />
+                    <text>@r.Location</text>
+                  </span>
+                }
+                <AwAUI.UI.Button class="btn-el" @onclick="@(() => ReplyTo(r))">
+                  <text>回复</text>
+                </AwAUI.UI.Button>
+                @if (r.Likes > 0)
+                {
+                  <span class="cm-like">
+                    <Icon Document="@Icons.Get("Heart")" Size="11px" />
+                    <text>@Fmt.Count(r.Likes)</text>
+                  </span>
+                }
+              </div>
+
+              @if (r.SubCount > 0 || r.Replies.Count > 0)
+              {
+                <div class="cm-children">
+                  @if (open)
+                  {
+                    @if (_kids.Value.ContainsKey(r.Id))
+                    {
+                      var kids = _kids.Value[r.Id];
+                      @foreach (var c in kids)
+                      {
+                        <div class="cm-row nested">
+                          <img class="cm-face" src="@Fmt.Face(c.Face)" alt="" loading="lazy" />
+                          <div class="cm-body">
+                            <div class="cm-head">
+                              <text class="t-b">@c.Name</text>
+                              @if (c.Level > 0)
+                              {
+                                <span class="@("cm-lv" + (c.Level >= 6 ? " high" : ""))">Lv@(c.Level)</span>
+                              }
+                            </div>
+                            @if (!string.IsNullOrEmpty(c.Text))
+                            {
+                              <div class="cm-text">
+                              @foreach (var piece in RichPieces(r))
+                              {
+                                if (piece.Emote is { } em)
+                                {
+                                  <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                                }
+                                else
+                                {
+                                  <span class="cm-chunk">@piece.Text</span>
+                                }
+                              }
+                            </div>
+                            }
+                            <div class="cm-meta">
+                              <span>@Fmt.Ago(c.Time)</span>
+                              <AwAUI.UI.Button class="btn-el" @onclick="@(() => ReplyTo(c))">
+                                <text>回复</text>
+                              </AwAUI.UI.Button>
+                              @if (c.Likes > 0)
+                              {
+                                <span class="cm-like">
+                                  <Icon Document="@Icons.Get("Heart")" Size="11px" />
+                                  <text>@Fmt.Count(c.Likes)</text>
+                                </span>
+                              }
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    }
+                    else
+                    {
+                      <div class="cm-more hint">
+                        <span class="spin">
+                          <Icon Document="@Icons.Get("Loader2")" Size="12px" />
+                        </span>
+                        <text>正在加载回复…</text>
+                      </div>
+                    }
+                  }
+                  else
+                  {
+                    @foreach (var c in r.Replies.Take(3))
+                    {
+                      <div class="cm-row nested">
+                        <img class="cm-face" src="@Fmt.Face(c.Face)" alt="" loading="lazy" />
+                        <div class="cm-body">
+                          <div class="cm-head">
+                            <text class="t-b">@c.Name</text>
+                          </div>
+                          @if (!string.IsNullOrEmpty(c.Text))
+                          {
+                            <div class="cm-text">
+                            @foreach (var piece in RichPieces(r))
+                            {
+                              if (piece.Emote is { } em)
+                              {
+                                <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                              }
+                              else
+                              {
+                                <span class="cm-chunk">@piece.Text</span>
+                              }
+                            }
+                          </div>
+                          }
+                          <div class="cm-meta">
+                            <span>@Fmt.Ago(c.Time)</span>
+                            <AwAUI.UI.Button class="btn-el" @onclick="@(() => ReplyTo(c))">
+                              <text>回复</text>
+                            </AwAUI.UI.Button>
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  }
+                  <AwAUI.UI.Button class="btn-el cm-expand" @onclick="@(() => ToggleChildren(r))">
+                    <text>@(open ? "收起回复" : $"共 {Math.Max(r.SubCount, r.Replies.Count)} 条回复")</text>
+                  </AwAUI.UI.Button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      }
+      else
+      {
+        <div class="cm-empty">
+          <Icon Document="@Icons.Get("MessageCircleMore")" Size="22px" />
+          <text>还没有评论，来抢个沙发吧</text>
+        </div>
+      }
+
+      @if (!string.IsNullOrEmpty(_error.Value))
+      {
+        <div class="hint cd-error">@_error.Value</div>
+      }
+
+      @if (_hasMore.Value)
+      {
+        <AwAUI.UI.Button class="btn-el cd-more" @onclick="@(() => _ = LoadMoreAsync())">
+          @if (_busy.Value)
+          {
+            <span class="spin">
+              <Icon Document="@Icons.Get("Loader2")" Size="13px" />
+            </span>
+            <text>加载中…</text>
+          }
+          else
+          {
+            <Icon Document="@Icons.Get("ChevronDown")" Size="13px" />
+            <text>加载更多评论</text>
+          }
+        </AwAUI.UI.Button>
+      }
+      else if (_items.Value.Count > 0)
+      {
+        <div class="hint cd-end">已经到底啦</div>
+      }
+    </div>
+
+    <div class="cd-compose">
+      @if (_target.Value != null)
+      {
+        var t = _target.Value!;
+        <div class="cd-target">
+          <text>回复</text>
+          <text class="t-b">@($"@{t.Name}")</text>
+          <AwAUI.UI.Button class="btn-el" title="取消回复" @onclick="@(() => CancelTarget())">
+            <Icon Document="@Icons.Get("X")" Size="11px" />
+          </AwAUI.UI.Button>
+        </div>
+      }
+      <input class="cd-input" value="@_draft.Value" placeholder="@Placeholder"
+             @oninput="@(e => OnDraft(e))"
+             @onkeydown="@(e => OnDraftKey(e))"
+             @onsubmit="@(e => OnReplySubmit(e))" />
+      <div class="cd-bar">
+        <span class="hint">@_draft.Value.Length/1000</span>
+        <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => _ = SendAsync())">
+          @if (_sending.Value)
+          {
+            <span class="spin">
+              <Icon Document="@Icons.Get("Loader2")" Size="13px" />
+            </span>
+          }
+          else
+          {
+            <Icon Document="@Icons.Get("Send")" Size="13px" />
+          }
+          <text>发送</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+
+  @if (_viewerOpen.Value && _viewerImages.Count > 0)
+  {
+    var viewerIndex = Math.Clamp(_viewerIndex.Value, 0, _viewerImages.Count - 1);
+    <div class="cm-lightbox" role="dialog" aria-label="评论图片预览" @onclick="ClosePicture" @onwheel="OnViewerWheel">
+      <div class="cm-lightbox-frame" @onclick="Stop">
+        <div class="cm-lightbox-head">
+          <span class="cm-lightbox-title"><text>评论图片</text></span>
+          <span class="cm-lightbox-count"><text>@(viewerIndex + 1) / @_viewerImages.Count</text></span>
+          <AwAUI.UI.Button class="btn-el cm-lightbox-close" title="关闭预览" aria-label="关闭预览" @onclick="ClosePicture">
+            <Icon Document="@Icons.Get("X")" Size="18px" />
+          </AwAUI.UI.Button>
+        </div>
+        <div class="cm-lightbox-stage">
+          @if (_viewerImages.Count > 1)
+          {
+            <AwAUI.UI.Button class="btn-el cm-lightbox-nav prev" title="上一张" aria-label="上一张图片" @onclick="PrevPicture">
+              <Icon Document="@Icons.Get("ChevronLeft")" Size="22px" />
+            </AwAUI.UI.Button>
+          }
+          <img @key="viewerIndex" @ref="_viewerPic" class="cm-lightbox-img" src="@Fmt.OriginalImg(_viewerImages[viewerIndex])" alt="@($"评论图片 {viewerIndex + 1}")" />
+          @if (_viewerImages.Count > 1)
+          {
+            <AwAUI.UI.Button class="btn-el cm-lightbox-nav next" title="下一张" aria-label="下一张图片" @onclick="NextPicture">
+              <Icon Document="@Icons.Get("ChevronRight")" Size="22px" />
+            </AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+}
+
+@code {
+    /// <summary>Comment oid: the aid for videos, the dynamic id for dynamics.</summary>
+    public string Oid { get; set; } = "";
+
+    /// <summary>1 = video, 17 = dynamic.</summary>
+    public int Type { get; set; } = 1;
+
+    /// <summary>Parent-owned visibility flag; nothing renders unless true.</summary>
+    public bool Visible
+    {
+        get => _visible;
+        set
+        {
+            if (_visible == value) return;
+            _visible = value;
+            _ = ShowAsync(value);
+        }
+    }
+
+    public Action? OnClose { get; set; }
+
+    /// <summary>Optional: called after a comment was posted successfully.</summary>
+    public Action? OnSent { get; set; }
+
+    private bool _visible;
+
+    private readonly State<bool> _shown = new(false);
+    private readonly State<List<DynamicReply>> _items = new(new List<DynamicReply>());
+    private readonly State<int> _total = new(0);
+    private readonly State<int> _pn = new(0);
+    private readonly State<bool> _hasMore = new(false);
+    private readonly State<bool> _busy = new(false);
+    private readonly State<bool> _loading = new(false);
+    private readonly State<string> _error = new("");
+    private readonly State<DynamicReply?> _target = new((DynamicReply?)null);
+    private readonly State<string> _draft = new("");
+    private readonly State<bool> _sending = new(false);
+    private readonly State<long> _openRoot = new(0);
+    private readonly State<Dictionary<long, List<DynamicReply>>> _kids = new(new Dictionary<long, List<DynamicReply>>());
+    private readonly State<bool> _viewerOpen = new(false);
+    private readonly State<int> _viewerIndex = new(0);
+    private readonly Ref<Element> _viewerPic = new();
+    private const double ViewerMinZoom = 0.5;
+    private const double ViewerMaxZoom = 4.0;
+    private double _viewerZoom = 1.0;
+    private List<string> _viewerImages = new();
+
+    private CancellationTokenSource? _cts;
+
+    private sealed record CommentPiece(string Text, MessageEmote? Emote = null);
+
+    /// <summary>Splits reply text around the stickers supplied by the API, leaving unknown tokens readable.</summary>
+    private static List<CommentPiece> RichPieces(DynamicReply reply)
+    {
+        var pieces = new List<CommentPiece>();
+        var text = reply.Text ?? "";
+        if (text.Length == 0) return pieces;
+        // Longest token wins when two emotes share a prefix; unused dictionary entries do not match.
+        var tokens = reply.Emotes
+            .Where(kv => kv.Key.Length > 0 && kv.Value is { IsText: false, Url.Length: > 0 })
+            .OrderByDescending(kv => kv.Key.Length)
+            .ToList();
+        var pos = 0;
+        while (pos < text.Length && tokens.Count > 0)
+        {
+            string? hit = null;
+            MessageEmote? hitEmote = null;
+            var at = int.MaxValue;
+            foreach (var kv in tokens)
+            {
+                var idx = text.IndexOf(kv.Key, pos, StringComparison.Ordinal);
+                if (idx < 0 || idx > at) continue;
+                if (idx == at && hit is not null && kv.Key.Length <= hit.Length) continue;
+                at = idx;
+                hit = kv.Key;
+                hitEmote = kv.Value;
+            }
+            if (hit is null || hitEmote is null) break;
+            if (at > pos) pieces.Add(new CommentPiece(text[pos..at]));
+            pieces.Add(new CommentPiece(hit, hitEmote));
+            pos = at + hit.Length;
+        }
+        if (pos < text.Length) pieces.Add(new CommentPiece(text[pos..]));
+        return pieces;
+    }
+    private string TotalText =>
+        _total.Value > 0 ? $"{Fmt.Count(_total.Value)} 条" : "";
+
+    private string Placeholder => _target.Value != null ? $"回复 @{_target.Value.Name}…" : "发一条友善的评论";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        if (_visible) _ = ShowAsync(true);
+    }
+
+    protected override void OnUnmount()
+    {
+        _cts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private async Task ShowAsync(bool show)
+    {
+        await Task.Yield();
+        _shown.Value = show;
+        if (show) await StartAsync();
+    }
+
+    private async Task StartAsync()
+    {
+        // drop any request left over from a previous open, then wait it out so
+        // the fresh page is not swallowed by the reentrancy guard
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        for (var i = 0; i < 40 && _busy.Value; i++) await Task.Delay(25);
+        _items.Value = new List<DynamicReply>();
+        _total.Value = 0;
+        _hasMore.Value = false;
+        _error.Value = "";
+        _target.Value = null;
+        _draft.Value = "";
+        ClosePicture();
+        _openRoot.Value = 0;
+        _kids.Value = new Dictionary<long, List<DynamicReply>>();
+        _loading.Value = true;
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int pn)
+    {
+        if (_busy.Value) return;
+        _busy.Value = true;
+        try
+        {
+            var ct = _cts?.Token ?? CancellationToken.None;
+            // Always read through the dynamic reply endpoint. Even for video posts,
+            // the legacy comment list drops attached pictures (and reply previews).
+            // The dynamic endpoint returns the same roots with Pictures / Replies intact.
+            var page = await BiliAwA.Core.AppServices.Bili.DynRepliesPage(Oid, Type, pn, ct);
+            var pageItems = page.Items;
+            _total.Value = page.Total;
+            _hasMore.Value = page.HasMore;
+            var list = pn <= 1 ? new List<DynamicReply>() : new List<DynamicReply>(_items.Value);
+            list.AddRange(pageItems);
+            _items.Value = list;
+            _pn.Value = pn;
+            _error.Value = "";
+        }
+        catch (OperationCanceledException)
+        {
+            // drawer closed or page changed
+        }
+        catch (Exception ex)
+        {
+            _error.Value = string.IsNullOrEmpty(ex.Message) ? "评论加载失败" : ex.Message;
+        }
+        finally
+        {
+            _busy.Value = false;
+            _loading.Value = false;
+        }
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        if (_busy.Value) return;
+        await LoadAsync(_pn.Value + 1);
+    }
+
+    private void ToggleChildren(DynamicReply r)
+    {
+        if (_openRoot.Value == r.Id)
+        {
+            _openRoot.Value = 0;
+            return;
+        }
+        _openRoot.Value = r.Id;
+        if (_kids.Value.ContainsKey(r.Id)) return;
+        _ = LoadChildrenAsync(r.Id);
+    }
+
+    private async Task LoadChildrenAsync(long root)
+    {
+        var ct = _cts?.Token ?? CancellationToken.None;
+        List<DynamicReply> list;
+        try
+        {
+            list = await BiliAwA.Core.AppServices.Bili.DynReplyChildren(Oid, Type, root, 1, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch
+        {
+            list = new List<DynamicReply>();
+        }
+        var map = new Dictionary<long, List<DynamicReply>>(_kids.Value) { [root] = list };
+        _kids.Value = map;
+    }
+
+    private void ReplyTo(DynamicReply r)
+    {
+        _target.Value = r;
+        _draft.Value = "";
+    }
+
+    private void CancelTarget()
+    {
+        _target.Value = null;
+    }
+
+    private void OpenPicture(List<string> pictures, string picture)
+    {
+        _viewerImages = pictures.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        var index = _viewerImages.IndexOf(picture);
+        if (index < 0)
+        {
+            _viewerImages = new List<string> { picture };
+            index = 0;
+        }
+        _viewerIndex.Value = index;
+        ResetViewerZoom();
+        _viewerOpen.Value = true;
+    }
+
+    private void ClosePicture()
+    {
+        _viewerOpen.Value = false;
+        ResetViewerZoom();
+    }
+
+    private void PrevPicture()
+    {
+        if (_viewerImages.Count > 1)
+        {
+            _viewerIndex.Value = (_viewerIndex.Value - 1 + _viewerImages.Count) % _viewerImages.Count;
+            ResetViewerZoom();
+        }
+    }
+
+    private void NextPicture()
+    {
+        if (_viewerImages.Count > 1)
+        {
+            _viewerIndex.Value = (_viewerIndex.Value + 1) % _viewerImages.Count;
+            ResetViewerZoom();
+        }
+    }
+
+    // Wheel zoom is applied directly to the displayed image so trackpad / wheel
+    // bursts do not rebuild the whole comment drawer on every tick.
+    private void OnViewerWheel(WheelEvent e)
+    {
+        if (!_viewerOpen.Value) return;
+        e.PreventDefault();
+        e.StopPropagation();
+
+        var delta = (double)e.DeltaY;
+        if (Math.Abs(delta) < 0.0001) return;
+
+        // Phrase the step by the platform-reported unit: one notch on a mouse
+        // wheel is coarser than a precise trackpad delta. Clamp per-event growth
+        // so a single hard flick cannot jump straight to the limit.
+        // macOS delivers an upward wheel as negative DeltaY (the same sign as
+        // native scrolling), so invert it: scroll up to magnify, down to shrink.
+        delta = -delta;
+        var factor = e.DeltaMode switch
+        {
+            AwAUI.Platform.WheelDeltaMode.Line => Math.Exp(delta * 0.16),
+            AwAUI.Platform.WheelDeltaMode.Page => Math.Exp(delta * 0.9),
+            _ => Math.Exp(delta * 0.004),
+        };
+        factor = Math.Clamp(factor, 0.78, 1.28);
+        var next = Math.Clamp(_viewerZoom * factor, ViewerMinZoom, ViewerMaxZoom);
+        // Make the fit size a gentle stop: crossing 100% (or landing on it)
+        // returns to the exact original fit instead of leaving a fractional scale.
+        if ((_viewerZoom < 1.0 && next > 1.0) || (_viewerZoom > 1.0 && next < 1.0) || Math.Abs(next - 1.0) < 0.015)
+            next = 1.0;
+        if (Math.Abs(next - _viewerZoom) < 0.0001) return;
+        _viewerZoom = next;
+        ApplyViewerZoom();
+    }
+
+    private void ApplyViewerZoom()
+    {
+        var pic = _viewerPic.Current;
+        if (pic is null) return;
+        pic.SetStyleOverride("transform", Math.Abs(_viewerZoom - 1.0) < 0.0005
+            ? null
+            : "scale(" + _viewerZoom.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ")");
+    }
+
+    private void ResetViewerZoom()
+    {
+        _viewerZoom = 1.0;
+        _viewerPic.Current?.SetStyleOverride("transform", null);
+    }
+
+    private void Stop(PointerEvent e) => e.StopPropagation();
+
+    private void OnDraft(InputEvent e)
+    {
+        var v = e.Value ?? "";
+        if (v.Length > 1000) v = v[..1000];
+        _draft.Value = v;
+    }
+
+    private void OnDraftKey(KeyEvent e)
+    {
+        if (Keys.IsEnter(e) && e.HasPrimaryModifier) _ = SendAsync();
+    }
+
+    /// <summary>Enter inside the reply box arrives as the native submit event.</summary>
+    private void OnReplySubmit(SubmitEvent e) => _ = SendAsync();
+
+    private void Close()
+    {
+        ClosePicture();
+        _shown.Value = false;
+        OnClose?.Invoke();
+    }
+
+    private async Task SendAsync()
+    {
+        var body = _draft.Value.Trim();
+        if (body.Length == 0 || _sending.Value) return;
+        if (string.IsNullOrEmpty(Oid)) return;
+        _sending.Value = true;
+        try
+        {
+            var target = _target.Value;
+            var replyId = target?.Id ?? 0;
+            if (replyId > 0)
+            {
+                await BiliAwA.Core.AppServices.Bili.DynReplyTo(Oid, Type, body, replyId, replyId);
+            }
+            else
+            {
+                await BiliAwA.Core.AppServices.Bili.DynReply(Oid, Type, body);
+            }
+            _draft.Value = "";
+            _target.Value = null;
+            OnSent?.Invoke();
+            await LoadAsync(1);
+        }
+        catch (Exception ex)
+        {
+            _error.Value = string.IsNullOrEmpty(ex.Message) ? "发送失败" : ex.Message;
+        }
+        finally
+        {
+            _sending.Value = false;
+        }
+    }
+}

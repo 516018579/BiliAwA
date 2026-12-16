@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="BiliAwA.csproj" />
+  <Project Path="Core/BiliCore.csproj" />
+</Solution>

@@ -1,0 +1,276 @@
+@if (_ctl is null)
+{
+    @* AwAUI rebuilds child components on every parent render, so several instances can be
+       constructed and thrown away before one mounts. The native web view is therefore created
+       in OnMount, and only the instance that actually reaches the tree pays for it. *@
+    <div class="ph-blank"></div>
+}
+else if (LiveRoom)
+{
+    <div class="ph-live-host" @ref="_liveHost">
+        <WebView Controller="@Ctl" Width="@_w" Height="@_h" Style="@ViewStyle" />
+    </div>
+}
+else
+{
+    <WebView Controller="@Ctl" Width="@_w" Height="@_h" Style="@ViewStyle" />
+}
+
+@code {
+    private WebViewController? _ctl;
+
+    /// <summary>Non-null view of the controller; the element is only rendered once it exists.</summary>
+    private WebViewController Ctl => _ctl!;
+
+    /// <summary>The mounted host, so a page can push late data (danmaku, storyboard) without a ref.</summary>
+    private static PlayerHost? s_live;
+
+    /// <summary>
+    /// The payload a mounted host should be showing. It lives in a static because AwAUI builds a
+    /// fresh child instance for every parent render and keeps whichever one mounted first: a prop
+    /// assigned after that render never reaches the host that owns the web view.
+    /// </summary>
+    private static string s_pendingLoad = "";
+    private static string s_pendingSettings = "";
+    private static bool s_pendingRail = true;
+
+    private bool _ready;
+    private string _sentLoad = "";
+    private string _sentSettings = "";
+    private bool _sentRail;
+    private float _w = 846f;
+    private float _h = 480f;
+    private double _lastClientW = -1;
+    private double _lastClientH = -1;
+    private System.Threading.Timer? _resizeWatch;
+    private readonly Ref<Element> _liveHost = new();
+    private UIRoot? _layoutRoot;
+
+    public string LoadJson
+    {
+        get => s_pendingLoad;
+        set { if (!string.IsNullOrEmpty(value)) s_pendingLoad = value; }
+    }
+
+    public string SettingsJson
+    {
+        get => s_pendingSettings;
+        set { if (!string.IsNullOrEmpty(value)) s_pendingSettings = value; }
+    }
+
+    public Action<string>? Message { get; set; }
+    /// <summary>Live rooms keep the player flush with the sidebar and leave room for chat.</summary>
+    public bool LiveRoom { get; set; }
+    /// <summary>Video pages reserve 348px for the related rail unless it is collapsed.</summary>
+    public bool SideRail
+    {
+        get => s_pendingRail;
+        set => s_pendingRail = value;
+    }
+
+    /// <summary>
+    /// Radius of the player shell in device-independent pixels. Native web views are hosted
+    /// above the AwAUI scene, so the clip has to be applied to the native layer as well.
+    /// </summary>
+    public float CornerRadius { get; set; } = 16f;
+
+    private string ViewStyle =>
+        "border-radius:" + CornerRadius.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px;";
+
+    protected override void AdoptProps(Component other)
+    {
+        base.AdoptProps(other);
+        Pump();
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        s_live = this;
+        _ctl = CreateController();
+        if (LiveRoom && Root is { } layoutRoot)
+        {
+            _layoutRoot = layoutRoot;
+            layoutRoot.LayoutCompleted += OnLiveLayout;
+        }
+        Measure();
+        _sentRail = SideRail;
+        _ctl.WebMessageReceived += OnNativeMessage;
+        // Windows WebView2 goes through the loopback server: a real http://127.0.0.1 origin is a
+        // secure context for MSE/DASH and avoids NavigateToString (baseUri is ignored there).
+        if (OperatingSystem.IsWindows())
+            _ctl.Navigate(new Uri(AppServices.Media.Base + "/player/"));
+        else
+            _ctl.LoadHtml(PlayerHtml.Content, new Uri(AppServices.Media.Base + "/"));
+        // AwAUI has no window-resize notification and a native WebView never stretches on its
+        // own, so the surface is re-measured on a small poll and rebuilt when it changes. The
+        // same tick flushes a payload that was assigned to the props after the first render.
+        _resizeWatch = new System.Threading.Timer(_ => WatchClient(), null, 400, 400);
+        Invalidate();
+    }
+
+    protected override void OnUnmount()
+    {
+        if (ReferenceEquals(s_live, this)) s_live = null;
+        if (_layoutRoot is not null)
+        {
+            _layoutRoot.LayoutCompleted -= OnLiveLayout;
+            _layoutRoot = null;
+        }
+        _resizeWatch?.Dispose();
+        _resizeWatch = null;
+        if (_ctl is not null) _ctl.WebMessageReceived -= OnNativeMessage;
+        base.OnUnmount();
+    }
+
+    private static WebViewController CreateController()
+    {
+        return new WebViewController(new WebViewCreationOptions
+        {
+            AllowJavaScript = true,
+            InjectBridgeScript = true,
+            AutoplayPolicy = WebViewAutoplayPolicy.AllowAll,
+        });
+    }
+
+    private void WatchClient()
+    {
+        var size = HostWindow?.ClientSize;
+        if (size is null) return;
+        if (Math.Abs(size.Value.Width - _lastClientW) < 1 && Math.Abs(size.Value.Height - _lastClientH) < 1)
+        {
+            Pump();
+            return;
+        }
+        _lastClientW = size.Value.Width;
+        _lastClientH = size.Value.Height;
+        if (IsMounted)
+        {
+            // Live bounds come from layout instead; its fixed 480px preset must not flash back.
+            if (!LiveRoom) Measure();
+            Invalidate();
+        }
+    }
+
+    private void OnLiveLayout(UIRoot root)
+    {
+        if (IsMounted && _ctl is not null) SyncLiveHost();
+    }
+
+    // The live stage stretches with the window and its metadata row. Its native view
+    // sits above the UI, so sync it to the laid-out placeholder instead of a fixed height.
+    private void SyncLiveHost()
+    {
+        if (!IsMounted || _ctl is null) return;
+        var rect = _liveHost.Current?.GetBoundingClientRect() ?? default;
+        if (rect.Width <= 0 || rect.Height <= 0) return;
+        var w = (float)Math.Round(rect.Width, 2);
+        var h = (float)Math.Round(rect.Height, 2);
+        if (Math.Abs(w - _w) < 0.5f && Math.Abs(h - _h) < 0.5f) return;
+        _w = w;
+        _h = h;
+        Invalidate();
+    }
+
+    private void Measure()
+    {
+        var size = HostWindow?.ClientSize;
+        var clientW = size is null ? 1320.0 : size.Value.Width;
+        var clientH = size is null ? 860.0 : size.Value.Height;
+        _lastClientW = clientW;
+        _lastClientH = clientH;
+
+        // body padding 20 + sidebar 46 + gap 10 leaves the .main panel; it has a 1px border and
+        // 24px side padding, and .vw-main adds a 2px right pad. The related rail is 330 + 18 gap.
+        var chrome = LiveRoom ? 66 + 24 + 2 + 316 + 20 : SideRail ? 66 + 2 + 48 + 2 + 330 + 18 : 66 + 2 + 48 + 2;
+        _w = (float)Math.Max(240, clientW - chrome);
+        _h = 480f;
+    }
+
+    /// <summary>
+    /// Delivers the newest prop payload to the page. Props arrive without a change callback, and
+    /// a re-render may hand the same instance a value it already holds, so the host remembers what
+    /// it has sent instead of diffing against the previous props.
+    /// </summary>
+    private void Pump()
+    {
+        if (!_ready || _ctl is null) return;
+
+        if (s_pendingLoad.Length > 0 && s_pendingLoad != _sentLoad)
+        {
+            _sentLoad = s_pendingLoad;
+            _ctl.PostWebMessage(s_pendingLoad);
+        }
+        if (s_pendingSettings.Length > 0 && s_pendingSettings != _sentSettings)
+        {
+            _sentSettings = s_pendingSettings;
+            _ctl.PostWebMessage(s_pendingSettings);
+        }
+        if (SideRail != _sentRail)
+        {
+            _sentRail = SideRail;
+            Measure();
+            Invalidate();
+        }
+    }
+
+    private void Send(string json)
+    {
+        if (string.IsNullOrEmpty(json) || !_ready || _ctl is null) return;
+        _ctl.PostWebMessage(json);
+    }
+
+    /// <summary>Hands a freshly built payload to whichever host is mounted (none yet is fine).</summary>
+    public static void SetLoad(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        s_pendingLoad = json;
+        s_live?.Pump();
+    }
+
+    /// <summary>Hands a settings envelope to the mounted host.</summary>
+    public static void SetSettings(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        s_pendingSettings = json;
+        s_live?.Pump();
+    }
+
+    private void OnNativeMessage(WebMessageReceivedEventArgs e) => Handle(e.Message);
+
+    private void Handle(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return;
+        if (!_ready && raw.Contains("\"ready\"", StringComparison.Ordinal))
+        {
+            _ready = true;
+            Pump();
+        }
+        Message?.Invoke(raw);
+    }
+
+    /// <summary>Sends a command envelope to the page (play/pause/seek/danmaku…).</summary>
+    public void Command(string json) => Send(json);
+
+    /// <summary>Appends a danmaku batch to the mounted player (used when the fetch outlives the load).</summary>
+    public static void PushDanmaku(string danmakuJson) =>
+        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"danmaku-append\",\"value\":{danmakuJson}}}");
+
+    /// <summary>
+    /// Hands newly received live-room danmaku to the mounted player. Unlike timeline
+    /// danmaku these are not pre-fetched: the overlay spawns each batch on arrival.
+    /// </summary>
+    public static void PushLiveDanmaku(string danmakuJson) =>
+        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-danmaku\",\"value\":{danmakuJson}}}");
+
+    /// <summary>Pins newly received live Super Chats on the stage; the page keeps them until the room changes.</summary>
+    public static void PushLiveSuperChat(string superChatJson) =>
+        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-superchat\",\"value\":{superChatJson}}}");
+
+    /// <summary>Supplies the storyboard after playback already started.</summary>
+    public static void PushStoryboard(string storyboardJson)
+    {
+        if (storyboardJson is null or "null") return;
+        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":{storyboardJson}}}");
+    }
+}

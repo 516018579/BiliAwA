@@ -1,0 +1,15 @@
+# Build output
+bin/
+obj/
+dist/
+.vs/
+
+# Local harness/session data
+.dsh/
+.lead-*/
+
+# OS and editor noise
+.DS_Store
+*.user
+*.suo
+*.log

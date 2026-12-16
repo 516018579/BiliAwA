@@ -1,0 +1,833 @@
+using System.Text.Json;
+
+namespace BiliAwA.Core;
+
+public partial class BiliClient
+{
+    // -----------------------------------------------------------------------
+    // Raw feed item -> VideoCard
+    // -----------------------------------------------------------------------
+
+    private static string ReasonText(JsonElement? item)
+    {
+        var reason = item.Prop("rcmd_reason");
+        if (reason is null) return "";
+        if (reason.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+            return reason.Value.GetString() ?? "";
+        return reason.Str("content");
+    }
+
+    private static VideoCard Card(JsonElement it)
+    {
+        var e = (JsonElement?)it;
+        var cover = e.Str("cover");
+        if (cover.Length == 0) cover = e.Str("pic");
+
+        var card = new VideoCard
+        {
+            Kind = "video",
+            Bvid = e.Str("bvid"),
+            Aid = e.Long("aid"),
+            Cid = e.Long("cid"),
+            Title = e.Str("title"),
+            Cover = J.AbsUrl(cover),
+            Desc = e.Str("desc"),
+            Duration = e.Long("duration"),
+            Pubdate = e.Long("pubdate"),
+            Owner = new Owner
+            {
+                Mid = e.Prop("owner").Long("mid"),
+                Name = e.Prop("owner").Str("name"),
+                Face = J.AbsUrl(e.Prop("owner").Str("face")),
+            },
+            Stat = new Stat
+            {
+                View = e.Prop("stat").Long("view"),
+                Danmaku = e.Prop("stat").Long("danmaku"),
+                Like = e.Prop("stat").Long("like"),
+                Reply = e.Prop("stat").Long("reply"),
+                Fav = e.Prop("stat").Long("favorite"),
+            },
+            Badge = e.Str("badge"),
+            Reason = ReasonText(e),
+            Rid = e.Prop("args").Long("rid"),
+            Rname = e.Prop("args").Str("rname"),
+        };
+
+        switch (e.Str("goto"))
+        {
+            case "live":
+                card.Kind = "live";
+                card.RoomId = e.Long("id");
+                break;
+            case "bangumi":
+            case "pgc":
+                card.Kind = "bangumi";
+                break;
+            case "cinema":
+                card.Kind = "cinema";
+                break;
+        }
+
+        if (card.Aid == 0 && card.Bvid.Length == 0 && e.Long("id") > 0 && card.Kind == "video")
+            card.Aid = e.Long("id");
+        if (card.Title.Length == 0) card.Title = e.Str("index_show");
+        if (card.Desc.Length == 0) card.Desc = e.Str("index_show");
+        if (card.Kind == "video" && card.Owner.Mid == 0 && e.Prop("args").Long("up_id") > 0)
+        {
+            card.Owner.Mid = e.Prop("args").Long("up_id");
+            card.Owner.Name = e.Prop("args").Str("up_name");
+        }
+        return card;
+    }
+
+    private static bool IsAd(JsonElement it)
+    {
+        var e = (JsonElement?)it;
+        var gotoName = e.Str("goto").ToLowerInvariant();
+        var cardGoto = e.Str("card_goto").ToLowerInvariant();
+        if (gotoName is "ad" or "cm" || cardGoto is "ad_web" or "ad_av") return true;
+        if (e.Str("card_type").ToLowerInvariant().Contains("cm") && e.Str("bvid").Length == 0 && e.Long("id") == 0)
+            return true;
+        if (e.Str("bvid").Length == 0 && gotoName is not ("live" or "bangumi" or "pgc")) return true;
+        return false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Feeds
+    // -----------------------------------------------------------------------
+
+    public async Task<FeedPage> RecommendAsync(string cursor, bool fresh, CancellationToken ct = default)
+    {
+        var freshIdx = 1;
+        if (cursor.Length > 0 && int.TryParse(cursor, out var n) && n > 0) freshIdx = n;
+
+        var p = new Dictionary<string, string>
+        {
+            ["web_location"] = "1430650",
+            ["y_num"] = "5",
+            ["fresh_type"] = "4",
+            ["feed_version"] = "V8",
+            ["fresh_idx"] = freshIdx.ToString(),
+            ["fresh_idx_1h"] = freshIdx.ToString(),
+            ["fetch_row"] = "1",
+            ["brush"] = fresh ? "0" : freshIdx.ToString(),
+            ["homepage_ver"] = "1",
+            ["ps"] = "14",
+            ["last_y_num"] = "5",
+            ["screen"] = "1920-1080",
+            ["seo_info"] = "{}",
+        };
+
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd", p,
+            RefererMain, ct).ConfigureAwait(false);
+
+        var page = new FeedPage { Cursor = (freshIdx + 1).ToString() };
+        foreach (var it in data.Arr("item"))
+        {
+            if (IsAd(it)) continue;
+            var card = Card(it);
+            if (card.Title.Length == 0 || card.Cover.Length == 0) continue;
+            page.Items.Add(card);
+        }
+        page.HasMore = page.Items.Count > 0;
+        return page;
+    }
+
+    public async Task<FeedPage> PopularAsync(int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/popular",
+            new Dictionary<string, string> { ["ps"] = "20", ["pn"] = page.ToString() }, RefererMain, ct)
+            .ConfigureAwait(false);
+
+        var outPage = new FeedPage { Cursor = (page + 1).ToString() };
+        var list = data.Arr("list");
+        foreach (var it in list)
+        {
+            if (IsAd(it)) continue;
+            outPage.Items.Add(Card(it));
+        }
+        outPage.HasMore = list.Count > 0;
+        return outPage;
+    }
+
+    public async Task<FeedPage> WeeklyAsync(int number, CancellationToken ct = default)
+    {
+        if (number < 1) number = 1;
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/popular/series/one",
+            new Dictionary<string, string> { ["number"] = number.ToString() }, RefererMain, ct).ConfigureAwait(false);
+        var outPage = new FeedPage();
+        foreach (var it in data.Arr("list")) outPage.Items.Add(Card(it));
+        return outPage;
+    }
+
+    public async Task<List<WeeklyIssue>> WeeklyIssuesAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/popular/series/list", null,
+            RefererMain, ct).ConfigureAwait(false);
+        var list = new List<WeeklyIssue>();
+        foreach (var it in data.Arr("list"))
+        {
+            var e = (JsonElement?)it;
+            list.Add(new WeeklyIssue
+            {
+                Number = e.Int("number"),
+                Subject = e.Str("subject"),
+                Name = e.Str("name"),
+            });
+        }
+        return list;
+    }
+
+    public async Task<FeedPage> PreciousAsync(int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/popular/precious",
+            new Dictionary<string, string> { ["page"] = page.ToString(), ["page_size"] = "24" }, RefererMain, ct)
+            .ConfigureAwait(false);
+        var outPage = new FeedPage();
+        foreach (var it in data.Arr("list")) outPage.Items.Add(Card(it));
+        outPage.HasMore = outPage.Items.Count > 0;
+        return outPage;
+    }
+
+    public async Task<FeedPage> RankingAsync(long rid, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/ranking/v2",
+            new Dictionary<string, string> { ["rid"] = rid.ToString(), ["type"] = "all" }, RefererMain, ct)
+            .ConfigureAwait(false);
+        var outPage = new FeedPage();
+        foreach (var it in data.Arr("list")) outPage.Items.Add(Card(it));
+        return outPage;
+    }
+
+    public Task<FeedPage> BangumiAsync(long page, CancellationToken ct = default)
+        => PgcIndexAsync(page, 1, "3", ct);
+
+    public Task<FeedPage> CinemaAsync(long page, CancellationToken ct = default)
+        => PgcIndexAsync(page, 1, "0", ct);
+
+    public Task<FeedPage> CinemaListAsync(long seasonType, string order, long page, CancellationToken ct = default)
+        => PgcIndexAsync(page, seasonType, order.Length == 0 ? "0" : order, ct);
+
+    private async Task<FeedPage> PgcIndexAsync(long page, long seasonType, string order, CancellationToken ct)
+    {
+        if (page < 1) page = 1;
+        var p = new Dictionary<string, string>
+        {
+            ["st"] = "1",
+            ["order"] = order,
+            ["season_version"] = "-1",
+            ["spoken_language_type"] = "-1",
+            ["area"] = "-1",
+            ["is_finish"] = "-1",
+            ["copyright"] = "-1",
+            ["season_status"] = "-1",
+            ["season_month"] = "-1",
+            ["year"] = "-1",
+            ["style_id"] = "-1",
+            ["sort"] = "0",
+            ["page"] = page.ToString(),
+            ["season_type"] = seasonType.ToString(),
+            ["pagesize"] = "24",
+            ["type"] = "1",
+        };
+
+        var data = await GetAsync("https://api.bilibili.com/pgc/season/index/result", p, RefererMain, ct)
+            .ConfigureAwait(false);
+        var outPage = new FeedPage { Cursor = (page + 1).ToString(), HasMore = data.Long("has_next") == 1 };
+        foreach (var it in data.Arr("list"))
+        {
+            var e = (JsonElement?)it;
+            var cover = e.Str("cover").Replace("http://", "https://");
+            outPage.Items.Add(new VideoCard
+            {
+                Kind = "bangumi",
+                SeasonId = e.Long("season_id"),
+                Epid = e.Prop("first_ep").Long("ep_id"),
+                Title = e.Str("title"),
+                Cover = J.AbsUrl(cover),
+                Desc = e.Str("index_show"),
+                Badge = e.Str("badge"),
+                Reason = e.Str("order"),
+                Score = e.Str("score"),
+                SubTitle = e.Str("subTitle"),
+            });
+        }
+        if (outPage.Items.Count == 0) outPage.HasMore = false;
+        return outPage;
+    }
+
+    public async Task<FeedPage> RegionAsync(long rid, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/newlist",
+            new Dictionary<string, string>
+            {
+                ["rid"] = rid.ToString(),
+                ["ps"] = "20",
+                ["pn"] = page.ToString(),
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        var outPage = new FeedPage { Cursor = (page + 1).ToString(), HasMore = data.Arr("archives").Count > 0 };
+        foreach (var it in data.Arr("archives")) outPage.Items.Add(Card(it));
+        return outPage;
+    }
+
+    private static readonly (long Id, string Name)[] ChannelTable =
+    {
+        (1, "动画"), (3, "音乐"), (4, "游戏"), (5, "娱乐"), (36, "知识"), (188, "科技"),
+        (119, "鬼畜"), (129, "舞蹈"), (181, "影视"), (160, "生活"), (211, "美食"),
+        (217, "动物"), (155, "时尚"), (223, "汽车"), (234, "运动"), (202, "资讯"),
+        (177, "纪录片"), (23, "电影"),
+    };
+
+    public async Task<List<Channel>> ChannelsAsync(CancellationToken ct = default)
+    {
+        List<Channel>? cached;
+        lock (_chMu) cached = _chCache;
+        if (cached is not null) return CloneChannels(cached);
+
+        var tasks = ChannelTable.Select(ch => LoadChannelAsync(ch.Id, ch.Name, ct)).ToArray();
+        var result = (await Task.WhenAll(tasks).ConfigureAwait(false)).ToList();
+
+        lock (_chMu) _chCache = result;
+        return CloneChannels(result);
+    }
+
+    private static List<Channel> CloneChannels(List<Channel> src)
+        => src.Select(c => new Channel { Id = c.Id, Name = c.Name, Cover = c.Cover, Count = c.Count }).ToList();
+
+    private async Task<Channel> LoadChannelAsync(long id, string name, CancellationToken ct)
+    {
+        var ch = new Channel { Id = id, Name = name };
+        try
+        {
+            var data = await GetAsync("https://api.bilibili.com/x/web-interface/newlist",
+                new Dictionary<string, string> { ["rid"] = id.ToString(), ["ps"] = "1", ["pn"] = "1" },
+                RefererMain, ct).ConfigureAwait(false);
+            var archives = data.Arr("archives");
+            if (archives.Count > 0) ch.Cover = J.AbsUrl(((JsonElement?)archives[0]).Str("pic"));
+            ch.Count = data.Prop("page").Long("count");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[bili] channel {id} failed: {ex.Message}");
+        }
+        return ch;
+    }
+
+    public async Task<List<HotWord>> HotWordsAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/search/square",
+            new Dictionary<string, string> { ["limit"] = "10" }, RefererMain, ct).ConfigureAwait(false);
+        var list = new List<HotWord>();
+        foreach (var it in data.Prop("trending").Arr("list"))
+        {
+            var e = (JsonElement?)it;
+            var keyword = e.Str("keyword");
+            list.Add(new HotWord
+            {
+                Keyword = keyword,
+                Name = e.StrOr("show_name", keyword),
+                Icon = J.AbsUrl(e.Str("icon")),
+            });
+        }
+        return list;
+    }
+
+    // -----------------------------------------------------------------------
+    // Search
+    // -----------------------------------------------------------------------
+
+    private static readonly Dictionary<string, string> SearchOrders = new()
+    {
+        [""] = "totalrank",
+        ["totalrank"] = "totalrank",
+        ["click"] = "click",
+        ["pubdate"] = "pubdate",
+        ["danmaku"] = "dm",
+        ["favorites"] = "stow",
+    };
+
+    private static string SearchOrder(string order)
+        => SearchOrders.TryGetValue(order, out var sort) && sort.Length > 0 ? sort : "totalrank";
+
+    public Task<SearchResult> SearchAsync(string keyword, int page, string order, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var p = new Dictionary<string, string>
+        {
+            ["search_type"] = "video",
+            ["keyword"] = keyword,
+            ["page"] = page.ToString(),
+            ["page_size"] = "30",
+            ["order"] = SearchOrder(order),
+        };
+        return SearchVideosAsync(p, ct);
+    }
+
+    private async Task<SearchResult> SearchVideosAsync(Dictionary<string, string> p, CancellationToken ct)
+    {
+        var page = int.TryParse(p.GetValueOrDefault("page", "1"), out var pg) ? pg : 1;
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/search/type", p, RefererSearch, ct)
+            .ConfigureAwait(false);
+        var outResult = new SearchResult
+        {
+            Page = page,
+            Total = data.Long("numResults"),
+            HasMore = data.Arr("result").Count > 0,
+        };
+        foreach (var it in data.Arr("result"))
+        {
+            var e = (JsonElement?)it;
+            outResult.Items.Add(new VideoCard
+            {
+                Kind = "video",
+                Bvid = e.Str("bvid"),
+                Aid = e.Long("aid"),
+                Title = StripTags(e.Str("title")),
+                Cover = J.AbsUrl(e.Str("pic")),
+                Desc = StripTags(e.Str("description")),
+                Duration = ParseDuration(e.Str("duration")),
+                Pubdate = e.Long("pubdate"),
+                Owner = new Owner { Mid = e.Long("mid"), Name = e.Str("author") },
+                Stat = new Stat
+                {
+                    View = e.Long("play"),
+                    Danmaku = e.Long("video_review"),
+                    Fav = e.Long("favorites"),
+                },
+            });
+        }
+        return outResult;
+    }
+
+    public async Task<SearchAll> SearchAllAsync(string keyword, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/search/all/v2",
+            new Dictionary<string, string> { ["keyword"] = keyword, ["page"] = page.ToString() }, RefererSearch, ct)
+            .ConfigureAwait(false);
+
+        var outResult = new SearchAll { Page = page, HasMore = page < 50 };
+        outResult.Counts.Total = data.Long("numResults");
+
+        long Count(string key) => data.Prop("pageinfo").Prop(key).Long("numResults");
+        outResult.Counts.Video = Count("video");
+        outResult.Counts.User = Count("bili_user");
+        outResult.Counts.Live = Count("live_room");
+        outResult.Counts.Article = Count("article");
+        outResult.Counts.Media = Count("media_ft");
+        outResult.Counts.Bangumi = Count("media_bangumi");
+
+        foreach (var group in data.Arr("result"))
+        {
+            var g = (JsonElement?)group;
+            switch (g.Str("result_type"))
+            {
+                case "video":
+                    foreach (var it in g.Arr("data"))
+                    {
+                        var e = (JsonElement?)it;
+                        outResult.Videos.Add(new VideoCard
+                        {
+                            Kind = "video",
+                            Bvid = e.Str("bvid"),
+                            Aid = e.Long("aid"),
+                            Title = StripTags(e.Str("title")),
+                            Cover = J.AbsUrl(e.Str("pic")),
+                            Desc = StripTags(e.Str("description")),
+                            Duration = ParseDuration(e.Str("duration")),
+                            Pubdate = e.Long("pubdate"),
+                            Owner = new Owner { Mid = e.Long("mid"), Name = e.Str("author") },
+                            Stat = new Stat
+                            {
+                                View = e.Long("play"),
+                                Danmaku = e.Long("video_review"),
+                                Fav = e.Long("favorites"),
+                            },
+                        });
+                    }
+                    break;
+
+                case "bili_user":
+                    foreach (var it in g.Arr("data"))
+                    {
+                        var u = (JsonElement?)it;
+                        outResult.Users.Add(new UserCard
+                        {
+                            Mid = u.Long("mid"),
+                            Name = StripTags(u.Str("uname")),
+                            Face = J.AbsUrl(u.Str("upic")),
+                            Sign = StripTags(u.Str("usign")),
+                            Fans = u.Long("fans"),
+                            Videos = u.Long("videos"),
+                            Level = u.Int("level"),
+                        });
+                    }
+                    break;
+
+                case "media_ft":
+                case "media_bangumi":
+                {
+                    var kind = g.Str("result_type") == "media_bangumi" ? "bangumi" : "cinema";
+                    foreach (var it in g.Arr("data"))
+                    {
+                        var m = (JsonElement?)it;
+                        var item = new SearchMedia
+                        {
+                            Kind = kind,
+                            Title = StripTags(m.Str("title")),
+                            OrgTitle = StripTags(m.Str("org_title")),
+                            Badge = m.Str("season_type_name"),
+                            SeasonId = m.Long("season_id"),
+                            Url = m.Str("url"),
+                            ButtonText = m.Str("button_text"),
+                            SeasonType = m.Long("season_type"),
+                            Eps = m.Int("ep_size"),
+                            Styles = m.Str("styles"),
+                            Areas = m.Str("areas"),
+                            IndexShow = m.Str("index_show"),
+                            PubTime = m.Long("pubtime"),
+                        };
+
+                        var score = m.Prop("media_score").Dbl("score");
+                        if (score > 0)
+                        {
+                            item.Score = score.ToString("0.0");
+                            item.ScoreUsers = m.Prop("media_score").Long("user_count");
+                        }
+                        foreach (var di in m.Arr("display_info"))
+                        {
+                            var text = ((JsonElement?)di).Str("text").Trim();
+                            if (text.Length > 0) item.Badges.Add(text);
+                        }
+
+                        var cover = J.AbsUrl(m.Str("cover"));
+                        if (cover.Length > 0) item.Cover = cover;
+                        if (item.Badge.Length == 0)
+                            item.Badge = kind == "cinema" ? "影视" : "番剧";
+
+                        var eps = m.Arr("eps");
+                        if (eps.Count > 0)
+                        {
+                            item.Cover = J.AbsUrl(((JsonElement?)eps[0]).Str("cover"));
+                            foreach (var epEl in eps.Take(20))
+                            {
+                                var ep = (JsonElement?)epEl;
+                                var name = ep.Str("button_text").Trim();
+                                if (name.Length == 0) name = ep.Str("index_title").Trim();
+                                if (name.Length == 0) continue;
+                                var vip = ep.Arr("badges").Any(b => ((JsonElement?)b).Str("text").Contains("会员"));
+                                item.EpsList.Add(new SearchMediaEp
+                                {
+                                    Title = name,
+                                    LongName = StripTags(ep.Str("long_title")),
+                                    Url = J.AbsUrl(ep.Str("url")),
+                                    Vip = vip,
+                                });
+                            }
+                        }
+
+                        var cv = m.Str("cv").Trim();
+                        if (cv.Length > 0)
+                        {
+                            var fields = cv.Split(new[] { '\n', '/' }, StringSplitOptions.RemoveEmptyEntries)
+                                .Take(3).ToList();
+                            item.Desc = string.Join(" / ", fields);
+                        }
+
+                        outResult.Medias.Add(item);
+                    }
+                    break;
+                }
+            }
+        }
+        return outResult;
+    }
+
+    public async Task<SearchResult> SearchLiveAsync(string keyword, int page, CancellationToken ct = default)
+    {
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/search/type",
+            new Dictionary<string, string>
+            {
+                ["search_type"] = "live_room",
+                ["keyword"] = keyword,
+                ["page"] = page.ToString(),
+                ["page_size"] = "24",
+            }, RefererSearch, ct).ConfigureAwait(false);
+
+        var outResult = new SearchResult
+        {
+            Page = page,
+            Total = data.Long("numResults"),
+            HasMore = data.Arr("result").Count > 0,
+        };
+        foreach (var it in data.Arr("result"))
+        {
+            var r = (JsonElement?)it;
+            outResult.Items.Add(new VideoCard
+            {
+                Kind = "live",
+                RoomId = r.Long("roomid"),
+                Title = StripTags(r.Str("title")),
+                Cover = J.AbsUrl(r.Str("cover")),
+                Owner = new Owner { Name = r.Str("uname"), Face = J.AbsUrl(r.Str("uface")) },
+                Stat = new Stat { View = r.Long("online") },
+                LiveStatus = r.Int("live_status"),
+                Badge = "直播",
+            });
+        }
+        return outResult;
+    }
+
+    public async Task<SearchResult> SearchArticlesAsync(string keyword, int page, CancellationToken ct = default)
+    {
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/search/type",
+            new Dictionary<string, string>
+            {
+                ["search_type"] = "article",
+                ["keyword"] = keyword,
+                ["page"] = page.ToString(),
+                ["page_size"] = "20",
+            }, RefererSearch, ct).ConfigureAwait(false);
+
+        var outResult = new SearchResult
+        {
+            Page = page,
+            Total = data.Long("numResults"),
+            HasMore = data.Arr("result").Count > 0,
+        };
+        foreach (var it in data.Arr("result"))
+        {
+            var a = (JsonElement?)it;
+            var card = new VideoCard
+            {
+                Kind = "article",
+                Aid = a.Long("id"),
+                Title = StripTags(a.Str("title")),
+                Desc = StripTags(a.Str("description")),
+                Pubdate = a.Long("pubdate"),
+                Owner = new Owner { Mid = a.Long("mid"), Name = a.Str("author") },
+                Stat = new Stat { View = a.Long("view"), Like = a.Long("like"), Reply = a.Long("reply") },
+                Badge = "专栏",
+            };
+            var images = a.StrList("image_urls");
+            if (images.Count > 0) card.Cover = J.AbsUrl(images[0]);
+            outResult.Items.Add(card);
+        }
+        return outResult;
+    }
+
+    public Task<SearchResult> SearchFilteredAsync(string keyword, int page, string order, long duration, long tid,
+        CancellationToken ct = default)
+    {
+        var p = new Dictionary<string, string>
+        {
+            ["search_type"] = "video",
+            ["keyword"] = keyword,
+            ["page"] = page.ToString(),
+            ["page_size"] = "30",
+            ["order"] = SearchOrder(order),
+        };
+        if (duration > 0) p["duration"] = duration.ToString();
+        if (tid > 0) p["tids"] = tid.ToString();
+        return SearchVideosAsync(p, ct);
+    }
+
+    public async Task<List<UserCard>> SearchUsersAsync(string keyword, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/search/type",
+            new Dictionary<string, string>
+            {
+                ["search_type"] = "bili_user",
+                ["keyword"] = keyword,
+                ["page"] = page.ToString(),
+                ["page_size"] = "20",
+            }, RefererSearch, ct).ConfigureAwait(false);
+
+        var list = new List<UserCard>();
+        foreach (var it in data.Arr("result"))
+        {
+            var u = (JsonElement?)it;
+            list.Add(new UserCard
+            {
+                Mid = u.Long("mid"),
+                Name = StripTags(u.Str("uname")),
+                Face = J.AbsUrl(u.Str("upic")),
+                Sign = StripTags(u.Str("usign")),
+                Fans = u.Long("fans"),
+                Videos = u.Long("videos"),
+                Level = u.Int("level"),
+            });
+        }
+        return list;
+    }
+
+    // -----------------------------------------------------------------------
+    // Watch history
+    // -----------------------------------------------------------------------
+
+    public Task<FeedPage> WatchHistoryAsync(long max, long viewAt, CancellationToken ct = default)
+        => WatchHistoryBusinessAsync("", 20, max, viewAt, ct);
+
+    public async Task<FeedPage> WatchHistoryBusinessAsync(string business, long ps, long max, long viewAt,
+        CancellationToken ct = default)
+    {
+        var want = business is "archive" or "pgc" or "live" or "article" ? business : "";
+        var curMax = max;
+        var curView = viewAt;
+        var outPage = new FeedPage();
+        var pages = want.Length > 0 ? 5 : 1;
+
+        for (var page = 0; page < pages; page++)
+        {
+            JsonElement data;
+            try
+            {
+                data = await GetAsync("https://api.bilibili.com/x/web-interface/history/cursor",
+                    new Dictionary<string, string>
+                    {
+                        ["max"] = curMax.ToString(),
+                        ["view_at"] = curView.ToString(),
+                        ["business"] = business,
+                        ["ps"] = ps.ToString(),
+                    }, RefererMain, ct).ConfigureAwait(false);
+            }
+            catch (BiliException) when (page > 0)
+            {
+                break;
+            }
+
+            var list = data.Arr("list");
+            foreach (var it in list)
+            {
+                var e = (JsonElement?)it;
+                // The cursor endpoint puts video identifiers inside "history", not at the item root.
+                // Read those first and retain the root as a fallback for older response shapes.
+                var h = e.Prop("history");
+                var oid = h.Long("oid");
+                var bvid = h.Str("bvid");
+                if (bvid.Length == 0) bvid = e.Str("bvid");
+                var cid = h.Long("cid");
+                if (cid <= 0) cid = e.Long("cid");
+                var biz = h.Str("business");
+                if (biz.Length == 0) biz = e.Str("business");
+                if (biz.Length == 0 && bvid.Length > 0) biz = "archive";
+                var deleteTarget = oid > 0 ? oid : e.Long("kid");
+                var card = new VideoCard
+                {
+                    Kind = "video",
+                    Bvid = bvid,
+                    Aid = oid > 0 ? oid : e.Long("aid"),
+                    Cid = cid,
+                    Title = e.Str("title"),
+                    Cover = J.AbsUrl(e.Str("cover")),
+                    Duration = e.Long("duration"),
+                    Pubdate = e.Long("view_at"),
+                    Owner = new Owner { Mid = e.Long("author_mid"), Name = e.Str("author_name") },
+                    Progress = e.Long("progress"),
+                    HistoryKid = biz.Length > 0 && deleteTarget > 0 ? biz + "_" + deleteTarget : "",
+                };
+
+                switch (biz)
+                {
+                    case "live":
+                        card.Kind = "live";
+                        card.RoomId = oid;
+                        card.Bvid = "";
+                        card.Duration = 0;
+                        card.LiveStatus = e.Int("live_status");
+                        break;
+                    case "article":
+                        card.Kind = "article";
+                        card.Aid = oid;
+                        card.Bvid = "";
+                        card.Cid = 0;
+                        break;
+                    case "pgc":
+                        card.Kind = "bangumi";
+                        card.Epid = h.Long("epid");
+                        if (card.Epid <= 0) card.Epid = oid;
+                        card.Bvid = "";
+                        card.Cid = 0;
+                        var season = SeasonFromUri(e.Str("uri"));
+                        if (season > 0) card.SeasonId = season;
+                        break;
+                }
+
+                if (want.Length == 0 || MatchHistoryKind(card, want)) outPage.Items.Add(card);
+            }
+
+            curMax = data.Prop("cursor").Long("max");
+            curView = data.Prop("cursor").Long("view_at");
+            if (list.Count == 0 || curMax <= 0 || outPage.Items.Count >= ps) break;
+        }
+
+        outPage.Cursor = curMax + ":" + curView;
+        outPage.HasMore = curMax > 0;
+        return outPage;
+    }
+
+    private static bool MatchHistoryKind(VideoCard v, string want) => want switch
+    {
+        "archive" => v.Kind is "video" or "bangumi" or "cinema",
+        "pgc" => v.Kind is "bangumi" or "cinema",
+        _ => v.Kind == want,
+    };
+
+    private static long SeasonFromUri(string uri)
+    {
+        var idx = uri.IndexOf("/ss", StringComparison.Ordinal);
+        if (idx < 0) return 0;
+        var sb = new System.Text.StringBuilder();
+        for (var i = idx + 3; i < uri.Length; i++)
+        {
+            if (!char.IsAsciiDigit(uri[i])) break;
+            sb.Append(uri[i]);
+        }
+        return sb.Length > 0 ? J.ParseLong(sb.ToString()) : 0;
+    }
+
+    // -----------------------------------------------------------------------
+    // Text helpers
+    // -----------------------------------------------------------------------
+
+    internal static string StripTags(string s)
+    {
+        if (s.Length == 0) return s;
+        var sb = new System.Text.StringBuilder(s.Length);
+        var inTag = false;
+        foreach (var r in s)
+        {
+            switch (r)
+            {
+                case '<':
+                    inTag = true;
+                    break;
+                case '>':
+                    inTag = false;
+                    break;
+                default:
+                    if (!inTag) sb.Append(r);
+                    break;
+            }
+        }
+        return sb.ToString().Replace("&amp;", "&");
+    }
+
+    internal static long ParseDuration(string s)
+    {
+        long total = 0;
+        foreach (var part in s.Trim().Split(':'))
+        {
+            if (!long.TryParse(part.Trim(), out var n)) return 0;
+            total = total * 60 + n;
+        }
+        return total;
+    }
+
+}

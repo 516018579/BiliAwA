@@ -1,0 +1,175 @@
+/* ---------- settings page additions ---------- */
+
+/* The Go settings page used <input type="range"> and <textarea>; AwAUI only
+   ships text inputs, so these rules give the numeric sliders and the
+   multi-line keyword editors their shape. Everything else lives in app.css. */
+
+.hint {
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* slider: accent track + editable numeric value */
+
+.range-ctl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 250px;
+  max-width: 100%;
+}
+
+.range-ctl .range-track {
+  position: relative;
+  flex: 1;
+  min-width: 56px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+
+.range-ctl .range-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  transition: width 0.18s var(--ease);
+}
+
+.range-ctl .range-num {
+  width: 58px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.range-ctl .range-num:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.range-ctl .range-suffix {
+  min-width: 26px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* keyword / regex / UID lists (textarea replacement) */
+
+.field.field-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.field.field-stack .control {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.field.field-stack .control .row {
+  flex-wrap: wrap;
+}
+
+.tlist .text-input {
+  width: 100%;
+}
+
+.tlist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tlist-chips .chip {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+/* accent picker */
+
+.accent-ctl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.accent-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.accent-preview-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.accent-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.accent-custom {
+  width: 112px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.accent-custom:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* CDN results are appended under the test row, like the Go page */
+
+.cdn-test + .speed-list {
+  margin-top: 16px;
+}
+
+.cdn-row .chk {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+/* Selected CDN row highlight (kept local so it always wins over app.css). */
+.cdn-row.active {
+  border-color: var(--accent-a45);
+  background: var(--accent-soft);
+}

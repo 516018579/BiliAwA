@@ -1,0 +1,380 @@
+<div class="chat-panel">
+  <div class="chat-head">
+    <span>
+      <Icon Document="@Icons.Get("Radio")" Size="13px" />
+      <text>弹幕</text>
+    </span>
+    <span class="online">
+      <Icon Document="@Icons.Get("Users")" Size="12px" />
+      <text>@Fmt.Count(_online.Value)</text>
+    </span>
+  </div>
+  <div class="chat-list" @ref="_list">
+    @foreach (var line in _lines.Value)
+    {
+      var m = line.Msg;
+      if (m.Kind == "superchat")
+      {
+        <div class="sc" @key="line.Key">
+          <div class="sc-head">
+            <img src="@Fmt.Face(m.Face)" alt="" />
+            <text class="t-b">@m.Uname</text>
+            <span>¥@m.Price</span>
+          </div>
+          <text class="t-p">@m.Text</text>
+        </div>
+      }
+      else
+      {
+        <div class="chat-line" @key="line.Key">
+          @if (!string.IsNullOrEmpty(m.Face))
+          {
+            <img src="@Fmt.Face(m.Face)" alt="" />
+          }
+          @if (!string.IsNullOrEmpty(m.Medal))
+          {
+            <span class="medal">@m.Medal</span>
+          }
+          <text class="@(m.IsAdmin ? "t-b admin" : "t-b")">@m.Uname</text>
+          @if (m.Sticker is not null)
+          {
+            <img class="live-sticker" src="@m.Sticker.Url" alt="@m.Text" title="@m.Text"
+                 style="@($"width:{StickerW(m.Sticker)}px;height:{StickerH}px")" />
+          }
+          else
+          {
+            <div class="txt live-txt">
+              @foreach (var part in LiveEmotes.Split(m))
+              {
+                if (part.Emote is { } emote)
+                {
+                  <img class="live-emote" src="@emote.Url" alt="@part.Text" title="@part.Text"
+                       style="@($"width:{ImgW(emote, 24)}px;height:{ImgH(emote, 24)}px")" />
+                }
+                else
+                {
+                  <span class="live-txt-piece">@part.Text</span>
+                }
+              }
+            </div>
+          }
+        </div>
+      }
+    }
+    @if (_lines.Value.Count == 0)
+    {
+      <text class="t-p hint">@(_loggedIn ? "还没有弹幕，稍等片刻…" : "未登录时直播弹幕会被大幅限流，扫码登录后可见完整弹幕…")</text>
+    }
+  </div>
+  @if (!_followTail)
+  {
+    <AwAUI.UI.Button class="btn-el chat-jump" @onclick="JumpToLatest"><text>回到最新</text></AwAUI.UI.Button>
+  }
+
+  <div class="chat-send">
+    <input class="chat-input" value="@_draft.Value"
+           placeholder="@(_loggedIn ? "发个弹幕见证当下…" : "登录后发弹幕")"
+           @oninput="@(e => OnInput(e))"
+           @onkeydown="@(e => OnKey(e))"
+           @onsubmit="@(e => _ = SendAsync())" />
+    <AwAUI.UI.Button class="btn-el chat-send-btn" Disabled="@(_sending.Value || string.IsNullOrWhiteSpace(_draft.Value))" @onclick="@(() => _ = SendAsync())">
+      @if (_sending.Value)
+      {
+        <span class="spin">
+          <Icon Document="@Icons.Get("Loader2")" Size="13px" />
+        </span>
+      }
+      else
+      {
+        <text>发送</text>
+      }
+    </AwAUI.UI.Button>
+  </div>
+</div>
+
+@code {
+    // Port of the ChatPanel inside BiliGo src/pages/Live.tsx: socket lines capped at 240,
+    // sticky-follow scrolling, superchat blocks and the danmaku composer.
+    private const int MaxChat = 240;
+    private const int MaxDraft = 20;
+
+    private sealed record Line(string Key, LiveMsg Msg);
+    private static double ImgW(LiveEmote e, double limit) => Math.Round(limit * e.Width / Math.Max(1, Math.Max(e.Width, e.Height)), 2);
+
+    private static double ImgH(LiveEmote e, double limit) => Math.Round(limit * e.Height / Math.Max(1, Math.Max(e.Width, e.Height)), 2);
+
+    // Picture danmaku in the list use a compact 32px-high baseline so they sit
+    // alongside chat text instead of dominating it. Width follows the provider's
+    // nominal aspect ratio, so wide badges stay wide and squares stay square.
+    // The player overlay keeps its larger independent 60px sticker size.
+    private const double StickerH = 32;
+
+    private static double StickerW(LiveEmote e)
+    {
+        var ratio = Math.Clamp(e.Width / (double)Math.Max(1, e.Height), 0.2, 4.0);
+        return Math.Round(StickerH * ratio, 2);
+    }
+
+    private readonly State<List<Line>> _lines = new(new List<Line>());
+    private readonly State<long> _online = new(0);
+    private readonly State<string> _draft = new("");
+    private readonly State<bool> _sending = new(false);
+
+    private readonly List<Line> _pending = new();
+    private readonly Ref<Element> _list = new();
+
+    private Timer? _timer;
+    private SynchronizationContext? _sync;
+    private long _roomId;
+    private int _seq;
+    // Stay pinned to the newest danmaku until the reader deliberately scrolls up.
+    private const double BottomSnap = 60;
+    private const double OffsetEpsilon = 0.5;
+    private bool _followTail = true;
+    private bool _syncingTail;
+    private bool _pinPending;
+    private double _lastOffsetY = double.NaN;
+    private UIRoot? _layoutRoot;
+    private ScrollController? _scroll;
+    private bool _subscribed;
+
+    private static bool _loggedIn => AppState.Auth.Value.LoggedIn;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        _roomId = RoomIdFromRoute();
+        if (_roomId <= 0) return;
+        Router.Changed += OnRouteChanged;
+        AppServices.LiveMessage += OnLiveMessage;
+        AppState.AuthChanged += OnAuthChanged;
+        _subscribed = true;
+        _sync = SynchronizationContext.Current;
+        _ = StartChatAsync(_roomId);
+        _timer = new Timer(_ => Tick(), null, 150, 150);
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        BindScroll(null);
+        if (_subscribed)
+        {
+            AppServices.LiveMessage -= OnLiveMessage;
+            AppState.AuthChanged -= OnAuthChanged;
+            _subscribed = false;
+        }
+        Router.Changed -= OnRouteChanged;
+        _timer?.Dispose();
+        _timer = null;
+        if (_roomId > 0) AppServices.Bili.LiveStopChat(_roomId);
+        base.OnUnmount();
+    }
+
+    private static long RoomIdFromRoute()
+    {
+        var part = Router.Current.Value.Part(1);
+        return long.TryParse(part, out var id) ? id : 0;
+    }
+
+    private async Task StartChatAsync(long roomId)
+    {
+        try
+        {
+            await AppServices.Bili.LiveStartChat(roomId);
+        }
+        catch
+        {
+            // the panel still shows what it can; ChatPanel.tsx swallows this too
+        }
+    }
+
+    private void OnRouteChanged()
+    {
+        var next = RoomIdFromRoute();
+        if (next == _roomId) return;
+        var prev = _roomId;
+        _roomId = next;
+        if (prev > 0) AppServices.Bili.LiveStopChat(prev);
+        lock (_pending) _pending.Clear();
+        _lines.Value = new List<Line>();
+        _online.Value = 0;
+        _followTail = true;
+        _syncingTail = true;
+        _pinPending = true;
+        Invalidate();
+        if (next > 0) _ = StartChatAsync(next);
+    }
+
+    private void OnAuthChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void OnLiveMessage(LiveMsg msg)
+    {
+        if (msg.Kind == "gift") return;
+        if (msg.Kind == "online")
+        {
+            if (msg.Online != _online.Value) _online.Value = msg.Online;
+            return;
+        }
+        // ChatPanel.tsx keys a line by msg.id, falling back to a per-mount sequence.
+        var key = string.IsNullOrEmpty(msg.Id) ? $"m{_seq++}" : msg.Id;
+        lock (_pending) _pending.Add(new Line(key, msg));
+    }
+
+    // Messages can arrive dozens of times per second; batch them on a 150 ms tick so the
+    // chat list re-renders at a sane rate (the React version re-renders per message).
+    private void Tick()
+    {
+        // The batch and the scroll happen on the UI thread when the framework has one.
+        if (_sync is not null && SynchronizationContext.Current != _sync)
+        {
+            _sync.Post(_ => Flush(), null);
+            return;
+        }
+        Flush();
+    }
+
+    private void Flush()
+    {
+        List<Line>? batch = null;
+        lock (_pending)
+        {
+            if (_pending.Count > 0)
+            {
+                batch = new List<Line>(_pending);
+                _pending.Clear();
+            }
+        }
+        if (batch is not null)
+        {
+            var next = new List<Line>(_lines.Value.Count + batch.Count);
+            next.AddRange(_lines.Value);
+            next.AddRange(batch);
+            if (next.Count > MaxChat) next.RemoveRange(0, next.Count - MaxChat);
+            _lines.Value = next;
+            // The batch is only measured after layout; pin from LayoutCompleted.
+            _syncingTail = true;
+            _pinPending = true;
+        }
+    }
+
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!IsMounted) return;
+        BindScroll(_list.Current?.ScrollController);
+        // Only batches ask for a pin. Pinning on every layout would stomp on a wheel
+        // gesture before its ScrollEvent reached OnScrolled.
+        if (_pinPending)
+        {
+            _pinPending = false;
+            if (_scroll is { } ctl && _followTail) PinBottom(ctl);
+            _syncingTail = false;
+        }
+    }
+
+    private void BindScroll(ScrollController? next)
+    {
+        if (ReferenceEquals(_scroll, next)) return;
+        if (_scroll is not null) _scroll.Scrolled -= OnScrolled;
+        _scroll = next;
+        _lastOffsetY = double.NaN;
+        if (_scroll is not null)
+        {
+            _scroll.Scrolled += OnScrolled;
+            _lastOffsetY = _scroll.OffsetY;
+        }
+    }
+
+    // ScrollEvent has no notion of origin, so compare positions. Growing or pruning
+    // the capped list can clamp the offset while a batch is being laid out; that echo
+    // is not the reader scrolling away. A genuine upward move is the only thing that
+    // releases tail-follow, and only moving back down can resume it.
+    private void OnScrolled(ScrollEvent e)
+    {
+        if (!IsMounted || _scroll is not { } ctl) return;
+        var y = e.Offset.Y;
+        var previous = _lastOffsetY;
+        _lastOffsetY = y;
+        if (double.IsNaN(previous)) return;
+        var dy = y - previous;
+        var gap = Math.Max(0, ctl.MaxOffset.Y - y);
+        if (dy < -OffsetEpsilon)
+        {
+            if (_followTail && !_syncingTail && gap > OffsetEpsilon)
+            {
+                _followTail = false;
+                Invalidate();
+            }
+            return;
+        }
+        if (!_followTail && dy >= 0 && gap <= BottomSnap)
+        {
+            _followTail = true;
+            _pinPending = true;
+            Invalidate();
+            PinBottom(ctl);
+        }
+    }
+
+    private void PinBottom(ScrollController ctl)
+    {
+        var target = Math.Max(0, ctl.MaxOffset.Y);
+        if (Math.Abs(ctl.OffsetY - target) > 0.25) ctl.JumpTo(0, target);
+        _lastOffsetY = target;
+    }
+
+    private void JumpToLatest()
+    {
+        _followTail = true;
+        _pinPending = true;
+        Invalidate();
+        if (_scroll is { } ctl) PinBottom(ctl);
+    }
+
+    private void OnInput(InputEvent e)
+    {
+        var v = e.Value ?? "";
+        _draft.Value = v.Length > MaxDraft ? v[..MaxDraft] : v;
+    }
+
+    private void OnKey(KeyEvent e)
+    {
+        if (Keys.IsPlainEnter(e)) _ = SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        var text = _draft.Value.Trim();
+        if (text.Length == 0 || _sending.Value) return;
+        if (!_loggedIn)
+        {
+            AppState.Toast("登录后才能发送弹幕");
+            return;
+        }
+        if (_roomId <= 0) return;
+
+        _sending.Value = true;
+        try
+        {
+            await AppServices.Bili.LiveSendDanmaku(_roomId, text);
+            _draft.Value = "";
+            _followTail = true;
+            _pinPending = true;
+            Invalidate();
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "弹幕发送失败" : ex.Message);
+        }
+        finally
+        {
+            _sending.Value = false;
+        }
+    }
+}

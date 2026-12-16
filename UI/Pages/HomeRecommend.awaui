@@ -1,0 +1,80 @@
+@if (Feed.Initial)
+{
+  <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" />
+}
+else if (Feed.Error.Length > 0)
+{
+  <div class="state">
+    <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+    <div class="t-h3">推荐拉取失败</div>
+    <div class="hint">@Feed.Error</div>
+    <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+  </div>
+}
+else if (Feed.Items.Count == 0)
+{
+  <div class="state">
+    <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+    <div class="t-h3">这里还很安静</div>
+    <div class="hint">推荐流空空如也，稍后再刷新看看</div>
+  </div>
+}
+else
+{
+  var shown = Feed.Items;
+  var heroCount = Settings.Recommend.HideHero ? 0 : Math.Min(5, shown.Count);
+  @if (heroCount > 0)
+  {
+    <HomeHero Items="@shown.GetRange(0, heroCount)" />
+  }
+  <div class="grid">
+    @for (var i = heroCount; i < shown.Count; i++)
+    {
+      var v = shown[i];
+      <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
+        <VideoTile Card="@v" Index="@(i - heroCount)" @key="@($"{v.Bvid}{i}")" />
+      </div>
+    }
+  </div>
+  <HomePagerFooter Pager="_pager" OnMore="LoadMore" />
+}
+
+@code {
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+    private string _cursor = "";
+
+    private SettingsModel Settings => AppState.Settings.Value;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        HomeRefresh.Bumped += Load;
+        Load();
+    }
+
+    protected override void OnUnmount()
+    {
+        HomeRefresh.Bumped -= Load;
+        base.OnUnmount();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void Load()
+    {
+        _cursor = "";
+        Feed.Reset(async page =>
+        {
+            var res = await AppServices.Bili.Recommend(page == 1 ? "" : _cursor, page == 1);
+            _cursor = res.Cursor;
+            return new PageResult<VideoCard>(FeedFilter.Visible(res.Items, Settings), res.HasMore);
+        });
+    }
+
+    private void LoadMore() => Feed.More();
+}

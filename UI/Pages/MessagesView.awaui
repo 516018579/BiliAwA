@@ -1,0 +1,1491 @@
+@* Message center: private conversations, replies, mentions and likes. *@
+<div class="page msg-page">
+  @if (!AppState.Auth.Value.LoggedIn)
+  {
+    <div class="state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("MessageSquare")" Size="24px" />
+      </div>
+      <text class="t-h3">登录后查看私信</text>
+      <text class="t-p">扫码登录即可同步你的私信、回复和互动通知。</text>
+      <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => AppState.LoginOpen.Value = true)">扫码登录</AwAUI.UI.Button>
+    </div>
+  }
+  else
+  {
+    <div class="msg-center">
+      <div class="msg-topbar">
+        <div class="msg-tabs">
+          @foreach (var tab in _tabs)
+          {
+            var k = tab.Key;
+            <AwAUI.UI.Button class="@("btn-el msg-tab" + (_category.Value == k ? " active" : ""))" @onclick="@(() => SwitchTab(k))">
+              <Icon Document="@Icons.Get(tab.Icon)" Size="14px" />
+              <text>@tab.Label</text>
+              @if (CountFor(k) > 0)
+              {
+                <span class="msg-count">@(CountFor(k) > 99 ? "99+" : CountFor(k).ToString())</span>
+              }
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <AwAUI.UI.Button class="btn-el btn ghost small msg-readall" title="把所有私信和互动通知标为已读" Disabled="@_readingAll.Value" @onclick="@(() => _ = ReadAllAsync())">
+          <Icon Document="@Icons.Get("CheckCheck")" Size="14px" />
+          <text>@(_readingAll.Value ? "处理中…" : "全部已读")</text>
+        </AwAUI.UI.Button>
+      </div>
+
+      @if (_category.Value == "chat")
+      {
+        <div class="msg-wrap">
+          <div class="msg-side">
+            @if (_sessions.Value is null)
+            {
+              @foreach (var i in _sk4)
+              {
+                <div class="sk line" style="height: 12px; margin: 12px" @key="i"></div>
+              }
+            }
+            else if (_sessionError.Value.Length > 0)
+            {
+              <div class="msg-error">
+                <text class="t-p">@_sessionError.Value</text>
+                <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = LoadSessionsAsync(true))">重试</AwAUI.UI.Button>
+              </div>
+            }
+            else if (_sessions.Value.Count == 0)
+            {
+              <text class="t-p msg-empty">还没有会话</text>
+            }
+            else
+            {
+              @foreach (var s in _sessions.Value)
+              {
+                <AwAUI.UI.Button class="@("btn-el msg-session" + (_active.Value == s.Id ? " active" : ""))" @key="s.Id" @onclick="@(() => _ = SelectSessionAsync(s.Id))">
+                  @if (s.Face.Length > 0)
+                  {
+                    <img src="@Fmt.Face(s.Face)" alt="" />
+                  }
+                  else
+                  {
+                    <span class="msg-session-face"><Icon Document="@Icons.Get("UserRound")" Size="18px" /></span>
+                  }
+                  <div class="meta">
+                    <div class="top">
+                      <text class="t-b">@Title(s)</text>
+                      <span>@Fmt.Ago(s.Timestamp)</span>
+                    </div>
+                    <text class="msg-last">@(string.IsNullOrWhiteSpace(s.LastMsg) ? "（无消息）" : Fmt.Fit(s.LastMsg, 46))</text>
+                  </div>
+                  @if (s.Unread > 0)
+                  {
+                    <span class="badge">@(s.Unread > 99 ? "99+" : s.Unread.ToString())</span>
+                  }
+                </AwAUI.UI.Button>
+              }
+            }
+          </div>
+
+          <div class="msg-main">
+            @if (Current is not null)
+            {
+              <div class="msg-head">
+                @if (Current!.Face.Length > 0)
+                {
+                  <img src="@Fmt.Face(Current!.Face)" alt="" />
+                }
+                else
+                {
+                  <span class="msg-head-face"><Icon Document="@Icons.Get("UserRound")" Size="16px" /></span>
+                }
+                <text class="t-b">@Title(Current)</text>
+                <span class="hint">UID @Current.Id</span>
+                <span class="msg-head-state">
+                  <Icon Document="@Icons.Get("CheckCheck")" Size="12px" />
+                  <text>打开会话即已读</text>
+                </span>
+              </div>
+            }
+
+            <div class="msg-body" @ref="_body">
+              @if (_chatError.Value.Length > 0)
+              {
+                <div class="state small">
+                  <div class="icon">
+                    <Icon Document="@Icons.Get("WifiOff")" Size="20px" />
+                  </div>
+                  <text class="t-p">@_chatError.Value</text>
+                  <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = SelectSessionAsync(_active.Value, true))">重试</AwAUI.UI.Button>
+                </div>
+              }
+              else if (_loadingChat.Value && _messages.Value is null)
+              {
+                <div class="state small">
+                  <div class="icon">
+                    <Icon Document="@Icons.Get("Loader2")" Size="20px" />
+                  </div>
+                  <text class="t-p">加载中…</text>
+                </div>
+              }
+              else if (Messages.Count == 0)
+              {
+                <div class="state small">
+                  <text class="t-p">@(_active.Value == 0 ? "选择一个会话开始聊天" : "暂无消息记录")</text>
+                </div>
+              }
+              else
+              {
+                @foreach (var m in Messages)
+                {
+                  var key = m.Id.ToString() + '-' + m.Timestamp + '-' + m.Type;
+                  if (m.Revoked)
+                  {
+                    <div class="msg-system" @key="key">
+                      <span class="msg-tip">@(m.Mine ? "你撤回了一条消息" : "对方撤回了一条消息")</span>
+                    </div>
+                  }
+                  else if (m.Type == 18)
+                  {
+                    <div class="msg-system" @key="key">
+                      <span class="msg-tip">@m.Content</span>
+                    </div>
+                  }
+                  else if (m.Type == 10)
+                  {
+                    <div class="msg-notice-row" @key="key">
+                      <div class="bubble msg-notice">
+                        <div class="msg-notice-head">
+                          <div class="msg-notice-icon"><Icon Document="@Icons.Get("Mail")" Size="15px" /></div>
+                          <text class="t-b">@(m.Title.Length > 0 ? m.Title : "系统通知")</text>
+                        </div>
+                        @if (m.Content.Length > 0)
+                        {
+                          <div class="rich-body">
+                            @foreach (var line in RichLines(m))
+                            {
+                              <div class="rich-line">
+                                @foreach (var piece in line.Pieces)
+                                {
+                                  if (piece.Emote is { } em)
+                                  {
+                                    <img class="msg-emote" src="@em.Url" style="@EmoteStyle(em)" alt="@piece.Text" title="@piece.Text" />
+                                  }
+                                  else if (piece.Href is { Length: > 0 } href)
+                                  {
+                                    <text class="rich-chunk rich-link" @onclick="@(() => OpenUrl(href))">@piece.Text</text>
+                                  }
+                                  else
+                                  {
+                                    <text class="rich-chunk">@RichDisplayText(piece.Text)</text>
+                                  }
+                                }
+                              </div>
+                            }
+                          </div>
+                        }
+                        @if (m.Details.Count > 0)
+                        {
+                          <div class="msg-notice-details">
+                            @foreach (var row in m.Details)
+                            {
+                              <div class="msg-notice-detail">
+                                <span class="msg-detail-label">@row.Label</span>
+                                <span class="msg-detail-value">@row.Value</span>
+                              </div>
+                            }
+                          </div>
+                        }
+                        @if (m.Actions.Count > 0)
+                        {
+                          <div class="msg-notice-actions">
+                            @foreach (var action in m.Actions)
+                            {
+                              <AwAUI.UI.Button class="btn-el msg-link-btn msg-link-primary" @onclick="@(() => OpenUrl(action.Url))">
+                                <text>@action.Label</text>
+                                <Icon Document="@Icons.Get("ExternalLink")" Size="12px" />
+                              </AwAUI.UI.Button>
+                            }
+                          </div>
+                        }
+                      </div>
+                      <span class="msg-notice-time">@Fmt.DateTime(m.Timestamp)</span>
+                    </div>
+                  }
+                  else
+                  {
+                    <div class="@("bubble-row" + (m.Mine ? " mine" : "") + (m.ImageUrl.Length > 0 ? " media-row" : ""))" @key="key">
+                      @if (!m.Mine)
+                      {
+                        @if (m.Face.Length > 0 || (Current is not null && Current.Face.Length > 0))
+                        {
+                          <img class="msg-avatar" src="@Fmt.Face(m.Face.Length > 0 ? m.Face : Current?.Face ?? "")" alt="" />
+                        }
+                        else
+                        {
+                          <span class="msg-avatar msg-avatar-empty"><Icon Document="@Icons.Get("UserRound")" Size="15px" /></span>
+                        }
+                      }
+                      <div class="msg-stack">
+                      <div class="@(IsBareImage(m) ? "msg-media-bare" : "bubble" + (m.ImageUrl.Length > 0 && m.Content.Length == 0 && m.Card is null ? " media-bubble" : "") + (m.Failed ? " failed" : ""))">
+                        @if (m.Type == 1 && m.Content.Length > 0)
+                        {
+                          <div class="rich-body">
+                            @foreach (var line in RichLines(m))
+                            {
+                              <div class="rich-line">
+                                @foreach (var piece in line.Pieces)
+                                {
+                                  if (piece.Emote is { } em)
+                                  {
+                                    <img class="msg-emote" src="@em.Url" style="@EmoteStyle(em)" alt="@piece.Text" title="@piece.Text" />
+                                  }
+                                  else if (piece.Href is { Length: > 0 } href)
+                                  {
+                                    <text class="rich-chunk rich-link" @onclick="@(() => OpenUrl(href))">@piece.Text</text>
+                                  }
+                                  else
+                                  {
+                                    <text class="rich-chunk">@RichDisplayText(piece.Text)</text>
+                                  }
+                                }
+                              </div>
+                            }
+                          </div>
+                        }
+                        @if (m.ImageUrl.Length > 0)
+                        {
+                          <img class="msg-media" src="@m.ImageUrl" style="@ImageStyle(m)" alt="私信图片" title="点击查看原图" loading="lazy" @onclick="@(() => OpenUrl(m.ImageUrl))" />
+                        }
+                        @if (m.Card is not null)
+                        {
+                          var card = m.Card;
+                          <div class="@("msg-card" + (card.Url.Length > 0 ? " clickable" : ""))" @onclick="@(() => OpenUrl(card.Url))">
+                            @if (card.Cover.Length > 0)
+                            {
+                              <img class="msg-card-cover" src="@Fmt.Img(card.Cover, 480)" alt="" loading="lazy" />
+                            }
+                            <div class="msg-card-body">
+                              @if (card.Title.Length > 0)
+                              {
+                                <text class="t-b msg-card-title">@card.Title</text>
+                              }
+                              @if (card.Desc.Length > 0)
+                              {
+                                <div class="msg-card-desc">@card.Desc</div>
+                              }
+                              @foreach (var row in card.Rows)
+                              {
+                                <div class="msg-notice-detail">
+                                  <span class="msg-detail-label">@row.Label</span>
+                                  <span class="msg-detail-value">@row.Value</span>
+                                </div>
+                              }
+                              @if (card.Url.Length > 0)
+                              {
+                                <span class="msg-card-go">
+                                  <text>@(card.Action.Length > 0 ? card.Action : "查看详情")</text>
+                                  <Icon Document="@Icons.Get("ExternalLink")" Size="11px" />
+                                </span>
+                              }
+                            </div>
+                          </div>
+                        }
+                        @if (m.Failed)
+                        {
+                          <span class="msg-failed">发送失败</span>
+                        }
+                        @if (m.AutoReply)
+                        {
+                          <span class="msg-auto">自动回复</span>
+                        }
+                      </div>
+                      <span class="msg-time">@Fmt.DateTime(m.Timestamp)@(m.Id < 0 ? " · 发送中…" : "")</span>
+                      </div>
+                    </div>
+                  }
+                }
+              }
+            </div>
+
+
+            @if (_pickerOpen.Value)
+            {
+              <div class="msg-emote-pop">
+                <div class="msg-emote-head">
+                  <text class="t-b">表情</text>
+                  <span class="msg-emote-hint">@(_emoteError.Value.Length > 0 ? _emoteError.Value : "点击表情插入到输入框")</span>
+                  <AwAUI.UI.Button class="btn-el msg-emote-close" title="关闭表情面板" @onclick="@(() => _pickerOpen.Value = false)">
+                    <Icon Document="@Icons.Get("X")" Size="14px" />
+                  </AwAUI.UI.Button>
+                </div>
+                @if (_emoteLoading.Value)
+                {
+                  <div class="msg-emote-empty">正在加载表情…</div>
+                }
+                else if (_emotePacks.Value.Count == 0)
+                {
+                  <div class="msg-emote-empty">
+                    <text>@(_emoteError.Value.Length > 0 ? _emoteError.Value : "暂无可用表情")</text>
+                    <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = LoadEmotesAsync(true))">重试</AwAUI.UI.Button>
+                  </div>
+                }
+                else
+                {
+                  <div class="msg-emote-packs">
+                    @foreach (var pack in _emotePacks.Value)
+                    {
+                      var packId = pack.Id;
+                      <AwAUI.UI.Button class="@("btn-el msg-emote-pack" + (ActivePack?.Id == pack.Id ? " active" : ""))" @key="pack.Id" @onclick="@(() => { _packId.Value = packId; _packLimit.Value = 63; })">
+                        <text>@pack.Name</text>
+                      </AwAUI.UI.Button>
+                    }
+                  </div>
+                  @if (ActivePack is { } activePack)
+                  {
+                    <div class="msg-emote-grid">
+                      @foreach (var e in activePack.Items.Take(_packLimit.Value))
+                      {
+                        var emote = e;
+                        <AwAUI.UI.Button class="btn-el msg-emote-cell" @key="emote.Text + emote.Url" title="@emote.Text" @onclick="@(() => InsertEmote(emote))">
+                          @if (emote.IsText || emote.Url.Length == 0)
+                          {
+                            <text class="msg-emote-text">@emote.Text</text>
+                          }
+                          else
+                          {
+                            <img src="@Fmt.Img(emote.Url, 72)" alt="@emote.Text" loading="lazy" />
+                          }
+                        </AwAUI.UI.Button>
+                      }
+                      @if (activePack.Items.Count > _packLimit.Value)
+                      {
+                        <AwAUI.UI.Button class="btn-el msg-emote-more" @onclick="@(() => _packLimit.Value += 63)">
+                          <text>加载更多表情 · 还有 @(activePack.Items.Count - _packLimit.Value) 个</text>
+                        </AwAUI.UI.Button>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            }
+
+            <div class="msg-input">
+              <AwAUI.UI.Button class="@("btn-el msg-tool" + (_pickerOpen.Value ? " active" : ""))" title="表情" @onclick="TogglePicker">
+                <Icon Document="@Icons.Get("Smile")" Size="18px" />
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el msg-tool" title="发送图片（JPG / PNG / GIF / WebP）" Disabled="@(_active.Value == 0 || _sending.Value || _uploading.Value)" @onclick="@(() => _ = PickImageAsync())">
+                <Icon Document="@Icons.Get("Image")" Size="18px" />
+              </AwAUI.UI.Button>
+              <div class="msg-compose">
+                <input @ref="_draftInput" class="msg-compose-input" value="@_draft.Value" placeholder="@(_active.Value == 0 ? "选择一个会话开始聊天" : "输入消息，Enter 发送")" @oninput="@(e => OnDraftInput(e.Value ?? ""))" @onkeydown="OnDraftKey" @onkeyup="@(_ => QueueDraftSync())" @onclick="@(_ => QueueDraftSync())" @onfocus="@(_ => OnDraftFocus())" @onblur="@(_ => OnDraftBlur())" />
+                <div @ref="_draftView" class="msg-draft-mirror" aria-hidden="true">
+                  <div @ref="_draftTrack" class="msg-draft-track">
+                    @foreach (var glyph in DraftGlyphs())
+                    {
+                      if (glyph.Caret)
+                      {
+                        <span @ref="_draftCaretEl" class="msg-draft-caret"></span>
+                      }
+                      else if (glyph.Emote is { } em)
+                      {
+                        <img class="msg-draft-emote" src="@em.Url" style="@DraftEmoteStyle(em)" alt="@glyph.Text" title="@glyph.Text" />
+                      }
+                      else
+                      {
+                        <text class="msg-draft-text">@glyph.Text</text>
+                      }
+                    }
+                    @if (_draft.Value.Length == 0)
+                    {
+                      <span class="msg-draft-placeholder">@(_active.Value == 0 ? "选择一个会话开始聊天" : "输入消息，Enter 发送")</span>
+                    }
+                  </div>
+                </div>
+              </div>
+              <AwAUI.UI.Button class="btn-el btn primary small" Disabled="@(_active.Value == 0 || _sending.Value || string.IsNullOrWhiteSpace(_draft.Value))" @onclick="@(() => _ = SendAsync())">
+                <Icon Document="@Icons.Get("Send")" Size="14px" />
+                <text>@(_sending.Value ? (_uploading.Value ? "上传中…" : "发送中…") : "发送")</text>
+              </AwAUI.UI.Button>
+            </div>
+          </div>
+        </div>
+      }
+      else
+      {
+        <div class="msg-notices">
+          <div class="msg-notice-head-bar">
+            <text class="t-b">@CategoryLabel(_category.Value)</text>
+            <span class="msg-notice-sub">@NoticeHint(_category.Value)</span>
+          </div>
+          @if (_noticeLoading.Value && _notices.Value is null)
+          {
+            <div class="state small">
+              <div class="icon">
+                <Icon Document="@Icons.Get("Loader2")" Size="20px" />
+              </div>
+              <text class="t-p">加载中…</text>
+            </div>
+          }
+          else if (_noticeError.Value.Length > 0 && (_notices.Value is null || _notices.Value.Count == 0))
+          {
+            <div class="state small">
+              <div class="icon">
+                <Icon Document="@Icons.Get("WifiOff")" Size="20px" />
+              </div>
+              <text class="t-p">@_noticeError.Value</text>
+              <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = LoadNoticesAsync(true))">重试</AwAUI.UI.Button>
+            </div>
+          }
+          else if (_notices.Value is null || _notices.Value.Count == 0)
+          {
+            <div class="state small">
+              <div class="icon">
+                <Icon Document="@Icons.Get(CategoryIcon(_category.Value))" Size="22px" />
+              </div>
+              <text class="t-p">@NoticeEmptyText(_category.Value)</text>
+            </div>
+          }
+          else
+          {
+            <div class="msg-notice-list">
+              @foreach (var n in _notices.Value)
+              {
+                var notice = n;
+                <div class="@("notice-item " + notice.Kind)" @key="notice.Kind + notice.Id" @onclick="@(() => OpenNotice(notice))">
+                  @if (notice.Users.Count > 0 && notice.Users[0].Face.Length > 0)
+                  {
+                    <img class="notice-face" src="@Fmt.Face(notice.Users[0].Face)" alt="" loading="lazy" />
+                  }
+                  else
+                  {
+                    <span class="notice-face notice-face-empty"><Icon Document="@Icons.Get(notice.Kind == "like" ? "Heart" : notice.Kind == "at" ? "AtSign" : "MessageCircle")" Size="17px" /></span>
+                  }
+                  <div class="notice-main">
+                    <div class="notice-top">
+                      <text class="t-b notice-actor">@NoticeActor(notice)</text>
+                      <span class="notice-verb">@notice.Verb</span>
+                      <span class="notice-time">@Fmt.Ago(notice.Time)</span>
+                    </div>
+                    @if (notice.Content.Length > 0)
+                    {
+                      <div class="notice-content">
+                        @foreach (var line in RichLines(notice.Content))
+                        {
+                          <div class="rich-line">
+                            @foreach (var piece in line.Pieces)
+                            {
+                              if (piece.Emote is { } em)
+                              {
+                                <img class="msg-emote" src="@em.Url" style="@EmoteStyle(em)" alt="@piece.Text" title="@piece.Text" />
+                              }
+                              else
+                              {
+                                <text class="rich-chunk">@RichDisplayText(piece.Text)</text>
+                              }
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                    @if (notice.Quote.Length > 0)
+                    {
+                      <div class="notice-quote">
+                        @if (notice.Kind == "like")
+                        {
+                          <Icon Document="@Icons.Get("Heart")" Size="11px" />
+                        }
+                        <div class="rich-body notice-quote-body">
+                          @foreach (var line in RichLines(notice.Quote))
+                          {
+                            <div class="rich-line">
+                              @foreach (var piece in line.Pieces)
+                              {
+                                if (piece.Emote is { } em)
+                                {
+                                  <img class="msg-emote" src="@em.Url" style="@EmoteStyle(em)" alt="@piece.Text" title="@piece.Text" />
+                                }
+                                else
+                                {
+                                  <text class="rich-chunk">@RichDisplayText(piece.Text)</text>
+                                }
+                              }
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+                    @if (notice.Title.Length > 0 && notice.Title != notice.Quote && notice.Title != notice.Content)
+                    {
+                      <div class="notice-source">
+                        <Icon Document="@Icons.Get("PlaySquare")" Size="12px" />
+                        <text>@notice.Title</text>
+                      </div>
+                    }
+                    @if (notice.Url.Length > 0)
+                    {
+                      <span class="notice-go">
+                        <text>查看原内容</text>
+                        <Icon Document="@Icons.Get("ExternalLink")" Size="11px" />
+                      </span>
+                    }
+                  </div>
+                  @if (notice.Image.Length > 0)
+                  {
+                    <img class="notice-thumb" src="@Fmt.Img(notice.Image, 240)" alt="" loading="lazy" />
+                  }
+                </div>
+              }
+            </div>
+            @if (_noticeHasMore)
+            {
+              <div class="msg-notice-foot">
+                <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@_noticeLoading.Value" @onclick="@(() => _ = LoadNoticesAsync(false))">
+                  <text>@(_noticeLoading.Value ? "加载中…" : "加载更多")</text>
+                </AwAUI.UI.Button>
+              </div>
+            }
+            else
+            {
+              <div class="msg-notice-foot">
+                <text class="msg-notice-end">没有更多了</text>
+              </div>
+            }
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+
+
+@code {
+    private sealed record CategoryTab(string Key, string Label, string Icon);
+    private sealed record RichPiece(string Text, MessageEmote? Emote, string? Href = null);
+    private sealed record RichLine(List<RichPiece> Pieces);
+    private sealed record DraftGlyph(string Text, MessageEmote? Emote, bool Caret);
+
+    private readonly CategoryTab[] _tabs =
+    {
+        new("chat", "聊天列表", "MessageSquare"),
+        new("reply", "回复我的", "MessageCircle"),
+        new("at", "@我的", "AtSign"),
+        new("like", "收到的赞", "Heart"),
+    };
+
+    private readonly State<string> _category = new("chat");
+    private readonly State<MessageUnreadSummary> _unread = new(new MessageUnreadSummary());
+    private readonly State<bool> _readingAll = new(false);
+    private readonly State<List<MessageSession>?> _sessions = new((List<MessageSession>?)null);
+    private readonly State<List<ChatMessage>?> _messages = new((List<ChatMessage>?)null);
+    private readonly State<long> _active = new(0);
+    private readonly State<bool> _loadingChat = new(false);
+    private readonly State<bool> _sending = new(false);
+    private readonly State<bool> _uploading = new(false);
+    private readonly State<string> _chatError = new("");
+    private readonly State<string> _sessionError = new("");
+    private readonly State<string> _draft = new("");
+    private readonly State<bool> _pickerOpen = new(false);
+    private readonly State<List<MessageEmotePack>> _emotePacks = new(new List<MessageEmotePack>());
+    private readonly State<bool> _emoteLoading = new(false);
+    private readonly State<string> _emoteError = new("");
+    private readonly State<long> _packId = new(0);
+    private readonly State<int> _packLimit = new(63);
+    private readonly State<List<MessageNotice>?> _notices = new((List<MessageNotice>?)null);
+    private readonly State<string> _noticeError = new("");
+    private readonly State<bool> _noticeLoading = new(false);
+    private readonly Ref<Element> _body = new();
+    private readonly Ref<Element> _draftInput = new();
+    private readonly Ref<Element> _draftView = new();
+    private readonly Ref<Element> _draftTrack = new();
+    private readonly Ref<Element> _draftCaretEl = new();
+    private readonly State<int> _draftCaret = new(0);
+    private readonly State<bool> _draftFocused = new(false);
+    private IDisposable? _draftWatch;
+    private bool _draftSyncScheduled;
+    private bool _draftScrollQueued;
+    private double _draftScrollX;
+    private readonly int[] _sk4 = { 0, 1, 2, 3 };
+
+    private readonly List<ChatMessage> _pending = new();
+    private CancellationTokenSource? _cts;
+    private long _tempSeq;
+    private long _pendingTo;
+    private long _wantTo;
+    private bool _sessionsLoaded;
+    private bool _loadingSessions;
+    private int _pollCycle;
+    private int _noticeGen;
+    private bool _noticeHasMore;
+    private long _noticeCursorId;
+    private long _noticeCursorTime;
+
+    private static BiliService Bili => AppServices.Bili;
+    private CancellationToken Token => _cts?.Token ?? CancellationToken.None;
+    private MessageSession? Current => _sessions.Value?.FirstOrDefault(s => s.Id == _active.Value);
+    private List<ChatMessage> Messages => _messages.Value ?? new List<ChatMessage>();
+    private MessageEmotePack? ActivePack
+    {
+        get
+        {
+            var packs = _emotePacks.Value;
+            if (packs.Count == 0) return null;
+            return packs.FirstOrDefault(p => p.Id == _packId.Value) ?? packs[0];
+        }
+    }
+
+    private List<ChatMessage> PendingFor(long id) =>
+        _pendingTo == id && _pending.Count > 0 ? new List<ChatMessage>(_pending) : new List<ChatMessage>();
+
+    private static string Title(MessageSession s) => string.IsNullOrWhiteSpace(s.Uname) ? "系统通知" : s.Uname;
+
+    private long CountFor(string key) => key switch
+    {
+        "chat" => _sessions.Value?.Sum(s => s.Unread) ?? 0,
+        "reply" => _unread.Value.Reply,
+        "at" => _unread.Value.At,
+        "like" => _unread.Value.Like,
+        _ => 0,
+    };
+
+    private static string CategoryLabel(string k) => k switch { "reply" => "回复我的", "at" => "@我的", "like" => "收到的赞", _ => "聊天列表" };
+    private static string CategoryIcon(string k) => k switch { "reply" => "MessageCircle", "at" => "AtSign", "like" => "Heart", _ => "MessageSquare" };
+    private static string NoticeHint(string k) => k switch { "reply" => "评论和弹幕回复", "at" => "有人提到了你", "like" => "给你的内容点赞", _ => "" };
+    private static string NoticeEmptyText(string k) => k switch { "reply" => "还没有收到回复", "at" => "还没有人 @ 你", "like" => "还没有收到新的赞", _ => "暂无通知" };
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        AppState.AuthChanged += OnAuthChanged;
+        AppState.MessagesRead += OnMessagesRead;
+        Router.Changed += OnRouteChanged;
+        _wantTo = Router.Current.Value.Long("to");
+        if (AppState.Auth.Value.LoggedIn)
+        {
+            _ = LoadEmotesAsync(true);
+            _ = LoadSessionsAsync(true);
+            _ = LoadUnreadAsync(_cts.Token);
+        }
+        _ = PollAsync(_cts.Token);
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.AuthChanged -= OnAuthChanged;
+        AppState.MessagesRead -= OnMessagesRead;
+        Router.Changed -= OnRouteChanged;
+        _cts?.Cancel();
+        _draftWatch?.Dispose();
+        _draftWatch = null;
+        base.OnUnmount();
+    }
+
+    private void OnRouteChanged()
+    {
+        if (Router.Current.Value.Name != "messages") return;
+        var to = Router.Current.Value.Long("to");
+        if (to <= 0) return;
+        _wantTo = to;
+        if (_category.Value != "chat") _category.Value = "chat";
+        if (to != _active.Value) _ = SelectSessionAsync(to);
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            _sessionsLoaded = false;
+            _sessions.Value = null;
+            _messages.Value = null;
+            _active.Value = 0;
+            _draft.Value = "";
+            _draftCaret.Value = 0;
+            ResetDraftScroll();
+            _pending.Clear();
+            _pendingTo = 0;
+            _notices.Value = null;
+            _emotePacks.Value = new List<MessageEmotePack>();
+            _pickerOpen.Value = false;
+            _unread.Value = new MessageUnreadSummary();
+            return;
+        }
+        if (!_sessionsLoaded) _ = LoadSessionsAsync(true);
+        _ = LoadUnreadAsync(Token);
+    }
+
+    private void OnMessagesRead()
+    {
+        if (!AppState.Auth.Value.LoggedIn || _loadingSessions) return;
+        _ = LoadSessionsAsync(false);
+    }
+
+    private async Task LoadUnreadAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (!AppState.Auth.Value.LoggedIn) return;
+            _unread.Value = await Bili.MessageUnreadSummary(ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Debug.WriteLine("[messages] unread: " + ex.Message); }
+    }
+
+    private static MessageSession WithUnread(MessageSession s, long unread) => new()
+    {
+        Id = s.Id, Uname = s.Uname, Face = s.Face, LastMsg = s.LastMsg, Timestamp = s.Timestamp,
+        Unread = unread, Seq = s.Seq, LastMine = s.LastMine, LastRevoked = s.LastRevoked, AutoReply = s.AutoReply,
+    };
+
+    private async Task LoadSessionsAsync(bool autoSelect)
+    {
+        if (!AppState.Auth.Value.LoggedIn || _loadingSessions) return;
+        _loadingSessions = true;
+        try
+        {
+            var list = await Bili.MessageSessions(Token);
+            var next = new List<MessageSession>(list.Count);
+            foreach (var s in list) next.Add(s.Id == _active.Value && s.Unread != 0 ? WithUnread(s, 0) : s);
+            _sessionError.Value = "";
+            _sessions.Value = next;
+            _sessionsLoaded = true;
+
+            if (_active.Value != 0 && next.All(s => s.Id != _active.Value))
+            {
+                _active.Value = 0;
+                _messages.Value = null;
+            }
+            if (!autoSelect || next.Count == 0) return;
+            var pick = _wantTo > 0 && next.Any(s => s.Id == _wantTo) ? _wantTo : next[0].Id;
+            if (pick != 0 && (pick != _active.Value || _messages.Value is null)) await SelectSessionAsync(pick);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _sessionError.Value = "会话加载失败：" + ex.Message;
+            if (_sessions.Value is null) _sessions.Value = new List<MessageSession>();
+        }
+        finally { _loadingSessions = false; }
+    }
+
+    private async Task SelectSessionAsync(long id, bool force = false)
+    {
+        if (id <= 0) return;
+        if (!force && id == _active.Value && _messages.Value is not null) return;
+        _active.Value = id;
+        _messages.Value = null;
+        _chatError.Value = "";
+        _loadingChat.Value = true;
+        _pickerOpen.Value = false;
+        MarkRead(id);
+        try
+        {
+            var list = await Bili.MessageHistory(id, Token);
+            if (_active.Value != id) return;
+            var pend = PendingFor(id);
+            if (pend.Count > 0) list.AddRange(pend);
+            _messages.Value = list;
+            ScrollToBottom();
+            var seq = Current?.Seq ?? 0;
+            if (seq == 0 && list.LastOrDefault() is { } last) seq = last.Seqno;
+            if (seq > 0) _ = AcknowledgeAsync(id, seq);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_active.Value == id) _messages.Value = new List<ChatMessage>();
+        }
+        catch (Exception ex)
+        {
+            if (_active.Value == id)
+            {
+                _chatError.Value = "消息加载失败：" + ex.Message;
+                _messages.Value = new List<ChatMessage>();
+            }
+        }
+        finally { if (_active.Value == id) _loadingChat.Value = false; }
+    }
+
+    private async Task AcknowledgeAsync(long id, long seq)
+    {
+        try { await Bili.MessageAck(id, seq, Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Debug.WriteLine("[messages] ack: " + ex.Message); }
+    }
+
+    private async Task SendAsync()
+    {
+        var text = _draft.Value.Trim();
+        var id = _active.Value;
+        if (text.Length == 0 || id == 0 || _sending.Value) return;
+        if (text.Length > 1000) { AppState.Toast("消息过长，最多 1000 字"); return; }
+        _draft.Value = "";
+        _draftCaret.Value = 0;
+        ResetDraftScroll();
+        FocusDraftAt(0);
+        _sending.Value = true;
+        _pickerOpen.Value = false;
+        var temp = new ChatMessage
+        {
+            Id = -++_tempSeq,
+            SenderId = AppState.Auth.Value.User?.Mid ?? 0,
+            Mine = true,
+            Type = 1,
+            Content = text,
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            Emotes = BiliClient.KnownChatEmotesFor(text),
+        };
+        _pendingTo = id;
+        _pending.Add(temp);
+        var optimistic = new List<ChatMessage>(_messages.Value ?? new List<ChatMessage>()) { temp };
+        _messages.Value = optimistic;
+        ScrollToBottom();
+
+        ChatMessage? sent = null;
+        try
+        {
+            sent = await Bili.MessageSend(id, text, Token);
+            _pending.Remove(temp);
+            if (_active.Value == id)
+            {
+                var list = new List<ChatMessage>(_messages.Value ?? new List<ChatMessage>());
+                list.RemoveAll(m => ReferenceEquals(m, temp) || m.Id == temp.Id);
+                if (sent is not null && (sent.Id == 0 || list.All(m => m.Id != sent.Id))) list.Add(sent);
+                _messages.Value = list;
+                TouchSession(id, sent ?? temp);
+                ScrollToBottom();
+            }
+        }
+        catch (OperationCanceledException) { _pending.Remove(temp); }
+        catch (Exception ex)
+        {
+            _pending.Remove(temp);
+            if (_active.Value == id)
+            {
+                var list = new List<ChatMessage>(_messages.Value ?? new List<ChatMessage>());
+                list.RemoveAll(m => ReferenceEquals(m, temp) || m.Id == temp.Id);
+                _messages.Value = list;
+                _draft.Value = text;
+                _draftCaret.Value = text.Length;
+                ResetDraftScroll();
+                FocusDraftAt(text.Length);
+            }
+            AppState.Toast("发送失败：" + ex.Message);
+        }
+        finally { _sending.Value = false; }
+    }
+
+    private void TogglePicker()
+    {
+        if (_active.Value == 0) { AppState.Toast("先选择一个会话"); return; }
+        _pickerOpen.Value = !_pickerOpen.Value;
+        if (_pickerOpen.Value && _emotePacks.Value.Count == 0) _ = LoadEmotesAsync(false);
+    }
+
+    private async Task LoadEmotesAsync(bool force)
+    {
+        if (_emoteLoading.Value || (!force && _emotePacks.Value.Count > 0)) return;
+        _emoteLoading.Value = true;
+        _emoteError.Value = "";
+        try
+        {
+            var packs = await Bili.MessageEmotes(Token);
+            if (!IsMounted) return;
+            _emotePacks.Value = packs;
+            if (packs.Count > 0 && packs.All(p => p.Id != _packId.Value)) _packId.Value = packs[0].Id;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _emoteError.Value = "表情加载失败：" + ex.Message; }
+        finally { _emoteLoading.Value = false; }
+    }
+
+    private void InsertEmote(MessageEmote emote)
+    {
+        var token = emote.Text;
+        if (token.Length == 0) return;
+        var current = _draft.Value;
+        var start = current.Length;
+        var end = start;
+        if (_draftInput.Current is InputElement input && input.IsAttached)
+        {
+            start = Math.Clamp(input.SelectionStart, 0, current.Length);
+            end = Math.Clamp(input.SelectionEnd, 0, current.Length);
+            if (end < start) (start, end) = (end, start);
+        }
+        var next = current[..start] + token + current[end..];
+        if (next.Length > 1000) { AppState.Toast("消息过长，最多 1000 字"); return; }
+        _draft.Value = next;
+        FocusDraftAt(start + token.Length);
+    }
+
+    private async Task PickImageAsync()
+    {
+        if (_active.Value == 0 || _sending.Value || _uploading.Value) return;
+        var picker = HostWindow?.StorageProvider;
+        if (picker is null) { AppState.Toast("当前平台不支持选择图片"); return; }
+        AwAUI.Platform.StorageFile? file;
+        try
+        {
+            var options = new AwAUI.Platform.FilePickerOptions
+            {
+                Title = "选择要发送的图片",
+                AllowMultiple = false,
+            };
+            var imageType = new AwAUI.Platform.FilePickerFileType("图片");
+            foreach (var pattern in new[] { "*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp" }) imageType.Patterns.Add(pattern);
+            foreach (var mimeType in new[] { "image/jpeg", "image/png", "image/gif", "image/webp" }) imageType.MimeTypes.Add(mimeType);
+            foreach (var uti in new[] { "public.jpeg", "public.png", "com.compuserve.gif", "org.webmproject.webp" }) imageType.AppleUniformTypeIdentifiers.Add(uti);
+            options.FileTypes.Add(imageType);
+            file = await picker.OpenFileAsync(options);
+        }
+        catch (Exception ex) { AppState.Toast("无法打开图片选择器：" + ex.Message); return; }
+        if (file is null) return;
+        await SendImageFileAsync(file);
+    }
+
+    private static string MimeForImage(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        _ => "",
+    };
+
+    private async Task SendImageFileAsync(AwAUI.Platform.StorageFile file)
+    {
+        var id = _active.Value;
+        if (id == 0) return;
+        var name = file.Name;
+        var mime = MimeForImage(name);
+        if (mime.Length == 0) { AppState.Toast("请选择 JPG、PNG、GIF 或 WebP 图片"); return; }
+        byte[] bytes;
+        try
+        {
+            var size = await file.GetSizeAsync();
+            if (size <= 0) throw new BiliException(-1, "图片内容为空");
+            if (size > 20 * 1024 * 1024) throw new BiliException(-1, "图片大小不能超过 20 MB");
+            if (mime == "image/gif" && size > 1024 * 1024) throw new BiliException(-1, "GIF 图片不能超过 1 MB");
+            await using var stream = await file.OpenReadAsync();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, Token);
+            bytes = ms.ToArray();
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) { AppState.Toast("读取图片失败：" + ex.Message); return; }
+        _pickerOpen.Value = false;
+        _uploading.Value = true;
+        _sending.Value = true;
+        try
+        {
+            var upload = await Bili.MessageUploadImage(bytes, name, mime, Token);
+            if (_active.Value != id) return;
+            var sent = await Bili.MessageSendImage(id, upload, Token);
+            if (_active.Value != id) return;
+            var list = new List<ChatMessage>(_messages.Value ?? new List<ChatMessage>());
+            if (sent.Id != 0 && list.Any(m => m.Id == sent.Id)) { }
+            else { list.Add(sent); _messages.Value = list; }
+            TouchSession(id, sent);
+            ScrollToBottom();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { AppState.Toast("图片发送失败：" + ex.Message); }
+        finally
+        {
+            _uploading.Value = false;
+            _sending.Value = false;
+        }
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(1200, ct); }
+            catch (OperationCanceledException) { return; }
+            if (!AppState.Auth.Value.LoggedIn) continue;
+            var id = _active.Value;
+            if (id != 0)
+            {
+                try
+                {
+                    var list = await Bili.MessageHistory(id, ct);
+                    if (_active.Value != id) continue;
+                    var pend = PendingFor(id);
+                    if (pend.Count > 0) list.AddRange(pend);
+                    if (!SameMessages(_messages.Value, list))
+                    {
+                        _messages.Value = list;
+                        ScrollToBottom();
+                    }
+                    MarkRead(id);
+                    var latest = list.LastOrDefault(m => m.Id > 0);
+                    if (latest is not null && latest.Seqno > 0) await Bili.MessageAck(id, latest.Seqno, ct);
+                    if (latest is not null) TouchSession(id, latest);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch { /* offline: keep what we have and retry on the next tick */ }
+            }
+            _pollCycle++;
+            if (_pollCycle % 4 == 0)
+            {
+                try
+                {
+                    var sessions = await Bili.MessageSessions(ct);
+                    if (IsMounted) ApplySessionPoll(sessions);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch { }
+                await RefreshUnreadQuietAsync(ct);
+            }
+        }
+    }
+
+    private async Task RefreshUnreadQuietAsync(CancellationToken ct)
+    {
+        try
+        {
+            var summary = await Bili.MessageUnreadSummary(ct);
+            if (IsMounted) _unread.Value = summary;
+        }
+        catch (OperationCanceledException) { }
+        catch { }
+    }
+
+    private void ApplySessionPoll(List<MessageSession> list)
+    {
+        if (list.Count == 0) return;
+        var previous = _sessions.Value;
+        var next = new List<MessageSession>(list.Count);
+        foreach (var s in list)
+        {
+            var unread = s.Id == _active.Value ? 0 : s.Unread;
+            var prev = previous?.FirstOrDefault(p => p.Id == s.Id);
+            if (prev is not null && prev.Timestamp > s.Timestamp)
+            {
+                next.Add(new MessageSession { Id = s.Id, Uname = s.Uname.Length > 0 ? s.Uname : prev.Uname, Face = s.Face.Length > 0 ? s.Face : prev.Face, LastMsg = prev.LastMsg, Timestamp = prev.Timestamp, Unread = unread, Seq = Math.Max(s.Seq, prev.Seq), LastMine = prev.LastMine, LastRevoked = prev.LastRevoked, AutoReply = prev.AutoReply });
+            }
+            else next.Add(unread == s.Unread ? s : WithUnread(s, unread));
+        }
+        _sessions.Value = next;
+        _sessionsLoaded = true;
+    }
+
+    private static bool SameMessages(List<ChatMessage>? old, List<ChatMessage> next)
+    {
+        if (old is null || old.Count != next.Count) return false;
+        for (var i = 0; i < old.Count; i++)
+        {
+            var a = old[i]; var b = next[i];
+            if (a.Id != b.Id || a.Type != b.Type || a.Content != b.Content || a.ImageUrl != b.ImageUrl ||
+                a.Title != b.Title || a.Revoked != b.Revoked || a.Timestamp != b.Timestamp || a.SenderId != b.SenderId ||
+                a.Emotes.Count != b.Emotes.Count) return false;
+        }
+        return true;
+    }
+
+    private void MarkRead(long id)
+    {
+        if (id <= 0) return;
+        AppState.SeenConversations[id] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var list = _sessions.Value;
+        if (list is null || !list.Any(s => s.Id == id && s.Unread != 0)) return;
+        var next = new List<MessageSession>(list.Count);
+        foreach (var s in list) next.Add(s.Id == id ? WithUnread(s, 0) : s);
+        _sessions.Value = next;
+        AppState.RaiseMessagesRead();
+    }
+
+    private void TouchSession(long id, ChatMessage last)
+    {
+        var list = _sessions.Value;
+        if (list is null) return;
+        var now = list.FirstOrDefault(s => s.Id == id);
+        var next = new List<MessageSession>(list.Count);
+        foreach (var s in list)
+        {
+            if (s.Id == id)
+            {
+                var preview = last.Revoked ? (last.Mine ? "你撤回了一条消息" : "撤回了一条消息")
+                    : last.ImageUrl.Length > 0 && last.Content.Length == 0 ? "[图片]"
+                    : last.Card is { } card ? "[卡片] " + (card.Title.Length > 0 ? card.Title : card.Desc)
+                    : last.Content.Length > 0 ? last.Content : s.LastMsg;
+                next.Add(new MessageSession { Id = s.Id, Uname = s.Uname, Face = s.Face, LastMsg = preview, Timestamp = last.Timestamp > 0 ? last.Timestamp : s.Timestamp, Unread = 0, Seq = Math.Max(s.Seq, last.Seqno), LastMine = last.Mine });
+            }
+            else next.Add(s);
+        }
+        if (now is null) next.Insert(0, new MessageSession { Id = id, Uname = "", Face = "", LastMsg = last.Content, Timestamp = last.Timestamp, Seq = last.Seqno, LastMine = last.Mine });
+        _sessions.Value = next;
+    }
+
+    private async Task ReadAllAsync()
+    {
+        if (_readingAll.Value || !AppState.Auth.Value.LoggedIn) return;
+        _readingAll.Value = true;
+        try
+        {
+            var done = await Bili.MessageReadAll(Token);
+            // Opening the notification feeds acknowledges them on the web client.
+            foreach (var kind in new[] { "reply", "at", "like" })
+            {
+                try { await Bili.MessageNotices(kind, 0, 0, Token); } catch (OperationCanceledException) { throw; } catch { }
+            }
+            var list = _sessions.Value;
+            if (list is not null) _sessions.Value = list.Select(s => WithUnread(s, 0)).ToList();
+            _unread.Value = new MessageUnreadSummary();
+            AppState.RaiseMessagesRead();
+            AppState.Toast(done > 0 ? $"已把 {done} 个会话标为已读" : "已全部标为已读");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { AppState.Toast("标为已读失败：" + ex.Message); }
+        finally { _readingAll.Value = false; }
+    }
+
+    private void SwitchTab(string key)
+    {
+        if (_category.Value == key) return;
+        _category.Value = key;
+        _pickerOpen.Value = false;
+        if (key != "chat") _ = LoadNoticesAsync(true);
+    }
+
+    private async Task LoadNoticesAsync(bool reset)
+    {
+        var kind = _category.Value;
+        if (kind == "chat") return;
+        if (_noticeLoading.Value && !reset) return;
+        if (!reset && !_noticeHasMore && _notices.Value is not null) return;
+        var gen = reset ? ++_noticeGen : _noticeGen;
+        _noticeLoading.Value = true;
+        _noticeError.Value = "";
+        if (reset)
+        {
+            _notices.Value = null;
+            _noticeHasMore = false;
+            _noticeCursorId = 0;
+            _noticeCursorTime = 0;
+        }
+        try
+        {
+            var page = await Bili.MessageNotices(kind, reset ? 0 : _noticeCursorId, reset ? 0 : _noticeCursorTime, Token);
+            if (gen != _noticeGen || _category.Value != kind) return;
+            var list = reset ? new List<MessageNotice>() : new List<MessageNotice>(_notices.Value ?? new List<MessageNotice>());
+            foreach (var n in page.Items) if (list.All(x => x.Id != n.Id)) list.Add(n);
+            _notices.Value = list;
+            _noticeHasMore = page.HasMore;
+            _noticeCursorId = page.CursorId;
+            _noticeCursorTime = page.CursorTime;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (gen != _noticeGen) return;
+            _noticeError.Value = "通知加载失败：" + ex.Message;
+            if (_notices.Value is null) _notices.Value = new List<MessageNotice>();
+        }
+        finally { if (gen == _noticeGen) _noticeLoading.Value = false; }
+    }
+
+    private static string NoticeActor(MessageNotice n)
+    {
+        var name = n.Users.Count > 0 && n.Users[0].Name.Length > 0 ? n.Users[0].Name : "有人";
+        if (n.Kind == "like")
+        {
+            var total = n.Users.Count + n.More;
+            return total > 1 ? $"{name} 等 {total} 人" : name;
+        }
+        return name;
+    }
+
+    private void OpenNotice(MessageNotice n)
+    {
+        if (n.Url.Length > 0) OpenUrl(n.Url);
+    }
+
+    private void OpenUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http")) return;
+        BiliAwA.UI.SystemLauncher.OpenUrl(uri.AbsoluteUri, Root);
+    }
+
+    private static string Px(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
+
+    // Text chunks are separate nodes so links and emotes can sit inline with them. The macOS text
+    // engine trims ASCII spaces at a node boundary; non-breaking spaces keep the author's spacing.
+    private static string RichDisplayText(string text)
+    {
+        var first = 0;
+        while (first < text.Length && text[first] == ' ') first++;
+        if (first == text.Length) return new string('\u00a0', text.Length);
+        var last = text.Length;
+        while (last > first && text[last - 1] == ' ') last--;
+        if (first == 0 && last == text.Length) return text;
+        return new string('\u00a0', first) + text[first..last] + new string('\u00a0', text.Length - last);
+    }
+
+    private static string EmoteStyle(MessageEmote e)
+    {
+        var size = e.Big ? 44.0 : 22.0;
+        return $"width:{Px(size)};height:{Px(size)};";
+    }
+
+    private static string DraftEmoteStyle(MessageEmote e) => "width:22px;height:22px;";
+
+    private static string ImageStyle(ChatMessage m)
+    {
+        var w = m.ImageWidth > 0 ? m.ImageWidth : 240.0;
+        var h = m.ImageHeight > 0 ? m.ImageHeight : 160.0;
+        var scale = Math.Min(1.0, Math.Min(240.0 / w, 260.0 / h));
+        return $"width:{Px(Math.Max(24.0, w * scale))};height:{Px(Math.Max(24.0, h * scale))};";
+    }
+
+    // Uploaded pictures stand on their own instead of being framed by a chat bubble.
+    private static bool IsBareImage(ChatMessage m)
+        => m.ImageUrl.Length > 0 && m.Content.Length == 0 && m.Card is null && !m.Failed;
+
+    // Context-free segmentation: newlines become lines, emote tokens become images.
+    private static List<RichLine> RichLines(ChatMessage m)
+    {
+        var merged = new Dictionary<string, MessageEmote>(m.Emotes, StringComparer.Ordinal);
+        foreach (var kv in BiliClient.KnownChatEmotesFor(m.Content)) merged.TryAdd(kv.Key, kv.Value);
+        return RichLines(m.Content, merged, links: true);
+    }
+
+    // Composer previews and quoted interaction notices keep URLs as plain text.
+    private static List<RichLine> RichLines(string text)
+        => RichLines(text, BiliClient.KnownChatEmotesFor(text), links: false);
+
+    private static List<RichLine> RichLines(string text, Dictionary<string, MessageEmote> emotes, bool links)
+    {
+        var lines = new List<RichLine>();
+        var current = new List<RichPiece>();
+        void Flush() { lines.Add(new RichLine(current)); current = new List<RichPiece>(); }
+        void PushPlain(string s)
+        {
+            var parts = s.Split('\n');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].Length > 0) current.Add(new RichPiece(parts[i], null));
+                if (i < parts.Length - 1) Flush();
+            }
+        }
+        void PushText(string s)
+        {
+            if (!links) { PushPlain(s); return; }
+            foreach (var segment in MessageLinks.Split(s))
+            {
+                if (segment.Href is { Length: > 0 } href) current.Add(new RichPiece(segment.Text, null, href));
+                else PushPlain(segment.Text);
+            }
+        }
+        var tokens = emotes.Keys.Where(k => k.Length > 0 && text.Contains(k, StringComparison.Ordinal)).OrderByDescending(k => k.Length).ToList();
+        if (tokens.Count == 0) PushText(text);
+        else
+        {
+            var cursor = 0;
+            while (cursor < text.Length)
+            {
+                var bestAt = text.Length;
+                string? best = null;
+                foreach (var token in tokens)
+                {
+                    var at = text.IndexOf(token, cursor, StringComparison.Ordinal);
+                    if (at >= 0 && at < bestAt) { bestAt = at; best = token; }
+                }
+                if (best is null) { PushText(text[cursor..]); break; }
+                if (bestAt > cursor) PushText(text[cursor..bestAt]);
+                if (emotes.TryGetValue(best, out var emote)) current.Add(new RichPiece(best, emote));
+                else current.Add(new RichPiece(best, null));
+                cursor = bestAt + best.Length;
+            }
+        }
+        Flush();
+        return lines;
+    }
+
+    private void OnDraftKey(KeyEvent e)
+    {
+        if (e.Key == "Enter")
+        {
+            _ = SendAsync();
+            return;
+        }
+        QueueDraftSync();
+    }
+
+    // The composer keeps the native input for typing/IME, and paints an opaque rich preview above it.
+    // Emote image tokens are atomic; moving the caret inside a token exposes the raw token for editing.
+    private List<DraftGlyph> DraftGlyphs()
+    {
+        var text = _draft.Value;
+        var glyphs = new List<DraftGlyph>();
+        var showCaret = _draftFocused.Value;
+        var focus = Math.Clamp(_draftCaret.Value, 0, text.Length);
+        var placed = false;
+        void Mark()
+        {
+            if (!showCaret || placed) return;
+            glyphs.Add(new DraftGlyph("", null, true));
+            placed = true;
+        }
+        if (text.Length == 0) { Mark(); return glyphs; }
+        var pieces = RichLines(text)[0].Pieces;
+        var pos = 0;
+        foreach (var piece in pieces)
+        {
+            var len = piece.Text.Length;
+            if (len == 0) continue;
+            var em = piece.Emote;
+            var asImage = em is not null && !em.IsText && em.Url.Length > 0 && !(focus > pos && focus < pos + len);
+            if (asImage)
+            {
+                if (focus == pos) Mark();
+                glyphs.Add(new DraftGlyph(piece.Text, em, false));
+                pos += len;
+                continue;
+            }
+            var rel = focus - pos;
+            if (!placed && showCaret && rel >= 0 && rel <= len)
+            {
+                if (rel > 0) glyphs.Add(new DraftGlyph(piece.Text[..rel], null, false));
+                Mark();
+                if (rel < len) glyphs.Add(new DraftGlyph(piece.Text[rel..], null, false));
+            }
+            else
+            {
+                glyphs.Add(new DraftGlyph(piece.Text, null, false));
+            }
+            pos += len;
+        }
+        Mark();
+        return glyphs;
+    }
+
+    private void OnDraftInput(string value)
+    {
+        _draft.Value = value;
+        if (_draftInput.Current is InputElement input)
+            _draftCaret.Value = Math.Clamp(input.SelectionFocus, 0, value.Length);
+        else
+            _draftCaret.Value = Math.Min(_draftCaret.Value, value.Length);
+        QueueDraftSync();
+        QueueDraftScroll();
+    }
+
+    private void OnDraftFocus()
+    {
+        _draftFocused.Value = true;
+        SyncDraftCaretNow();
+        StartDraftWatch();
+        QueueDraftScroll();
+    }
+
+    private void OnDraftBlur()
+    {
+        _draftFocused.Value = false;
+        _draftWatch?.Dispose();
+        _draftWatch = null;
+    }
+
+    private void StartDraftWatch()
+    {
+        if (_draftWatch is not null || Root?.Clock is not { } clock) return;
+        _draftWatch = clock.Schedule(TimeSpan.FromMilliseconds(33), OnDraftWatchTick);
+    }
+
+    private void OnDraftWatchTick()
+    {
+        _draftWatch = null;
+        if (!IsMounted || !_draftFocused.Value) return;
+        if (_draftInput.Current is not InputElement input || !input.IsAttached || !input.IsFocused)
+        {
+            _draftFocused.Value = false;
+            return;
+        }
+        SyncDraftCaretNow();
+        StartDraftWatch();
+    }
+
+    private void QueueDraftSync()
+    {
+        if (_draftSyncScheduled) return;
+        if (Root?.Clock is not { } clock) { SyncDraftCaretNow(); return; }
+        _draftSyncScheduled = true;
+        _ = clock.Schedule(TimeSpan.FromMilliseconds(1), () =>
+        {
+            _draftSyncScheduled = false;
+            if (IsMounted) SyncDraftCaretNow();
+        });
+    }
+
+    private void SyncDraftCaretNow()
+    {
+        if (_draftInput.Current is not InputElement input || !input.IsAttached) return;
+        var focus = Math.Clamp(input.SelectionFocus, 0, _draft.Value.Length);
+        if (focus == _draftCaret.Value) return;
+        _draftCaret.Value = focus;
+        QueueDraftScroll();
+    }
+
+    private void FocusDraftAt(int caret)
+    {
+        _draftCaret.Value = caret;
+        void Apply()
+        {
+            if (!IsMounted || _draftInput.Current is not InputElement input || !input.IsAttached) return;
+            input.Focus();
+            _draftFocused.Value = true;
+            input.SetSelectionRange(caret, caret);
+            StartDraftWatch();
+            SyncDraftCaretNow();
+            QueueDraftScroll();
+        }
+        if (Root is { } root) root.RequestAfterLayout(Apply);
+        else Apply();
+    }
+
+    private void QueueDraftScroll()
+    {
+        if (_draftScrollQueued || Root is not { } root) return;
+        _draftScrollQueued = true;
+        root.RequestAfterLayout(() =>
+        {
+            _draftScrollQueued = false;
+            if (IsMounted) AdjustDraftScroll();
+        });
+    }
+
+    private void ResetDraftScroll()
+    {
+        _draftScrollX = 0;
+        if (_draftTrack.Current is Element track && track.IsAttached) track.SetStyleOverride("transform", null);
+    }
+
+    private void AdjustDraftScroll()
+    {
+        if (_draftTrack.Current is not Element track || !track.IsAttached) return;
+        if (_draftView.Current is not Element view || !view.IsAttached) return;
+        if (_draftCaretEl.Current is not Element caret || !caret.IsAttached) return;
+        var cr = caret.GetBoundingClientRect();
+        var vr = view.GetBoundingClientRect();
+        if (vr.Width <= 0) return;
+        const double pad = 12;
+        var left = (double)vr.X + pad;
+        var right = (double)vr.X + vr.Width - pad;
+        var delta = 0.0;
+        if (cr.X < left) delta = left - cr.X;
+        else if (cr.X + cr.Width > right) delta = right - (cr.X + cr.Width);
+        var next = _draftScrollX + delta;
+        if (next > 0) next = 0;
+        if (Math.Abs(next - _draftScrollX) < 0.01) return;
+        _draftScrollX = next;
+        if (Math.Abs(next) < 0.01) track.SetStyleOverride("transform", null);
+        else track.SetStyleOverride("transform", "translateX(" + Px(next) + ")");
+    }
+
+    private void ScrollToBottom() { _ = ScrollToBottomAsync(); }
+
+    private async Task ScrollToBottomAsync()
+    {
+        try { await Task.Delay(40); } catch (OperationCanceledException) { return; }
+        if (_body.Current?.ScrollController is { } ctl) ctl.JumpTo(0, ctl.MaxOffset.Y);
+    }
+}

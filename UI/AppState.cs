@@ -1,0 +1,256 @@
+using System.Globalization;
+using System.Text;
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BiliAwA.Core;
+using CoreApp = BiliAwA.Core.AppServices;
+
+namespace BiliAwA.UI;
+
+public sealed class ToastItem
+{
+    public long Id { get; init; }
+    public string Text { get; init; } = "";
+}
+
+/// <summary>Global app state: settings/auth/toasts/login dialog, mirroring src/state/app.tsx.</summary>
+public static class AppState
+{
+    private static long _toastSeq;
+    private static readonly object Gate = new();
+
+    public static State<SettingsModel> Settings { get; private set; } = new(new SettingsModel());
+    public static State<AuthStatus> Auth { get; } = new(new AuthStatus());
+    public static State<bool> Ready { get; } = new(false);
+    public static State<bool> LoginOpen { get; } = new(false);
+    public static State<List<ToastItem>> Toasts { get; } = new(new List<ToastItem>());
+    public static State<bool> Unread { get; } = new(false);
+
+    /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>
+    public static State<string> DynamicFilter { get; } = new("all");
+
+    public static event Action? AuthChanged;
+    public static event Action? SettingsChanged;
+    public static Route Route => Router.Current.Value;
+
+    /// <summary>Conversations that were opened in this process; used to damp the unread badge.</summary>
+    public static Dictionary<long, long> SeenConversations { get; } = new();
+
+    public static event Action? MessagesRead;
+
+    /// <summary>
+    /// Runs a state commit on the UI dispatcher. AwAUI's State&lt;T&gt; setter posts asynchronously
+    /// when called from a pool thread, so an event raised right after the assignment would still
+    /// show the previous value to subscribers. Commits therefore happen on the UI thread where
+    /// the setter is synchronous and listeners observe the new snapshot.
+    /// </summary>
+    private static AwAUI.Threading.IDispatcher? _ui;
+
+    private static void Commit(Action action)
+    {
+        var d = AwAUI.UI.Reactive.CurrentThreadDispatcher ?? AwAUI.UI.Reactive.DefaultDispatcher ?? _ui;
+        if (d is null || d.CheckAccess()) action();
+        else d.Post((Action)(() => action()));
+    }
+
+    public static void RaiseMessagesRead()
+    {
+        var handlers = MessagesRead;
+        if (handlers is null) return;
+        Commit(() => handlers.Invoke());
+    }
+
+    public static void LoadSettings()
+    {
+        _ui ??= AwAUI.UI.Reactive.CurrentThreadDispatcher ?? AwAUI.UI.Reactive.DefaultDispatcher;
+        var next = CoreApp.Settings.Current;
+        Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+    }
+
+    public static async Task UpdateSettingsAsync(object patch)
+    {
+        var json = JsonSerializer.Serialize(patch, JsonOpts);
+        try
+        {
+            var next = await Task.Run(() => CoreApp.Bili.UpdateSettings(json));
+            Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+        }
+        catch (Exception ex)
+        {
+            Toast("保存设置失败：" + ex.Message);
+        }
+    }
+
+    public static async Task UpdateSettingsJsonAsync(string patchJson)
+    {
+        try
+        {
+            var next = await Task.Run(() => CoreApp.Bili.UpdateSettings(patchJson));
+            Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+        }
+        catch (Exception ex)
+        {
+            Toast("保存设置失败：" + ex.Message);
+        }
+    }
+
+    public static async Task ResetSettingsAsync()
+    {
+        var next = await Task.Run(() => CoreApp.Bili.ResetSettings());
+        Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+        Toast("已恢复默认设置");
+    }
+
+    public static void Toast(string text)
+    {
+        ToastItem item;
+        lock (Gate) item = new ToastItem { Id = ++_toastSeq, Text = text };
+        Toasts.Value = new List<ToastItem>(Toasts.Value.Append(item).TakeLast(3));
+        _ = HideToastAsync(item.Id);
+    }
+
+    private static async Task HideToastAsync(long id)
+    {
+        await Task.Delay(2800);
+        Toasts.Value = Toasts.Value.Where(t => t.Id != id).ToList();
+    }
+
+    public static async Task RefreshAuthAsync()
+    {
+        try
+        {
+            var status = await CoreApp.Bili.AuthStatus();
+            Commit(() => { Auth.Value = status; AuthChanged?.Invoke(); });
+        }
+        catch
+        {
+            // offline: keep the previous state
+        }
+    }
+
+    public static void SetLoggedIn(User user)
+    {
+        Commit(() => { Auth.Value = new AuthStatus { LoggedIn = true, User = user }; AuthChanged?.Invoke(); });
+    }
+
+    public static async Task LogoutAsync()
+    {
+        await CoreApp.Bili.Logout();
+        Commit(() => { Auth.Value = new AuthStatus(); AuthChanged?.Invoke(); });
+        Toast("已退出登录");
+    }
+
+    // theme -----------------------------------------------------------------
+
+    public static string AccentName
+    {
+        get
+        {
+            var hex = Settings.Value.Accent;
+            return hex switch
+            {
+                "#e8ebf2" => "snow",
+                "#7aa2ff" => "blue",
+                "#4fd1a5" => "mint",
+                "#ff9f45" => "orange",
+                "#a78bfa" => "violet",
+                "#ff5f7e" => "cherry",
+                "#b6e64a" => "lime",
+                _ => "pink",
+            };
+        }
+    }
+
+    public static string AccentHex
+    {
+        get
+        {
+            var hex = Settings.Value.Accent;
+            return hex.Length == 7 && hex[0] == '#' ? hex : "#fb7299";
+        }
+    }
+
+    public static bool IsDark
+    {
+        get
+        {
+            var theme = Settings.Value.Theme;
+            if (theme == "light") return false;
+            if (theme == "auto")
+            {
+                try { return !AppStyle.IsSystemLight; } catch { return true; }
+            }
+            return true;
+        }
+    }
+
+    public static string ShellClass => $"shell accent-{AccentName}" + (IsDark ? "" : " theme-light");
+
+    private static readonly HashSet<string> NamedAccentHexes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "#e8ebf2", "#7aa2ff", "#4fd1a5", "#ff9f45", "#a78bfa", "#ff5f7e", "#b6e64a",
+    };
+
+    /// <summary>
+    /// A palette the stylesheet has no class for. The tint families (
+    /// <c>--accent-a8</c>…<c>--accent-a75</c>) are derived here and applied inline on the shell
+    /// because CSS custom properties cannot be computed from one another at runtime.
+    /// </summary>
+    public static string ShellVars
+    {
+        get
+        {
+            var hex = AccentHex;
+            if (NamedAccentHexes.Contains(hex) && !IsDark) return GlassVars;
+            return GlassVars + AccentVars(hex);
+        }
+    }
+
+    private static string GlassVars
+    {
+        get
+        {
+            var glass = Math.Clamp(Settings.Value.Glass, 0, 100);
+            return $" --glass-blur:{(int)(glass * 0.3)}px;";
+        }
+    }
+
+    private static string AccentVars(string hex)
+    {
+        if (!TryParseHex(hex, out var r, out var g, out var b)) return "";
+        var ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 186 ? "#14151b" : "#ffffff";
+        static string Mix(byte v, int add) => ((int)Math.Clamp(v + add, 0, 255)).ToString();
+
+        var sb = new StringBuilder($" --accent:{hex}; --accent-ink:{ink};");
+        foreach (var alpha in new[] { 8, 10, 12, 14, 16, 18, 22, 26, 30, 34, 36, 38, 40, 42, 44, 45, 55, 60, 62, 66, 72, 75 })
+        {
+            sb.Append($" --accent-a{alpha}:rgba({r},{g},{b},0.{alpha:00});");
+        }
+        sb.Append($" --accent-w72:rgb({Mix(r, 12)},{Mix(g, 12)},{Mix(b, 12)});");
+        sb.Append($" --accent-w75:rgb({Mix(r, 16)},{Mix(g, 16)},{Mix(b, 16)});");
+        sb.Append($" --accent-w60:rgb({Mix(r, 26)},{Mix(g, 26)},{Mix(b, 26)});");
+        sb.Append($" --accent-w260:rgb({Mix(r, 10)},{Mix(g, 10)},{Mix(b, 10)});");
+        sb.Append($" --accent-w272:rgb({Mix(r, 6)},{Mix(g, 6)},{Mix(b, 6)});");
+        return sb.ToString();
+    }
+
+    private static bool TryParseHex(string? hex, out byte r, out byte g, out byte b)
+    {
+        r = g = b = 0;
+        if (hex is not { Length: 7 } || hex[0] != '#') return false;
+        return byte.TryParse(hex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r)
+            && byte.TryParse(hex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g)
+            && byte.TryParse(hex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b);
+    }
+
+    public static string AccentClass => "accent-" + AccentName + (IsDark ? "" : " theme-light");
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never,
+    };
+
+    public static string Patch(object patch) => JsonSerializer.Serialize(patch, JsonOpts);
+}

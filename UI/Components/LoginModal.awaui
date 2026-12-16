@@ -1,0 +1,141 @@
+<div class="modal-veil">
+  <div class="modal-veil-hit" @onclick="Close"></div>
+  <div class="modal">
+    <div class="modal-head">
+      <text class="t-h2">扫码登录</text>
+      <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" @onclick="Close">
+        <Icon Document="@Icons.Get("X")" Size="14px" />
+      </AwAUI.UI.Button>
+    </div>
+    <text class="t-p sub">打开哔哩哔哩手机客户端，扫描二维码即可登录。登录状态只保存在本机。</text>
+    <div class="qr-box">
+      @if (_qrSrc.Value is { Length: > 0 })
+      {
+        <img src="@_qrSrc.Value" alt="登录二维码" style="width:168px;height:168px" />
+      }
+      else
+      {
+        <div class="qr-placeholder">
+          <Icon Document="@Icons.Get("Loader2")" Size="26px" />
+        </div>
+      }
+    </div>
+    <div class="login-state">@_label.Value</div>
+    <div class="row" style="justify-content: center; margin-top: 16px">
+      @if (_state.Value == "expired")
+      {
+        <AwAUI.UI.Button class="btn-el btn primary" @onclick="@(() => _ = StartAsync())">重新生成</AwAUI.UI.Button>
+      }
+      else
+      {
+        <span class="chip">
+          <Icon Document="@Icons.Get("Smartphone")" Size="13px" />
+          <text>哔哩哔哩 App · 扫一扫</text>
+        </span>
+      }
+    </div>
+  </div>
+</div>
+
+@code {
+    private readonly State<string> _state = new("loading");
+    private readonly State<string> _qr = new("");
+    private readonly State<string> _qrSrc = new("");
+    private readonly State<string> _label = new("正在生成二维码…");
+    private string _key = "";
+    private CancellationTokenSource? _pollCts;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _ = StartAsync();
+    }
+
+    protected override void OnUnmount()
+    {
+        _pollCts?.Cancel();
+        base.OnUnmount();
+    }
+
+    private void Close() => AppState.LoginOpen.Value = false;
+
+    private async Task StartAsync()
+    {
+        _pollCts?.Cancel();
+        _state.Value = "loading";
+        _label.Value = "正在生成二维码…";
+        _qr.Value = "";
+        _qrSrc.Value = "";
+        try
+        {
+            var code = await BiliAwA.Core.AppServices.Bili.QrGenerate();
+            _key = code.Key;
+            // Reading State.Value back right after assigning it returns the previous value, so the
+            // rendered path is checked before it is published.
+            var png = QrCode.RenderPng(code.Url);
+            if (png.Length == 0) throw new InvalidOperationException("二维码渲染失败");
+            _qr.Value = png;
+            _qrSrc.Value = AppServices.Media.Local(png);
+            _label.Value = "请使用哔哩哔哩 App 扫码";
+            _state.Value = "waiting";
+            _pollCts = new CancellationTokenSource();
+            _ = PollAsync(_pollCts.Token);
+        }
+        catch (Exception ex)
+        {
+            _state.Value = "expired";
+            _label.Value = "二维码获取失败，请重试";
+            AppState.Toast("二维码获取失败：" + ex.Message);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && AppState.LoginOpen.Value)
+        {
+            try
+            {
+                await Task.Delay(1600, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (_key.Length == 0) continue;
+            try
+            {
+                var res = await BiliAwA.Core.AppServices.Bili.QrPoll(_key, ct);
+                if (res.State == "success")
+                {
+                    _state.Value = "done";
+                    _label.Value = "登录成功";
+                    if (res.User is not null) AppState.SetLoggedIn(res.User);
+                    else await AppState.RefreshAuthAsync();
+                    AppState.Toast("登录成功，欢迎回来");
+                    await Task.Delay(500, ct);
+                    AppState.LoginOpen.Value = false;
+                    return;
+                }
+                if (res.State == "scanned")
+                {
+                    _state.Value = "scanned";
+                    _label.Value = "已扫码，请在手机上确认";
+                }
+                else if (res.State == "expired")
+                {
+                    _state.Value = "expired";
+                    _label.Value = "二维码已失效，点击下方重试";
+                    return;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                // transient poll failure: retry on the next tick
+            }
+        }
+    }
+}

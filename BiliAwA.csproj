@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>BiliAwA</RootNamespace>
+    <AssemblyName>BiliAwA</AssemblyName>
+    <ApplicationIcon>resources/BiliAwA.ico</ApplicationIcon>
+    <AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>
+    <EnableDefaultEmbeddedResourceItems>true</EnableDefaultEmbeddedResourceItems>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Desktop packages are chosen per target OS. Windows can be selected explicitly for
+         cross-compilation (or inferred from a win-* RuntimeIdentifier); otherwise macOS is used. -->
+    <BiliAwAPlatform Condition="'$(BiliAwAPlatform)' == '' and '$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('win'))">Windows</BiliAwAPlatform>
+    <BiliAwAPlatform Condition="'$(BiliAwAPlatform)' == '' and '$(OS)' == 'Windows_NT'">Windows</BiliAwAPlatform>
+    <BiliAwAPlatform Condition="'$(BiliAwAPlatform)' == ''">macOS</BiliAwAPlatform>
+    <DefineConstants Condition="'$(BiliAwAPlatform)' == 'Windows'">$(DefineConstants);BILIAWA_WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(BiliAwAPlatform)' == 'macOS'">$(DefineConstants);BILIAWA_MACOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Core/**/*.cs" />
+    <Compile Remove="tools/**/*.cs" />
+    <Compile Remove="obj/**/*.cs" />
+    <Compile Remove="bin/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Core/BiliCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AwAUI" Version="0.2.16" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.2.16" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.16" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.2.16" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI.Markup" Version="0.2.16" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Shadcn" Version="0.2.16" />
+    <PackageReference Include="AwAUI.Tailwind" Version="0.2.16" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.2.16" />
+    <PackageReference Include="AwAUI.WebView" Version="0.2.16" />
+    <PackageReference Include="AwAUI.Charts" Version="0.2.16" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.2.16" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.2.16" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+  </ItemGroup>
+  <ItemGroup>
+    <AwAUIGlobalStylesheet Include="Styles/app.css" />
+    <AwAUIGlobalStylesheet Include="Styles/app-extra.css" />
+    <AwAUIGlobalStylesheet Include="Styles/pages-dynamic.css" />
+    <AwAUIGlobalStylesheet Include="Styles/pages-messages.css" />
+    <AwAUIGlobalStylesheet Include="Styles/pages-settings.css" />
+    <AwAUIGlobalStylesheet Include="Styles/pages-space.css" />
+    <AwAUIGlobalStylesheet Include="Styles/pages-live.css" />
+    <AwAUIGlobalStylesheet Include="Styles/compat.css" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Player/player.html" />
+    <EmbeddedResource Include="Player/player.js" />
+    <EmbeddedResource Include="Player/player.css" />
+    <EmbeddedResource Include="Player/dash.all.min.js" />
+    <EmbeddedResource Include="Player/flv.min.js" />
+    <EmbeddedResource Include="resources/icon.png" />
+  </ItemGroup>
+</Project>

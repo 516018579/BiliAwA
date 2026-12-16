@@ -1,0 +1,352 @@
+<div class="@("dyn-card" + (Item.Type == "forward" ? " forward" : ""))">
+  <div class="dyn-head">
+    <img class="dyn-face" src="@Fmt.Face(Item.Owner.Face)" alt="" @onclick="@(() => OpenOwner(Item.Owner.Mid))" />
+    <div class="dyn-who">
+      <text class="t-b" @onclick="@(() => OpenOwner(Item.Owner.Mid))">@Item.Owner.Name</text>
+      @if (!string.IsNullOrEmpty(Item.Badge))
+      {
+        <span class="dy-badge">@Item.Badge</span>
+      }
+    </div>
+    @if (Item.IsTop)
+    {
+      <span class="chip">置顶</span>
+    }
+  </div>
+
+  @if (Item.Blocked != null)
+  {
+    <div class="@("dy-blocked" + (Item.Blocked.Charging ? " is-charging" : ""))">
+      <div class="dy-blocked-head">
+        @if (Item.Blocked.Charging)
+        {
+          <span class="dy-blocked-tag">充电专属</span>
+        }
+        <text class="t-b">@Item.Blocked.Title</text>
+      </div>
+      @if (!string.IsNullOrEmpty(Item.Blocked.Hint))
+      {
+        <div class="dy-blocked-hint">@Item.Blocked.Hint</div>
+      }
+      @if (!string.IsNullOrEmpty(Item.Blocked.Action))
+      {
+        <AwAUI.UI.Button class="btn-el dy-blocked-action" @onclick="@(() => OpenBlocked())">@Item.Blocked.Action</AwAUI.UI.Button>
+      }
+    </div>
+  }
+
+  @if (!string.IsNullOrEmpty(Item.Text))
+  {
+    <div class="@("dyn-text" + (IsLong && !Expanded ? " clamp" : ""))">@Item.Text</div>
+  }
+  @if (IsLong)
+  {
+    <AwAUI.UI.Button class="btn-el dyn-more-text" @onclick="@(() => ToggleExpanded())">@(Expanded ? "收起" : "全文")</AwAUI.UI.Button>
+  }
+
+  @if (Item.Images.Count > 0)
+  {
+    <div class="@ImageGridClass">
+      @foreach (var src in ShownImages)
+      {
+        <div class="dyn-img">
+          <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
+        </div>
+      }
+      @if (Item.Images.Count > 9)
+      {
+        <span class="chip more">+@(Item.Images.Count - 9)</span>
+      }
+    </div>
+  }
+
+  @if (Item.Video != null)
+  {
+    var v = Item.Video;
+    <div class="dyv" @onclick="@(() => OpenVideo())">
+      <span class="dyv-cover">
+        <img src="@Fmt.Img(v.Cover, 480)" alt="" loading="lazy" />
+        <span class="dyv-play">
+          <Icon Document="@Icons.Get("Play")" Size="15px" />
+        </span>
+        @if (v.Duration > 0)
+        {
+          <span class="dyv-dur">@Fmt.Duration(v.Duration)</span>
+        }
+      </span>
+      <span class="dyv-body">
+        <div class="dyv-title">@v.Title</div>
+        @if (!string.IsNullOrEmpty(v.Desc))
+        {
+          <div class="dyv-desc">@v.Desc</div>
+        }
+        <div class="dyv-meta">@(string.IsNullOrEmpty(v.PlayText) ? "视频" : v.PlayText + " 播放")</div>
+      </span>
+    </div>
+  }
+
+  @if (Item.Orig != null)
+  {
+    var o = Item.Orig;
+    <div class="dyn-repost">
+      <div class="dyn-repost-head" @onclick="@(() => OpenOwner(o.Owner.Mid))">
+        <img src="@Fmt.Face(o.Owner.Face)" alt="" loading="lazy" />
+        <text class="t-b">@o.Owner.Name</text>
+      </div>
+      @if (!string.IsNullOrEmpty(o.Text))
+      {
+        <div class="dyn-repost-text">@o.Text</div>
+      }
+      @if (o.Images.Count > 0)
+      {
+        <div class="dyn-images small">
+          @foreach (var src in OrigImages)
+          {
+            <div class="dyn-img">
+              <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
+            </div>
+          }
+        </div>
+      }
+      @if (o.Video != null)
+      {
+        var ov = o.Video;
+        <div class="dyn-repost-video" @onclick="@(() => OpenOrigVideo())">
+          <img src="@Fmt.Img(ov.Cover, 320)" alt="" loading="lazy" />
+          <span>@ov.Title</span>
+        </div>
+      }
+      @if (string.IsNullOrEmpty(o.Text) && o.Images.Count == 0 && o.Video == null)
+      {
+        <div class="dyn-repost-text deleted">该动态已被原作者删除</div>
+      }
+    </div>
+  }
+
+  <div class="dyn-actions">
+    <AwAUI.UI.Button class="btn-el dyn-act" title="@(Forwards > 0 ? $"转发 {Fmt.Count(Forwards)}" : "转发")"
+                     @onclick="@(() => OpenRepost())">
+      <Icon Document="@Icons.Get("Repeat2")" Size="15px" />
+      <span>@(Forwards > 0 ? Fmt.Count(Forwards) : "转发")</span>
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="btn-el dyn-act" title="@(Comments > 0 ? $"评论 {Fmt.Count(Comments)}" : "评论")"
+                     @onclick="@(() => OpenDrawer())">
+      <Icon Document="@Icons.Get("MessageCircle")" Size="15px" />
+      <span>@(Comments > 0 ? Fmt.Count(Comments) : "评论")</span>
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="@("btn-el dyn-act" + (Liked ? " on" : ""))" title="@(Liked ? "取消点赞" : "点赞")"
+                     @onclick="@(() => _ = ToggleLikeAsync())">
+      <Icon Document="@Icons.Get("Heart")" Size="15px" />
+      <span>@(LikeCount > 0 ? Fmt.Count(LikeCount) : "点赞")</span>
+    </AwAUI.UI.Button>
+    <span class="dyn-time">@Fmt.Ago(Item.Time)</span>
+  </div>
+
+  @if (_repostOpen.Value)
+  {
+    <div class="modal-veil">
+      <div class="modal-veil-hit" @onclick="@(() => CloseRepost())"></div>
+      <div class="modal compose">
+        <AwAUI.UI.Button class="btn-el compose-close" title="关闭" @onclick="@(() => CloseRepost())">
+          <Icon Document="@Icons.Get("X")" Size="16px" />
+        </AwAUI.UI.Button>
+        <text class="t-h2">转发动态</text>
+        <text class="t-p sub">转发到我的动态 · @Item.Owner.Name</text>
+        <input class="compose-input" value="@_repostText.Value" placeholder="说点什么…（可留空直接转发）"
+               @oninput="@(e => _repostText.Value = e.Value ?? "")"
+               @onkeydown="@(e => OnRepostKey(e))"
+               @onsubmit="@(e => _ = SubmitRepostAsync())" />
+        <div class="compose-bar">
+          <span class="hint">@_repostText.Value.Length/1000 · @(OperatingSystem.IsMacOS() ? "⌘↩" : "Ctrl+Enter") 发送</span>
+          <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => _ = SubmitRepostAsync())">
+            @if (_repostBusy.Value)
+            {
+              <span class="spin"><Icon Document="@Icons.Get("Loader2")" Size="13px" /></span>
+            }
+            <text>转发</text>
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (_drawerOpen.Value)
+  {
+    <CommentDrawer Oid="@Oid" Type="@CommentType" Visible="@true"
+                   OnClose="@(() => _drawerOpen.Value = false)" OnSent="@(() => BumpComment())" />
+  }
+</div>
+
+@code {
+    public DynamicItem Item { get; set; } = new();
+
+    private sealed class LikeState
+    {
+        public string Id { get; set; } = "";
+        public bool Liked { get; set; }
+        public long Count { get; set; }
+    }
+
+    private sealed class NumState
+    {
+        public string Id { get; set; } = "";
+        public long Value { get; set; }
+    }
+
+    private readonly State<LikeState?> _like = new((LikeState?)null);
+    private readonly State<NumState?> _forward = new((NumState?)null);
+    private readonly State<NumState?> _comment = new((NumState?)null);
+    private readonly State<string> _expandedId = new("");
+    private readonly State<bool> _repostOpen = new(false);
+    private readonly State<string> _repostText = new("");
+    private readonly State<bool> _repostBusy = new(false);
+    private readonly State<bool> _drawerOpen = new(false);
+
+    private bool Liked => _like.Value is { } l && l.Id == Item.Id ? l.Liked : Item.Liked;
+
+    private long LikeCount => _like.Value is { } l && l.Id == Item.Id ? l.Count : Item.Like;
+
+    private long Forwards => _forward.Value is { } f && f.Id == Item.Id ? f.Value : Item.Forward;
+
+    private long Comments => _comment.Value is { } c && c.Id == Item.Id ? c.Value : Item.Comment;
+
+    private bool Expanded => _expandedId.Value == Item.Id && Item.Id.Length > 0;
+
+    private bool IsLong => (Item.Text?.Length ?? 0) > 150;
+
+    private IEnumerable<string> ShownImages => Item.Images.Take(9);
+
+    private IEnumerable<string> OrigImages => Item.Orig?.Images.Take(3) ?? Array.Empty<string>();
+
+    private string ImageGridClass
+    {
+        get
+        {
+            var n = Item.Images.Count;
+            var extra = n == 1 ? " one" : n == 2 ? " two" : n == 4 ? " four" : "";
+            return "dyn-images" + extra;
+        }
+    }
+
+    private string Oid => string.IsNullOrEmpty(Item.CommentId) ? Item.Id : Item.CommentId;
+
+    private int CommentType => Item.CommentType != 0 ? Item.CommentType : 11;
+
+    private bool EnsureLogin()
+    {
+        if (AppState.Auth.Value.LoggedIn) return true;
+        AppState.Toast("请先登录");
+        return false;
+    }
+
+    private void OpenOwner(long mid)
+    {
+        if (mid > 0) Router.Navigate($"/space/{mid}");
+    }
+
+    private void ToggleExpanded()
+    {
+        _expandedId.Value = Expanded ? "" : Item.Id;
+    }
+
+    private void OpenVideo()
+    {
+        var v = Item.Video;
+        if (v == null) return;
+        if (v.Kind == "live")
+        {
+            if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
+            return;
+        }
+        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
+        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+    }
+
+    private void OpenOrigVideo()
+    {
+        var v = Item.Orig?.Video;
+        if (v == null) return;
+        if (v.Kind == "live")
+        {
+            if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
+            return;
+        }
+        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
+        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+    }
+
+    private void OpenBlocked()
+    {
+        var url = Item.Blocked?.Url;
+        if (string.IsNullOrEmpty(url)) return;
+        BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+
+    private void OpenRepost()
+    {
+        if (!EnsureLogin()) return;
+        _repostText.Value = "";
+        _repostOpen.Value = true;
+    }
+
+    private void CloseRepost()
+    {
+        _repostOpen.Value = false;
+    }
+
+    private void OnRepostKey(KeyEvent e)
+    {
+        if (Keys.IsEnter(e) && e.HasPrimaryModifier) _ = SubmitRepostAsync();
+    }
+
+    private async Task SubmitRepostAsync()
+    {
+        if (_repostBusy.Value) return;
+        _repostBusy.Value = true;
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.DynRepost(Item.Id, _repostText.Value.Trim());
+            AppState.Toast("已转发");
+            _repostOpen.Value = false;
+            _repostText.Value = "";
+            _forward.Value = new NumState { Id = Item.Id, Value = Forwards + 1 };
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "发送失败" : ex.Message);
+        }
+        finally
+        {
+            _repostBusy.Value = false;
+        }
+    }
+
+    private void OpenDrawer()
+    {
+        if (!EnsureLogin()) return;
+        _drawerOpen.Value = true;
+    }
+
+    private void BumpComment()
+    {
+        _comment.Value = new NumState { Id = Item.Id, Value = Comments + 1 };
+    }
+
+    private async Task ToggleLikeAsync()
+    {
+        if (!EnsureLogin()) return;
+        var next = !Liked;
+        var count = LikeCount + (next ? 1 : -1);
+        if (count < 0) count = 0;
+        _like.Value = new LikeState { Id = Item.Id, Liked = next, Count = count };
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.DynLike(Item.Id, next);
+        }
+        catch (Exception ex)
+        {
+            _like.Value = null;
+            AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "点赞失败" : ex.Message);
+        }
+    }
+}

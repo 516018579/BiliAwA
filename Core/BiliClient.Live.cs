@@ -1,0 +1,651 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+
+namespace BiliAwA.Core;
+
+public partial class BiliClient
+{
+    // -----------------------------------------------------------------------
+    // Live rooms (REST)
+    // -----------------------------------------------------------------------
+
+    public async Task<FeedPage> LiveListAsync(int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.live.bilibili.com/room/v1/room/get_user_recommend",
+            new Dictionary<string, string> { ["page"] = page.ToString(), ["page_size"] = "30" }, RefererLive, ct)
+            .ConfigureAwait(false);
+
+        var result = new FeedPage { Cursor = (page + 1).ToString() };
+        foreach (var it in data.Items())
+        {
+            var e = (JsonElement?)it;
+            var cover = e.Str("user_cover");
+            if (cover.Length == 0) cover = e.Str("system_cover");
+            result.Items.Add(new VideoCard
+            {
+                Kind = "live",
+                RoomId = e.Long("roomid"),
+                Title = e.Str("title"),
+                Cover = J.AbsUrl(cover),
+                Owner = new Owner
+                {
+                    Mid = e.Long("uid"),
+                    Name = e.Str("uname"),
+                    Face = J.AbsUrl(e.Str("face")),
+                },
+                Stat = new Stat { View = e.Long("online") },
+                Rname = e.Str("areaName"),
+            });
+        }
+        result.HasMore = result.Items.Count > 0;
+        return result;
+    }
+
+    public async Task<LiveRoom> LiveRoomInfoAsync(long roomId, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.live.bilibili.com/room/v1/Room/get_info",
+            new Dictionary<string, string> { ["room_id"] = roomId.ToString() }, RefererLive, ct).ConfigureAwait(false);
+
+        var room = new LiveRoom
+        {
+            RoomId = data.Long("room_id"),
+            ShortId = data.Long("short_id"),
+            Title = data.Str("title"),
+            Cover = J.AbsUrl(data.Str("user_cover")),
+            Keyframe = J.AbsUrl(data.Str("keyframe")),
+            Online = data.Long("online"),
+            LiveStatus = data.Int("live_status"),
+            AreaName = data.Str("area_name"),
+            Uid = data.Long("uid"),
+            Attention = data.Long("attention"),
+        };
+
+        try
+        {
+            var anchor = await GetAsync("https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room",
+                new Dictionary<string, string> { ["roomid"] = roomId.ToString() }, RefererLive, ct)
+                .ConfigureAwait(false);
+            var info = anchor.Prop("info");
+            room.Uname = info.Str("uname");
+            room.Face = J.AbsUrl(info.Str("face"));
+            if (info.Long("uid") != 0) room.Uid = info.Long("uid");
+        }
+        catch (BiliException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[bili] live anchor lookup failed: {ex.Message}");
+        }
+        return room;
+    }
+
+    public async Task<LiveRoom> LivePlayUrlAsync(long roomId, long qn, CancellationToken ct = default)
+    {
+        if (qn == 0) qn = 10000;
+        var data = await GetAsync("https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo",
+            new Dictionary<string, string>
+            {
+                ["room_id"] = roomId.ToString(),
+                ["protocol"] = "0,1",
+                ["format"] = "0,1,2",
+                ["codec"] = "0,1",
+                ["qn"] = qn.ToString(),
+                ["platform"] = "web",
+                ["ptype"] = "8",
+                ["dolby"] = "5",
+            }, RefererLive, ct).ConfigureAwait(false);
+
+        var room = new LiveRoom { RoomId = roomId };
+        string hls = "", flv = "";
+
+        var streams = data.Prop("playurl_info").Prop("playurl").Arr("stream");
+        foreach (var sEl in streams)
+        {
+            var stream = (JsonElement?)sEl;
+            var protocolName = stream.Str("protocol_name");
+            foreach (var fEl in stream.Arr("format"))
+            {
+                var format = (JsonElement?)fEl;
+                var formatName = format.Str("format_name");
+                foreach (var cEl in format.Arr("codec"))
+                {
+                    var codec = (JsonElement?)cEl;
+                    var urlInfo = codec.Arr("url_info");
+                    if (urlInfo.Count == 0) continue;
+
+                    var first = (JsonElement?)urlInfo[0];
+                    var url = first.Str("host") + codec.Str("base_url") + first.Str("extra");
+                    var lower = (protocolName + formatName + url).ToLowerInvariant();
+                    var path = url.Split('?')[0];
+                    var isHls = lower.Contains("m3u8") || path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+
+                    if (isHls)
+                    {
+                        if (hls.Length == 0) hls = url;
+                    }
+                    else if (flv.Length == 0)
+                    {
+                        flv = url;
+                    }
+                }
+            }
+        }
+
+        // FLV is preferred: WebKit cannot play the HLS playlists Bilibili serves.
+        if (flv.Length > 0)
+        {
+            room.LiveUrl = flv;
+            room.Format = "flv";
+        }
+        else
+        {
+            room.LiveUrl = hls;
+            room.Format = "hls";
+        }
+        return room;
+    }
+
+    public async Task<List<LiveFollow>> LiveFollowsAsync(CancellationToken ct = default)
+    {
+        var mids = new List<long>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var res = await FollowingsAsync(page, ct).ConfigureAwait(false);
+            foreach (var f in res.Items) mids.Add(f.Mid);
+            if (!res.HasMore) break;
+        }
+
+        var result = new List<LiveFollow>();
+        for (var start = 0; start < mids.Count; start += 50)
+        {
+            var end = Math.Min(start + 50, mids.Count);
+            var query = new List<string>();
+            for (var i = start; i < end; i++) query.Add("uids[]=" + mids[i]);
+            var url = "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids?" +
+                      string.Join("&", query);
+
+            JsonElement data;
+            try
+            {
+                data = await GetAsync(url, null, RefererLive, ct).ConfigureAwait(false);
+            }
+            catch (BiliException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[bili] live status batch failed: {ex.Message}");
+                break;
+            }
+
+            if (data.ValueKind != JsonValueKind.Object) continue;
+            foreach (var prop in data.EnumerateObject())
+            {
+                var v = prop.Value;
+                if (v.Long("live_status") != 1) continue;
+                result.Add(new LiveFollow
+                {
+                    Uid = v.Long("uid"),
+                    Uname = v.Str("uname"),
+                    Face = J.AbsUrl(v.Str("face")),
+                    RoomId = v.Long("room_id"),
+                    Title = v.Str("title"),
+                    Area = v.Str("area_v2_name"),
+                    Parent = v.Str("area_v2_parent_name"),
+                    Online = v.Long("online"),
+                });
+            }
+        }
+
+        return result.OrderByDescending(x => x.Online).ToList();
+    }
+
+    public async Task<List<LiveAreaGroup>> LiveAreasAsync(CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.live.bilibili.com/xlive/web-interface/v1/index/getWebAreaList",
+            new Dictionary<string, string> { ["source_id"] = "2" }, RefererLive, ct).ConfigureAwait(false);
+
+        var list = new List<LiveAreaGroup>();
+        foreach (var gEl in data.Arr("data"))
+        {
+            var g = (JsonElement?)gEl;
+            var group = new LiveAreaGroup { Id = g.Long("id"), Name = g.Str("name") };
+            foreach (var aEl in g.Arr("list"))
+            {
+                var a = (JsonElement?)aEl;
+                group.List.Add(new LiveArea { Id = a.Long("id"), Name = a.Str("name") });
+            }
+            list.Add(group);
+        }
+        return list;
+    }
+
+    public async Task<FeedPage> LiveAreaRoomsAsync(long parentId, long areaId, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var data = await GetAsync("https://api.live.bilibili.com/room/v1/Area/getRoomList",
+            new Dictionary<string, string>
+            {
+                ["platform"] = "web",
+                ["parent_area_id"] = parentId.ToString(),
+                ["area_id"] = areaId.ToString(),
+                ["sort_type"] = "online",
+                ["page"] = page.ToString(),
+                ["page_size"] = "30",
+            }, RefererLive, ct).ConfigureAwait(false);
+
+        var result = new FeedPage { Cursor = (page + 1).ToString() };
+        var items = data.Items();
+        foreach (var it in items)
+        {
+            var e = (JsonElement?)it;
+            var cover = e.Str("cover");
+            if (cover.Length == 0) cover = e.Str("user_cover");
+            result.Items.Add(new VideoCard
+            {
+                Kind = "live",
+                RoomId = e.Long("roomid"),
+                Title = e.Str("title"),
+                Cover = J.AbsUrl(cover),
+                Owner = new Owner
+                {
+                    Mid = e.Long("uid"),
+                    Name = e.Str("uname"),
+                    Face = J.AbsUrl(e.Str("face")),
+                },
+                Stat = new Stat { View = e.Long("online") },
+                Rname = e.Str("area_v2_name"),
+            });
+        }
+        result.HasMore = items.Count >= 30;
+        return result;
+    }
+
+    public async Task SendDanmakuAsync(long roomId, string text, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "请先登录");
+        if (text.Trim().Length == 0) throw new BiliException(-400, "弹幕不能为空");
+
+        var form = new Dictionary<string, string>
+        {
+            ["bubble"] = "0",
+            ["msg"] = text,
+            ["color"] = "16777215",
+            ["mode"] = "1",
+            ["fontsize"] = "25",
+            ["rnd"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
+            ["roomid"] = roomId.ToString(),
+            ["csrf"] = csrf,
+            ["csrf_token"] = csrf,
+        };
+        await PostFormAsync("https://api.live.bilibili.com/msg/send", form, RefererLive, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
+    // Live chat websocket
+    // -----------------------------------------------------------------------
+
+    internal sealed class DanmuInfo
+    {
+        public string WssUrl = "";
+        public string Token = "";
+    }
+
+    internal async Task<DanmuInfo> LiveDanmuInfoAsync(long roomId, CancellationToken ct)
+    {
+        var data = await GetWbiAsync("https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
+            new Dictionary<string, string> { ["id"] = roomId.ToString(), ["type"] = "0" }, RefererLive, ct)
+            .ConfigureAwait(false);
+
+        var host = "broadcastlv.chat.bilibili.com";
+        var hosts = data.Arr("host_list");
+        if (hosts.Count > 0)
+        {
+            var h = ((JsonElement?)hosts[0]).Str("host");
+            if (h.Length > 0) host = h;
+        }
+        var env = Environment.GetEnvironmentVariable("BILIGO_LIVE_HOST");
+        if (!string.IsNullOrEmpty(env)) host = env;
+
+        return new DanmuInfo { WssUrl = "wss://" + host + "/sub", Token = data.Str("token") };
+    }
+
+    internal static byte[] PackPacket(int op, byte[]? body)
+    {
+        body ??= Array.Empty<byte>();
+        var buf = new byte[16 + body.Length];
+        var len = (uint)(16 + body.Length);
+        buf[0] = (byte)(len >> 24);
+        buf[1] = (byte)(len >> 16);
+        buf[2] = (byte)(len >> 8);
+        buf[3] = (byte)len;
+        buf[4] = 0;
+        buf[5] = 16;
+        buf[6] = 0;
+        buf[7] = 1;
+        buf[8] = (byte)(op >> 24);
+        buf[9] = (byte)(op >> 16);
+        buf[10] = (byte)(op >> 8);
+        buf[11] = (byte)op;
+        buf[12] = 0;
+        buf[13] = 0;
+        buf[14] = 0;
+        buf[15] = 1;
+        body.CopyTo(buf, 16);
+        return buf;
+    }
+
+    internal static List<(int Op, byte[] Body)> UnpackPackets(byte[] data)
+    {
+        var list = new List<(int, byte[])>();
+        var pos = 0;
+        while (data.Length - pos >= 16)
+        {
+            var plen = (int)((uint)data[pos] << 24 | (uint)data[pos + 1] << 16 |
+                             (uint)data[pos + 2] << 8 | data[pos + 3]);
+            if (plen < 16 || plen > data.Length - pos) break;
+            var ver = data[pos + 6] << 8 | data[pos + 7];
+            var op = data[pos + 8] << 24 | data[pos + 9] << 16 | data[pos + 10] << 8 | data[pos + 11];
+            var body = new byte[plen - 16];
+            Array.Copy(data, pos + 16, body, 0, body.Length);
+
+            switch (ver)
+            {
+                case 2:
+                {
+                    var inner = Inflate(body, zlib: true);
+                    if (inner is not null) list.AddRange(UnpackPackets(inner));
+                    break;
+                }
+                case 3:
+                {
+                    var inner = Inflate(body, zlib: false);
+                    if (inner is not null) list.AddRange(UnpackPackets(inner));
+                    break;
+                }
+                default:
+                    list.Add((op, body));
+                    break;
+            }
+            pos += plen;
+        }
+        return list;
+    }
+
+    private static byte[]? Inflate(byte[] body, bool zlib)
+    {
+        try
+        {
+            using var input = new MemoryStream(body);
+            using var output = new MemoryStream();
+            using (Stream decomp = zlib
+                       ? new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress)
+                       : new System.IO.Compression.BrotliStream(input,
+                           System.IO.Compression.CompressionMode.Decompress))
+            {
+                decomp.CopyTo(output);
+            }
+            return output.ToArray();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[bili] live packet inflate failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Connects to a room's danmaku server and streams messages until
+    /// <paramref name="ct"/> is cancelled or the socket dies.
+    /// </summary>
+    public async Task LiveChatAsync(long roomId, Action<LiveMsg> onMsg, CancellationToken ct = default)
+    {
+        var info = await LiveDanmuInfoAsync(roomId, ct).ConfigureAwait(false);
+
+        using var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("User-Agent", UserAgent);
+        ws.Options.SetRequestHeader("Referer", RefererLive);
+        ws.Options.SetRequestHeader("Origin", "https://live.bilibili.com");
+
+        using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            connectCts.CancelAfter(TimeSpan.FromSeconds(15));
+            await ws.ConnectAsync(new Uri(info.WssUrl), connectCts.Token).ConfigureAwait(false);
+        }
+
+        long.TryParse(CookieValue("DedeUserID"), out var uid);
+        var auth = new Dictionary<string, object>
+        {
+            ["uid"] = uid,
+            ["roomid"] = roomId,
+            ["protover"] = 2,
+            ["platform"] = "web",
+            ["type"] = 2,
+            ["key"] = info.Token,
+            ["buvid"] = CookieValue("buvid3"),
+        };
+
+        await ws.SendAsync(PackPacket(7, JsonSerializer.SerializeToUtf8Bytes(auth)),
+            WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+
+        using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var heartbeat = Task.Run(async () =>
+        {
+            try
+            {
+                while (!heartbeatCts.IsCancellationRequested)
+                {
+                    await Task.Delay(20_000, heartbeatCts.Token).ConfigureAwait(false);
+                    await ws.SendAsync(PackPacket(2, null), WebSocketMessageType.Binary, true,
+                        heartbeatCts.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException
+                                           or ObjectDisposedException)
+            {
+                // socket closed or shutting down
+            }
+        }, CancellationToken.None);
+
+        var buffer = new byte[1 << 16];
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                readCts.CancelAfter(TimeSpan.FromSeconds(60));
+
+                using var frame = new MemoryStream();
+                WebSocketReceiveResult res;
+                do
+                {
+                    try
+                    {
+                        res = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), readCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        throw new BiliException(-1, "直播弹幕连接超时");
+                    }
+                    if (res.MessageType == WebSocketMessageType.Close) return;
+                    frame.Write(buffer, 0, res.Count);
+                } while (!res.EndOfMessage);
+
+                var data = frame.ToArray();
+                if (data.Length == 0) continue;
+                foreach (var (op, body) in UnpackPackets(data))
+                {
+                    if (op != 5 || body.Length == 0) continue;
+                    HandleLivePacket(body, onMsg);
+                }
+            }
+        }
+        finally
+        {
+            await heartbeatCts.CancelAsync().ConfigureAwait(false);
+            try { await heartbeat.ConfigureAwait(false); } catch { /* ignore */ }
+        }
+    }
+
+    private static void HandleLivePacket(byte[] body, Action<LiveMsg> onMsg)
+    {
+        using JsonDocument doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        // Live sends suffixed variants such as DANMU_MSG:4:0:2:2:2:0.
+        var cmd = root.Str("cmd").Split(':')[0];
+        switch (cmd)
+        {
+            case "DANMU_MSG":
+            {
+                var info = root.Arr("info");
+                if (info.Count < 3) return;
+
+                var text = ((JsonElement?)info[1]).Text();
+                var user = ((JsonElement?)info[2]).Items();
+                var msg = new LiveMsg { Kind = "chat", Text = text };
+                if (user.Count > 1)
+                {
+                    msg.Uid = ((JsonElement?)user[0]).Long();
+                    msg.Uname = ((JsonElement?)user[1]).Text();
+                }
+
+                var meta = ((JsonElement?)info[0]).Items();
+                // info[0] starts with [?, mode, font size, color, timestamp, ...]. Keep the
+                // sender's presentation so the player overlay matches how the danmaku is meant to look.
+                if (meta.Count > 3)
+                {
+                    msg.Mode = ((JsonElement?)meta[1]).Int();
+                    msg.FontSize = ((JsonElement?)meta[2]).Int();
+                    msg.Color = (uint)Math.Clamp(((JsonElement?)meta[3]).Long(), 0, 0xFFFFFF);
+                }
+                if (meta.Count > 9)
+                {
+                    msg.Level = ((JsonElement?)meta[3]).Int();
+                    msg.IsAdmin = ((JsonElement?)meta[2]).Int() == 1;
+                }
+
+                if (user.Count > 2)
+                {
+                    var medal = ((JsonElement?)user[2]).Items();
+                    if (medal.Count > 1) msg.Medal = ((JsonElement?)medal[1]).Text();
+                }
+                // info[0][13] is a picture sticker; info[0][15].extra.emots maps
+                // bracketed tokens to inline emote images.
+                if (meta.Count > 13) msg.Sticker = ParseLiveEmoteImage(meta[13]);
+                if (meta.Count > 15)
+                {
+                    var metaObj = meta[15];
+                    var extra = metaObj.Prop("extra");
+                    if (extra is { ValueKind: JsonValueKind.String })
+                    {
+                        var rawExtra = extra.Value.GetString() ?? "";
+                        if (rawExtra.Length is > 0 and < 65536)
+                        {
+                            try
+                            {
+                                using var extraDoc = JsonDocument.Parse(rawExtra);
+                                ReadLiveEmotes(extraDoc.RootElement, text, msg);
+                            }
+                            catch (JsonException) { /* optional rich metadata */ }
+                        }
+                    }
+                    else if (extra is { ValueKind: JsonValueKind.Object } extraObj)
+                    {
+                        ReadLiveEmotes(extraObj, text, msg);
+                    }
+                }
+                onMsg(msg);
+                break;
+            }
+
+            case "SUPER_CHAT_MESSAGE":
+            {
+                var d = root.Prop("data");
+                if (d is null) return;
+                var userInfo = d.Value.Prop("user_info");
+                onMsg(new LiveMsg
+                {
+                    Kind = "superchat",
+                    Uname = userInfo.Str("uname"),
+                    Face = J.AbsUrl(userInfo.Str("face")),
+                    Uid = d.Value.Long("uid"),
+                    Text = d.Value.Str("message"),
+                    Price = d.Value.Long("price"),
+                    Time = SuperChatDuration(d.Value),
+                });
+                break;
+            }
+
+            case "WATCHED_CHANGE":
+            {
+                var d = root.Prop("data");
+                if (d is null) return;
+                onMsg(new LiveMsg { Kind = "online", Online = d.Value.Long("num") });
+                break;
+            }
+
+            // SEND_GIFT / COMBO_SEND / GUARD_BUY are intentionally ignored.
+        }
+    }
+
+    // Bilibili sends the granted on-screen lifetime in data.time (seconds). Prefer
+    // that over our own clock so a launch delay or clock skew cannot shorten or
+    // stretch the countdown. Older/custom events without it fall back to end_time,
+    // then to the published CNY duration tiers. The official ceiling is two hours.
+    private static long SuperChatDuration(JsonElement data)
+    {
+        var seconds = data.Long("time");
+        if (seconds <= 0)
+        {
+            var endTime = data.Long("end_time");
+            if (endTime > 0) seconds = endTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        }
+        if (seconds <= 0)
+        {
+            var price = data.Long("price");
+            seconds = price switch
+            {
+                >= 2000 => 7200,
+                >= 1000 => 3600,
+                >= 500 => 1800,
+                >= 100 => 300,
+                >= 50 => 120,
+                >= 30 => 60,
+                >= 2 => 5,
+                _ => 60,
+            };
+        }
+        return Math.Clamp(seconds, 1, 7200);
+    }
+
+    private static void ReadLiveEmotes(JsonElement container, string text, LiveMsg msg)
+    {
+        if (text.Length == 0) return;
+        var emots = container.Prop("emots");
+        if (emots is not { ValueKind: JsonValueKind.Object } obj) return;
+        var count = 0;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (++count > 50) break;
+            if (prop.Name.Length == 0 || prop.Name.Length > 100 || !text.Contains(prop.Name, StringComparison.Ordinal)) continue;
+            var image = ParseLiveEmoteImage(prop.Value);
+            if (image is null) continue;
+            image.Text = prop.Name;
+            msg.Emotes[prop.Name] = image;
+        }
+    }
+
+    private static LiveEmote? ParseLiveEmoteImage(JsonElement? raw)
+    {
+        if (raw is not { ValueKind: JsonValueKind.Object } obj) return null;
+        var url = obj.Str("url").Trim();
+        if (url.Length == 0 || url.Length > 2048) return null;
+        if (url.StartsWith("//", StringComparison.Ordinal)) url = "https:" + url;
+        else if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[7..];
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Host.Length == 0) return null;
+        static int Dimension(JsonElement e, string key)
+        {
+            var n = e.Int(key);
+            return n <= 0 ? 24 : Math.Clamp(n, 1, 4096);
+        }
+        return new LiveEmote { Url = url, Width = Dimension(obj, "width"), Height = Dimension(obj, "height") };
+    }
+}

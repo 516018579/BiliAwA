@@ -1,0 +1,568 @@
+@using System.Diagnostics
+@using System.Text.Json
+
+@if (_client)
+{
+    <div class="page vw-page">
+        <div class="@(_sideOpen.Value ? "vw" : "vw collapsed")">
+            <div class="vw-main">
+                <div class="vw-stage">
+                    @* The host is mounted immediately so WebKit's process and the surface exist before
+                       the stream resolves; the overlay covers the idle player until then. *@
+                    <div class="@(Rounded ? "player" : "player flat-corners")">
+                        <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" SideRail="@_sideOpen.Value" CornerRadius="@PlayerRadius" />
+                        @if (_play.Value is null)
+                        {
+                            <div class="player-loading">
+                                @if (_error.Value is { Length: > 0 } err)
+                                {
+                                    <text class="t-b">视频加载失败</text>
+                                    <text class="muted">@err</text>
+                                }
+                                else
+                                {
+                                    <Icon Document="@Icons.Get("Loader2")" Size="26px" />
+                                    <text>正在解析视频…</text>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+                @if (_detail.Value is { } d)
+                {
+                    <div class="vw-head">
+                        <text class="t-h1">@d.Title</text>
+                        <div class="vw-meta">
+                            <div class="up-chip">
+                                <img src="@Fmt.Face(d.Owner.Face)" alt="" />
+                                <div>
+                                    <text class="t-b">@d.Owner.Name</text>
+                                    <span><text>@Fmt.Date(d.Pubdate) 发布</text></span>
+                                </div>
+                            </div>
+                            <div class="grow"></div>
+                            <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => OpenWeb(d.Bvid))">
+                                <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+                                <text>网页打开</text>
+                            </AwAUI.UI.Button>
+                            <AwAUI.UI.Button class="btn-el btn ghost small icon-only" title="@(_sideOpen.Value ? "收起侧栏" : "展开侧栏")" @onclick="@(() => _sideOpen.Value = !_sideOpen.Value)">
+                                <Icon Document="@Icons.Get(_sideOpen.Value ? "PanelRightClose" : "PanelRightOpen")" Size="14px" />
+                            </AwAUI.UI.Button>
+                        </div>
+                        @if (d.Pages.Count > 1)
+                        {
+                            <div class="parts">
+                                @foreach (var p in d.Pages)
+                                {
+                                    <AwAUI.UI.Button class="@(p.Cid == _cid ? "btn-el part on" : "btn-el part")" @onclick="@(() => SwitchPart(p.Cid))">
+                                        <text>P@p.Page @p.Part</text>
+                                        <span><text>@Fmt.Duration(p.Duration)</text></span>
+                                    </AwAUI.UI.Button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                @if (!_sideOpen.Value)
+                {
+                    <VideoInfo Detail="@_detail.Value" />
+                    @if (_detail.Value is { } c0)
+                    {
+                        <CommentList Items="@_comments.Value" Total="@c0.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
+                    }
+                }
+            </div>
+            @if (_sideOpen.Value)
+            {
+                <div class="vw-side">
+                    <div class="vw-tabs">
+                        <AwAUI.UI.Button class="@(_sideTab.Value == "related" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "related")"><text>相关推荐</text></AwAUI.UI.Button>
+                        <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "info")"><text>简介</text></AwAUI.UI.Button>
+                        <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")"><text>评论</text></AwAUI.UI.Button>
+                    </div>
+                    <div class="vw-panel">
+                        @if (_sideTab.Value == "info")
+                        {
+                            <VideoInfo Detail="@_detail.Value" />
+                        }
+                        else if (_sideTab.Value == "comments")
+                        {
+                            @if (_detail.Value is { } c1)
+                            {
+                                <CommentList Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
+                            }
+                        }
+                        else
+                        {
+                            @foreach (var v in _related.Value)
+                            {
+                                <VideoTile Card="@v" Variant="rail" @key="@v.Bvid" />
+                            }
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="page video-page">
+        <div class="video-main">
+            <div class="@(Rounded ? "player" : "player flat-corners")">
+                <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" SideRail="@_sideOpen.Value" CornerRadius="@PlayerRadius" />
+                @if (_play.Value is null)
+                {
+                    <div class="player-loading">
+                        @if (_error.Value is { Length: > 0 } err)
+                        {
+                            <text class="t-b">视频加载失败</text>
+                            <text class="muted">@err</text>
+                        }
+                        else
+                        {
+                            <Icon Document="@Icons.Get("Loader2")" Size="26px" />
+                            <text>正在解析视频…</text>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (_detail.Value is { } d)
+            {
+                <div class="video-head">
+                    <text class="t-h1 video-title">@d.Title</text>
+                    <div class="video-meta">
+                        <div class="up-chip">
+                            <img src="@Fmt.Face(d.Owner.Face)" alt="" />
+                            <div>
+                                <text class="t-b">@d.Owner.Name</text>
+                                <span><text>@Fmt.Date(d.Pubdate) 发布</text></span>
+                            </div>
+                        </div>
+                        <div class="stat-row">
+                            <span><text>@Fmt.Count(d.Stat.View) 播放</text></span>
+                            <span><text>@Fmt.Count(d.Stat.Danmaku) 弹幕</text></span>
+                            <span><text>@Fmt.Count(d.Stat.Reply) 评论</text></span>
+                            <span><text>@Fmt.Count(d.Stat.Like) 点赞</text></span>
+                        </div>
+                        <div class="grow"></div>
+                        <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => OpenWeb(d.Bvid))">
+                            <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+                            <text>网页打开</text>
+                        </AwAUI.UI.Button>
+                        <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => OpenSearch(d.Title))">
+                            <Icon Document="@Icons.Get("Share2")" Size="13px" />
+                            <text>相关搜索</text>
+                        </AwAUI.UI.Button>
+                    </div>
+                    @if (d.Pages.Count > 1)
+                    {
+                        <div class="parts">
+                            @foreach (var p in d.Pages)
+                            {
+                                <AwAUI.UI.Button class="@(p.Cid == _cid ? "btn-el part on" : "btn-el part")" @onclick="@(() => SwitchPart(p.Cid))">
+                                    <text>P@p.Page @p.Part</text>
+                                    <span><text>@Fmt.Duration(p.Duration)</text></span>
+                                </AwAUI.UI.Button>
+                            }
+                        </div>
+                    }
+                    @if (d.Tags.Count > 0)
+                    {
+                        <div class="tags">
+                            @foreach (var t in d.Tags)
+                            {
+                                <AwAUI.UI.Button class="btn-el tag" @onclick="@(() => Router.Navigate("/search?q=" + Uri.EscapeDataString(t)))">
+                                    <text>@t</text>
+                                </AwAUI.UI.Button>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(d.Desc))
+                    {
+                        <text class="t-p desc collapsed" title="@d.Desc">@d.Desc</text>
+                    }
+                </div>
+            }
+            @if (_detail.Value is { } c2)
+            {
+                <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
+            }
+        </div>
+        <div class="video-side">
+            <div class="section-head">
+                <text class="t-h2">相关推荐</text>
+            </div>
+            <div class="side-list">
+                @foreach (var v in _related.Value)
+                {
+                    <VideoTile Card="@v" @key="@($"{v.Bvid}-{v.Aid}")" />
+                }
+                @if (_related.Value.Count == 0)
+                {
+                    <text class="t-p hint">暂无相关推荐</text>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _bvid = "";
+    private long _aid;
+    private long _cid;
+    private long _qn = 80;
+    private string _loadJson = "";
+    private double _seekTo;
+    private double _time;
+    private double _beat;
+    private string _loadedKey = "";
+    private CancellationTokenSource? _cts;
+
+    private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
+    private readonly State<string> _error = new("");
+    private readonly State<PlayResult?> _play = new((PlayResult?)null);
+    private readonly State<List<VideoCard>> _related = new(new List<VideoCard>());
+    private readonly State<bool> _sideOpen = new(true);
+    private readonly State<string> _sideTab = new("related");
+    private bool _client;
+
+    private readonly State<List<Comment>> _comments = new(new List<Comment>());
+    private readonly State<long> _commentPage = new(0);
+    private readonly State<bool> _commentMore = new(true);
+    private readonly State<bool> _commentLoading = new(false);
+
+    private SettingsModel Settings => AppState.Settings.Value;
+    private bool Rounded => Settings.Player.RoundedCorners;
+    private float PlayerRadius => Rounded ? (_client ? 16f : 24f) : 0f;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        Router.Changed += OnRoute;
+        Start();
+    }
+
+    protected override void OnUnmount()
+    {
+        Router.Changed -= OnRoute;
+        _cts?.Cancel();
+        Flush();
+        base.OnUnmount();
+    }
+
+    private void OnRoute()
+    {
+        if (Router.Current.Value.Name != "video") return;
+        if (Router.Current.Value.Part(1) == _bvid) return;
+        _cts?.Cancel();
+        _cts = null;
+        Start();
+    }
+
+    private void Start()
+    {
+        var route = Router.Current.Value;
+        _bvid = route.Part(1);
+        _detail.Value = null;
+        _play.Value = null;
+        _error.Value = "";
+        _related.Value = new List<VideoCard>();
+        _comments.Value = new List<Comment>();
+        _commentPage.Value = 0;
+        _commentMore.Value = true;
+        _seekTo = 0;
+        _time = 0;
+        _beat = 0;
+        _loadedKey = "";
+        _loadJson = "";
+        _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
+        _client = Settings.VideoLayout == "client";
+
+        if (string.IsNullOrEmpty(_bvid)) return;
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _ = LoadDetailAsync(ct);
+        _ = LoadRelatedAsync(ct);
+    }
+
+    private async Task LoadDetailAsync(CancellationToken ct)
+    {
+        try
+        {
+            var d = await AppServices.Bili.Detail(_bvid, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return;
+            
+                _detail.Value = d;
+                _aid = d.Aid;
+                _cid = d.Cid;
+                if (Settings.Player.RememberTime)
+                {
+                    var saved = VideoProgress.Get(_bvid);
+                    if (saved != null && (d.Pages.Count == 0 || saved.Value.Cid == d.Pages[0].Cid))
+                    {
+                        _seekTo = saved.Value.Time;
+                    }
+                }
+                _ = LoadPlayAsync(ct);
+                // Comments are keyed by aid, which only exists after the detail call returns.
+                _ = LoadCommentsAsync(1, ct);
+                    }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested) _error.Value = ex.Message;
+        }
+    }
+
+    private async Task LoadRelatedAsync(CancellationToken ct)
+    {
+        try
+        {
+            var list = await AppServices.Bili.Related(_bvid, ct).ConfigureAwait(false);
+            if (!ct.IsCancellationRequested) _related.Value = list ?? new List<VideoCard>();
+        }
+        catch { /* side rail is best-effort in the original */ }
+    }
+
+    private async Task LoadPlayAsync(CancellationToken ct)
+    {
+        var key = $"{_bvid}:{_cid}:{_qn}";
+        if (key == _loadedKey) return;
+        _loadedKey = key;
+        _play.Value = null;
+        try
+        {
+            var swP = System.Diagnostics.Stopwatch.StartNew();
+            var play = await AppServices.Bili.Play(_bvid, _cid, _qn, ct).ConfigureAwait(false);
+
+            // Danmaku and the hover storyboard are secondary: the player loads without them and
+            // they are pushed in as soon as they arrive, so a slow CDN never delays playback.
+            var danmakuTask = AppServices.Bili.Danmaku(_cid, ct);
+            var heatTask = AppServices.Bili.Heat(_bvid, _aid, _cid, ct);
+            var marksTask = AppServices.Bili.Viewpoints(_bvid, _cid, ct);
+            var storyboardTask = AppServices.Bili.Storyboard(_bvid, _cid, ct);
+
+            var warm = TimeSpan.FromMilliseconds(1200);
+            var danmaku = await Shortly(danmakuTask, warm);
+            var heat = await Shortly(heatTask, warm);
+            var marks = await Shortly(marksTask, warm);
+            var storyboard = await Shortly(storyboardTask, warm);
+
+            if (ct.IsCancellationRequested) return;
+            var detail = _detail.Value;
+            var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard,
+                detail?.Title ?? "", detail, _seekTo, _qn, Settings);
+
+            _loadJson = payload;
+            PlayerHost.SetLoad(payload);
+            _play.Value = play;
+            _loadedKey = key;
+
+            if (danmaku is null || storyboard is null || heat is null || marks is null)
+                _ = PushLateAsync(payload, danmaku, heat, marks, storyboard, danmakuTask, heatTask, marksTask, storyboardTask, ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested) _error.Value = ex.Message;
+        }
+    }
+
+    /// <summary>Waits for a task but gives up after the warm-up window instead of blocking playback.</summary>
+    private static async Task<T?> Shortly<T>(Task<T> task, TimeSpan window) where T : class
+    {
+        try
+        {
+            var finished = await Task.WhenAny(task, Task.Delay(window)).ConfigureAwait(false);
+            return ReferenceEquals(finished, task) ? await task.ConfigureAwait(false) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<T?> Full<T>(Task<T> task) where T : class
+    {
+        try { return await task.ConfigureAwait(false); }
+        catch { return null; }
+    }
+
+    /// <summary>Pushes whatever was still in flight once it lands.</summary>
+    private async Task PushLateAsync(
+        string payload,
+        List<Danmaku>? danmaku,
+        HighEnergy? heat,
+        List<ViewPoint>? marks,
+        Storyboard? storyboard,
+        Task<List<Danmaku>> danmakuTask,
+        Task<HighEnergy?> heatTask,
+        Task<List<ViewPoint>> marksTask,
+        Task<Storyboard> storyboardTask,
+        CancellationToken ct)
+    {
+        try
+        {
+            if (danmaku is null)
+            {
+                danmaku = await Full(danmakuTask).ConfigureAwait(false);
+                if (danmaku is { Count: > 0 } && !ct.IsCancellationRequested)
+                    PlayerHost.PushDanmaku(PlayerPayload.DanmakuJson(danmaku));
+            }
+
+            if (storyboard is null)
+            {
+                storyboard = await Full(storyboardTask).ConfigureAwait(false);
+                if (storyboard is not null && !ct.IsCancellationRequested)
+                    PlayerHost.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
+            }
+
+            // The remaining two only affect decorations the payload can rebuild on a reload, so
+            // they are logged rather than pushed.
+            _ = heat ?? await Full(heatTask).ConfigureAwait(false);
+            _ = marks ?? await Full(marksTask).ConfigureAwait(false);
+        }
+        catch { /* best effort */ }
+    }
+
+    private void SwitchPart(long cid)
+    {
+        if (cid == _cid) return;
+        _seekTo = 0;
+        _time = 0;
+        _loadedKey = "";
+        _cid = cid;
+        if (_cts != null) _ = LoadPlayAsync(_cts.Token);
+    }
+
+    private void SwitchQuality(long qn)
+    {
+        if (qn == _qn) return;
+        _seekTo = _time;
+        _qn = qn;
+        _loadedKey = "";
+        _ = AppState.UpdateSettingsJsonAsync($"{{\"player\":{{\"quality\":{qn}}}}}");
+        if (_cts != null) _ = LoadPlayAsync(_cts.Token);
+    }
+
+    private void OnPlayerMessage(string raw)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var typeEl)) return;
+            var type = typeEl.GetString() ?? "";
+            switch (type)
+            {
+                case "progress":
+                    if (root.TryGetProperty("time", out var tEl) && tEl.TryGetDouble(out var t))
+                    {
+                        OnProgress(t);
+                    }
+                    break;
+                case "state":
+                    // Only the periodic clock: a qn echo here is the player reporting the track it
+                    // is already playing, and treating it as a request would re-fetch the stream.
+                    if (root.TryGetProperty("time", out var stEl) && stEl.TryGetDouble(out var st)) _time = st;
+                    break;
+                case "quality-change":
+                    if (root.TryGetProperty("qn", out var qcEl) && qcEl.TryGetInt64(out var qc)) SwitchQuality(qc);
+                    break;
+                case "danmaku-settings":
+                    if (root.TryGetProperty("settings", out var ds))
+                    {
+                        _ = AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{ds.GetRawText()}}}");
+                    }
+                    break;
+                case "theater-change":
+                case "fullscreen-change":
+                    if (root.TryGetProperty("value", out var vEl) && vEl.ValueKind == JsonValueKind.True)
+                    {
+                        if (HostWindow.WindowState != AwAUI.Platform.WindowState.Maximized)
+                            HostWindow.WindowState = AwAUI.Platform.WindowState.Maximized;
+                    }
+                    else if (root.TryGetProperty("value", out var vEl2) && vEl2.ValueKind == JsonValueKind.False)
+                    {
+                        if (HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized)
+                            HostWindow.WindowState = AwAUI.Platform.WindowState.Normal;
+                    }
+                    break;
+                case "open-danmaku-settings":
+                    Router.Navigate("/settings?tab=danmaku");
+                    break;
+                case "toast":
+                case "error":
+                    if (root.TryGetProperty("message", out var mEl))
+                    {
+                        var msg = mEl.GetString();
+                        if (!string.IsNullOrEmpty(msg)) AppState.Toast(msg);
+                    }
+                    break;
+            }
+        }
+        catch { /* malformed bridge message */ }
+    }
+
+    private void OnProgress(double t)
+    {
+        _time = t;
+        if (t <= 0) return;
+        var due = _beat == 0 ? t >= 5 : Math.Abs(t - _beat) >= 15;
+        if (due && _aid > 0)
+        {
+            _beat = t;
+            _ = AppServices.Bili.Heartbeat(_bvid, _aid, _cid, (long)t);
+        }
+        if (!Settings.Player.RememberTime) return;
+        if (Math.Floor(t) % 5 != 0) return;
+        VideoProgress.Set(_bvid, new VideoProgress.Saved(t, _cid, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    }
+
+    private void Flush()
+    {
+        if (_aid > 0 && _time > 0)
+        {
+            _ = AppServices.Bili.Heartbeat(_bvid, _aid, _cid, (long)_time);
+        }
+    }
+
+    private async Task LoadCommentsAsync(long page, CancellationToken ct)
+    {
+        if (_aid <= 0) return;
+        _commentLoading.Value = true;
+        try
+        {
+            var res = await AppServices.Bili.Comments(_aid, (int)page, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested) return;
+            
+                var merged = page <= 1 ? new List<Comment>() : new List<Comment>(_comments.Value);
+                merged.AddRange(res.Items);
+                _comments.Value = merged;
+                _commentPage.Value = page;
+                _commentMore.Value = res.HasMore;
+                    }
+        catch (OperationCanceledException) { }
+        catch { _commentMore.Value = false; }
+        finally { _commentLoading.Value = false; }
+    }
+
+    private void MoreComments()
+    {
+        if (_commentLoading.Value || !_commentMore.Value || _cts == null) return;
+        _ = LoadCommentsAsync(_commentPage.Value + 1, _cts.Token);
+    }
+
+    private void OpenWeb(string bvid)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl($"https://www.bilibili.com/video/{bvid}", Root);
+    }
+
+    private void OpenSearch(string title)
+    {
+        BiliAwA.UI.SystemLauncher.OpenUrl($"https://search.bilibili.com/all?keyword={Uri.EscapeDataString(title)}", Root);
+    }
+
+}

@@ -1,0 +1,143 @@
+@if (_selected.Value != null)
+{
+  <div class="section-head">
+    <div class="row">
+      <AwAUI.UI.Button class="btn-el btn ghost icon" aria-label="返回频道" @onclick="@(() => _selected.Value = null)"><Icon Document="@Icons.Get("ChevronLeft")" Size="18px" /></AwAUI.UI.Button>
+      <text class="t-h2">@_selected.Value.Name</text>
+    </div>
+  </div>
+  @if (Feed.Initial)
+  {
+    <GridSkeleton />
+  }
+  else if (Feed.Error.Length > 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">拉取失败</div>
+      <div class="hint">@Feed.Error</div>
+      <AwAUI.UI.Button class="btn-el btn small" @onclick="LoadRegion"><text>重试</text></AwAUI.UI.Button>
+    </div>
+  }
+  else if (Feed.Items.Count == 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">这里还很安静</div>
+      <div class="hint">这个分区暂时没有内容</div>
+    </div>
+  }
+  else
+  {
+    <div class="grid">
+      @for (var i = 0; i < Feed.Items.Count; i++)
+      {
+        var v = Feed.Items[i];
+        <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
+          <VideoTile Card="@v" Index="@i" @key="@($"{v.Bvid}{i}")" />
+        </div>
+      }
+    </div>
+    <HomePagerFooter Pager="_pager" OnMore="More" />
+  }
+}
+else
+{
+  <div class="section-head">
+    <text class="t-h2">频道</text>
+    <span class="hint">按分区发现内容</span>
+  </div>
+  @if (_channels.Value == null)
+  {
+    <div class="grid channel-grid">
+      @for (var i = 0; i < 10; i++)
+      {
+        <div class="sk channel-sk"></div>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="grid channel-grid">
+      @for (var i = 0; i < _channels.Value.Count; i++)
+      {
+        var c = _channels.Value[i];
+        var n = i;
+        <div class="channel-card" style="@($"--i:{n}")" @onclick="@(() => Pick(c))">
+          <img src="@Fmt.Img(c.Cover, 480)" alt="" loading="lazy" />
+          <div class="channel-meta">
+            <div>
+              <text class="t-strong">@c.Name</text>
+              <span>@(c.Count > 0 ? $"{Fmt.Count(c.Count)} 个视频" : "进入分区")</span>
+            </div>
+            <Icon Document="@Icons.Get("Compass")" Size="16px" />
+          </div>
+        </div>
+      }
+    </div>
+  }
+}
+
+@code {
+    private readonly State<List<Channel>?> _channels = new((List<Channel>?)null);
+    private readonly State<Channel?> _selected = new((Channel?)null);
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        HomeRefresh.Bumped += LoadChannels;
+        LoadChannels();
+    }
+
+    protected override void OnUnmount()
+    {
+        HomeRefresh.Bumped -= LoadChannels;
+        base.OnUnmount();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void LoadChannels()
+    {
+        _channels.Value = null;
+        if (_selected.Value != null)
+        {
+            LoadRegion();
+            return;
+        }
+        try
+        {
+            _channels.Value = AppServices.Bili.Channels();
+        }
+        catch
+        {
+            _channels.Value = new List<Channel>();
+        }
+    }
+
+    private void Pick(Channel c)
+    {
+        _selected.Value = c;
+        LoadRegion();
+    }
+
+    private void LoadRegion()
+    {
+        var ch = _selected.Value;
+        if (ch == null) return;
+        Feed.Reset(async page =>
+        {
+            var res = await AppServices.Bili.Region(ch.Id, (int)page);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+    private void More() => Feed.More();
+}
