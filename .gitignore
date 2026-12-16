@@ -6,6 +6,7 @@ dist/
 
 # Local harness/session data
 .dsh/
+.dsh-meow/
 .lead-*/
 
 # OS and editor noise

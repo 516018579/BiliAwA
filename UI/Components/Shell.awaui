@@ -1,6 +1,17 @@
 <div class="@AppState.ShellClass" style="@AppState.ShellVars">
   <div class="backdrop"></div>
 
+  <!-- Borderless resize grips: the window has no native frame, so the shell owns
+       the edge/corner hot zones and hands them to AwAUI's platform resize loop. -->
+  <div class="rz rz-n" @onpointerdown="OnResizeTop"></div>
+  <div class="rz rz-s" @onpointerdown="OnResizeBottom"></div>
+  <div class="rz rz-w" @onpointerdown="OnResizeLeft"></div>
+  <div class="rz rz-e" @onpointerdown="OnResizeRight"></div>
+  <div class="rz rz-nw" @onpointerdown="OnResizeTopLeft"></div>
+  <div class="rz rz-ne" @onpointerdown="OnResizeTopRight"></div>
+  <div class="rz rz-sw" @onpointerdown="OnResizeBottomLeft"></div>
+  <div class="rz rz-se" @onpointerdown="OnResizeBottomRight"></div>
+
   @if (!_popup)
   {
     <TitleBar />
@@ -83,6 +94,8 @@
       <div class="toast">@t.Text</div>
     }
   </div>
+
+  <ThemeRevealLayer />
 </div>
 
 @code {
@@ -152,5 +165,24 @@
     private void OnScroll(ScrollEvent e)
     {
         _scroll[_lastKey] = e.Offset.Y;
+    }
+
+    // window resize grips ---------------------------------------------------
+
+    private void OnResizeTop(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.North);
+    private void OnResizeBottom(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.South);
+    private void OnResizeLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.West);
+    private void OnResizeRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.East);
+    private void OnResizeTopLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.NorthWest);
+    private void OnResizeTopRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.NorthEast);
+    private void OnResizeBottomLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.SouthWest);
+    private void OnResizeBottomRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.SouthEast);
+    private void Resize(PointerEvent e, AwAUI.Platform.WindowResizeEdge edge)
+    {
+        if (!e.IsPrimary || e.Button != AwAUI.Platform.PointerButtons.Left) return;
+        if (HostWindow is not { } win) return;
+        // Maximised/minimised windows have no resize loop; the OS owns those states.
+        if (win.WindowState != AwAUI.Platform.WindowState.Normal) return;
+        win.BeginDragResize(edge);
     }
 }

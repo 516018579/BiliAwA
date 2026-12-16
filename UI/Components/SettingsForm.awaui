@@ -90,6 +90,12 @@
 
     private void Save(string json) => _ = AppState.UpdateSettingsJsonAsync(json);
 
+    private void SaveTheme(string theme, PointerEvent e)
+    {
+        ThemeRevealLayer.SetOrigin(e.Position.X, e.Position.Y);
+        Save(Str("theme", theme));
+    }
+
     private static string Str(string key, string value)
         => "{\"" + key + "\":" + JsonSerializer.Serialize(value) + "}";
 
@@ -333,7 +339,7 @@
         <div class="seg">
           @foreach (var theme in Themes)
           {
-            <AwAUI.UI.Button @key="theme.Key" class="@("btn-el" + (Settings.Theme == theme.Key ? " on" : ""))" @onclick="@(() => Save(Str("theme", theme.Key)))">@theme.Label</AwAUI.UI.Button>
+            <AwAUI.UI.Button @key="theme.Key" class="@("btn-el" + (Settings.Theme == theme.Key ? " on" : ""))" @onclick="@((PointerEvent e) => SaveTheme(theme.Key, e))">@theme.Label</AwAUI.UI.Button>
           }
         </div>
       </div>
@@ -1018,4 +1024,3 @@
     <div class="hint about-note">本项目仅用于学习交流，所有内容版权归哔哩哔哩及原作者所有。@(Settings.Motion ? "" : "（动效已关闭）")</div>
   </div>
 }
-

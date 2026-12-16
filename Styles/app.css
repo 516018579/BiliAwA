@@ -76,7 +76,6 @@ body {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
   z-index: -1;
-  border-radius: 18px;
   background:
     radial-gradient(120% 90% at 12% -10%, var(--accent-a26), transparent 62%),
     radial-gradient(90% 80% at 100% 0%, rgba(122, 162, 255, 0.16), transparent 55%),
@@ -110,26 +109,46 @@ img {
   text-decoration: none;
 }
 
-/* AwAUI draws scrollbars itself: use its native standard properties instead
-   of host-dependent platform scrollbars. Rounded translucent thumb, no track;
-   the engine widens it on hover and fades it when scrolling stops. */
+/* AwAUI draws scrollbars itself. The engine keeps the thumb visible while
+   idle (its fade never reaches zero in this build), so hide scrollbars
+   entirely instead of leaving a permanent strip; content still scrolls with
+   the wheel, touchpad and drag. */
 * {
-  scrollbar-width: auto;
-  scrollbar-color: rgba(244, 245, 249, 0.26) transparent;
-}
-.theme-light * {
-  scrollbar-color: rgba(20, 21, 27, 0.24) transparent;
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
 }
 
 /* ---------- window shell ---------- */
 
 .shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
-  border-radius: 18px;
   overflow: hidden;
 }
+
+/* Borderless resize grips. The window has no native frame to hit, so the shell
+   exposes its own edge/corner hot zones and starts the platform resize loop via
+   Window.BeginDragResize. The right band and the top-right corner stop at the
+   32px caption buttons (top 11px, three 46px buttons) so close/minimise/maximise
+   keep every pixel. Corner zones are declared last and win where they overlap
+   an edge. The cursor values are AwAUI CssCursor names. Released AwAUI 0.2.20
+   still maps the diagonal ones to the arrow cursor, so WindowsWindowShape
+   supplies the four corner cursors natively. */
+.rz {
+  position: absolute;
+  z-index: 80;
+}
+
+.rz-n { top: 0; left: 30px; right: 30px; height: 11px; cursor: ns-resize; }
+.rz-s { bottom: 0; left: 30px; right: 30px; height: 12px; cursor: ns-resize; }
+.rz-w { left: 0; top: 30px; bottom: 30px; width: 12px; cursor: ew-resize; }
+.rz-e { right: 0; top: 44px; bottom: 30px; width: 12px; cursor: ew-resize; }
+.rz-nw { top: 0; left: 0; width: 30px; height: 30px; cursor: nwse-resize; }
+.rz-ne { top: 0; right: 0; width: 30px; height: 11px; cursor: nesw-resize; }
+.rz-sw { bottom: 0; left: 0; width: 30px; height: 30px; cursor: nesw-resize; }
+.rz-se { bottom: 0; right: 0; width: 30px; height: 30px; cursor: nwse-resize; }
 
 .titlebar {
   position: relative;
@@ -467,8 +486,6 @@ img {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Keep the native scrollbar inside the straight edge of .main, clear of
-     the panel's 30px rounded clip at both ends when the thumb is at a limit. */
   margin: 20px 0;
   padding: 0 24px 72px;
 }
@@ -589,12 +606,12 @@ img {
 .hero .t-h1 {
   margin: 0 0 10px;
   font-size: 30px;
-  line-height: 1.18;
+  line-height: 36px;
   font-weight: 750;
   letter-spacing: -0.4px;
   text-shadow: 0 2px 24px rgba(0, 0, 0, 0.5);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

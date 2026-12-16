@@ -1,6 +1,8 @@
-  <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open">
-    <div class="thumb">
-      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
+  <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open"
+       @onpointerenter="EnterMotion" @onpointerleave="LeaveMotion"
+       @onpointerdown="PressMotion" @onpointerup="ReleaseMotion" @onpointercancel="LeaveMotion">
+    <div class="thumb" style="@MotionThumbStyle">
+      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
       @if (Card.Duration > 0 && !History)
       {
         <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
@@ -117,6 +119,8 @@
     public string Variant { get; set; } = "";
     private bool Compact => Variant == "rail";
     public bool Poster { get; set; }
+    /// <summary>String opt-in for the home gallery's pointer spring; empty keeps the legacy hover.</summary>
+    public string Motion { get; set; } = "";
 
     /// <summary>History cards annotate the thumbnail with the watch date and progress instead
     /// of the duration badge and publish date.</summary>
@@ -138,7 +142,11 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Poster && !Compact ? " poster" : "");
+    private string RootClass => (Compact ? "card compact" : "card") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "");
+    private bool MotionRequested => Motion == "lift" && !Compact && !History;
+    private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
+    private string MotionThumbStyle => MotionActive ? CardMotionPaint.Thumb(_motion.Pose) : string.Empty;
+    private string MotionImageStyle => MotionActive ? CardMotionPaint.Cover(_motion.Pose) : string.Empty;
     private string ThumbClass => Compact ? "rt-thumb" : "thumb";
     private string BodyClass => Compact ? "rt-body" : "ct-body";
     private string TitleRowClass => Compact ? "rt-title-row" : "title-row";
@@ -153,6 +161,9 @@
 
     private readonly State<bool> _later = new(false);
     private readonly State<bool> _menu = new(false);
+    private readonly CardMotionAnimator _motion = new();
+    private readonly CardLayoutAnimator _layoutMotion = new();
+    private UIRoot? _layoutRoot;
     private readonly Ref<Element> _root = new();
     private readonly Ref<Element> _moreAnchor = new();
     private readonly Ref<Element> _menuBox = new();
@@ -164,6 +175,11 @@
     protected override void OnMount()
     {
         base.OnMount();
+        if (MotionActive && Root is { } layoutRoot)
+        {
+            _layoutRoot = layoutRoot;
+            layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        }
         if (OnDelete is null && Root is { } root)
         {
             root.Input.PreviewPointerDown += OnPreviewPointerDown;
@@ -173,14 +189,51 @@
 
     protected override void OnUnmount()
     {
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
         if (Root is { } root)
         {
             root.Input.PreviewPointerDown -= OnPreviewPointerDown;
             root.Input.PreviewKeyDown -= OnPreviewKey;
         }
         CancelCloseTimer();
+        _motion.Dispose();
+        _layoutMotion.Dispose();
         _menuPointer = false;
         base.OnUnmount();
+    }
+
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!MotionActive || root.Clock is not { } clock || _root.Current is not { IsAttached: true } card)
+        {
+            if (_layoutMotion.IsAnimating) _layoutMotion.Reset();
+            return;
+        }
+        // Bounds are the new layout destination. The animator paints from the previous
+        // rectangle before this frame is presented and springs to these bounds.
+        _layoutMotion.Observe(card, card.BoundingRect, clock);
+    }
+
+    private void EnterMotion()
+    {
+        if (MotionActive) _motion.Enter();
+    }
+
+    private void LeaveMotion()
+    {
+        // Also clear a press if the pointer leaves or the gesture is cancelled.
+        if (MotionRequested) _motion.Leave();
+    }
+
+    private void PressMotion()
+    {
+        if (MotionActive) _motion.Press();
+    }
+
+    private void ReleaseMotion()
+    {
+        if (MotionRequested) _motion.Release();
     }
 
     private void OnPreviewKey(KeyEvent e)

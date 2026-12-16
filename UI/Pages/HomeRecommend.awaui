@@ -27,12 +27,12 @@ else
   {
     <HomeHero Items="@shown.GetRange(0, heroCount)" />
   }
-  <div class="grid">
+  <div class="grid" @ref="_grid">
     @for (var i = heroCount; i < shown.Count; i++)
     {
       var v = shown[i];
       <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
-        <VideoTile Card="@v" Index="@(i - heroCount)" @key="@($"{v.Bvid}{i}")" />
+        <VideoTile Card="@v" Motion="lift" Index="@(i - heroCount)" @key="@($"{v.Bvid}{i}")" />
       </div>
     }
   </div>
@@ -41,6 +41,9 @@ else
 
 @code {
     private Pager<VideoCard>? _pager;
+    private readonly Ref<Element> _grid = new();
+    private HomeGridMotion? _gridMotion;
+    private HomeGridMotion GridMotion => _gridMotion ??= new(_grid);
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
     private string _cursor = "";
@@ -50,12 +53,14 @@ else
     protected override void OnMount()
     {
         base.OnMount();
+        GridMotion.Attach(Root);
         HomeRefresh.Bumped += Load;
         Load();
     }
 
     protected override void OnUnmount()
     {
+        _gridMotion?.Detach();
         HomeRefresh.Bumped -= Load;
         base.OnUnmount();
     }

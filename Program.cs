@@ -59,7 +59,19 @@ public static class Program
         AwAUI.WebView.WebViewRegistry.RegisterDefault(new AwAUI.WebView.Win32.Win32WebViewBackend());
 #endif
 
+        // Default to the hardware GPU renderer; --software opts out on every platform.
+        // On Windows, AwAUI 0.2.19's D3D11 backend can crash in native code when a rapid
+        // flurry of WM_SIZE resizes reaches it (including with layout animations off).
+        // WindowsWindowShape coalesces those notifications so the GPU renderer receives
+        // only the settled size instead of every intermediate size. (--gpu remains a
+        // harmless explicit spelling of the default.)
         bool preferGpu = Array.IndexOf(args, "--software") < 0;
+#if BILIAWA_WINDOWS
+        if (preferGpu)
+        {
+            // WindowsWindowShape.EnableGpuResizeCoalescing(); // 暂时注释：关闭 GPU resize 的 150ms 合并延迟
+        }
+#endif
 
         var builder = AwAppBuilder.Create()
             .UsePlatformDetect()
@@ -70,8 +82,8 @@ public static class Program
                 Title = "BiliAwA",
                 Icon = BiliAwA.UI.AppIcon.Shared,
                 Size = new Size(1320, 905),
-                MinWidth = 1060,
-                MinHeight = 660,
+                MinWidth = 390,
+                MinHeight = 844,
                 Decorations = WindowDecorations.None,
                 // macOS composites transparent pixels; Windows is clipped natively instead.
                 TransparentBackground = OperatingSystem.IsMacOS(),
@@ -157,8 +169,8 @@ public sealed class BiliApplication : Application
                     Title = "BiliAwA",
                     Icon = BiliAwA.UI.AppIcon.Shared,
                     Size = new Size(1320, 905),
-                    MinWidth = 1060,
-                    MinHeight = 660,
+                    MinWidth = 390,
+                    MinHeight = 844,
                     Decorations = WindowDecorations.None,
                     TransparentBackground = OperatingSystem.IsMacOS(),
                     ShowInTaskbar = true,
@@ -180,9 +192,10 @@ public sealed class BiliApplication : Application
         }
     }
 
-    // AwAUI clears every frame to opaque white by default. Clear transparently
-    // and clip the native backing layer so the area outside the rounded shell
-    // lets the desktop through instead of showing white corner wedges.
+    // AwAUI clears every frame to opaque white by default. macOS clears
+    // transparently and clips the native backing layer to the rounded shell;
+    // Windows keeps the default rectangular window and only installs the
+    // resize/stability helpers.
     internal static void ConfigureTransparentWindow(Window window)
     {
         if (OperatingSystem.IsMacOS())

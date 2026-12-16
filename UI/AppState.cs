@@ -26,7 +26,6 @@ public static class AppState
     public static State<bool> LoginOpen { get; } = new(false);
     public static State<List<ToastItem>> Toasts { get; } = new(new List<ToastItem>());
     public static State<bool> Unread { get; } = new(false);
-
     /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>
     public static State<string> DynamicFilter { get; } = new("all");
 
@@ -74,7 +73,10 @@ public static class AppState
         try
         {
             var next = await Task.Run(() => CoreApp.Bili.UpdateSettings(json));
-            Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+            Commit(() =>
+            {
+                ApplySettings(next);
+            });
         }
         catch (Exception ex)
         {
@@ -87,7 +89,10 @@ public static class AppState
         try
         {
             var next = await Task.Run(() => CoreApp.Bili.UpdateSettings(patchJson));
-            Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+            Commit(() =>
+            {
+                ApplySettings(next);
+            });
         }
         catch (Exception ex)
         {
@@ -98,8 +103,37 @@ public static class AppState
     public static async Task ResetSettingsAsync()
     {
         var next = await Task.Run(() => CoreApp.Bili.ResetSettings());
-        Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
+        Commit(() =>
+        {
+            ApplySettings(next);
+        });
         Toast("已恢复默认设置");
+    }
+
+    /// <summary>
+    /// Commits a settings snapshot on the UI thread. Only a real light/dark change triggers
+    /// the circular theme reveal: the previously presented frame is frozen before the new
+    /// palette becomes visible, then the overlay grows the new frame out of the control that
+    /// asked for the switch. Other setting edits (accent, glass, toggles) still commit
+    /// instantly, as before.
+    /// </summary>
+    private static void ApplySettings(SettingsModel next)
+    {
+        var appearanceChanged = IsDarkTheme(next.Theme) != IsDark;
+        // The interface-motion switch also disables the reveal: keep the theme change instant.
+        var frozen = appearanceChanged && next.Motion ? ThemeRevealLayer.BeforeThemeChange() : null;
+        if (appearanceChanged && frozen is null) ThemeRevealLayer.AfterThemeChange(null);
+        try
+        {
+            Settings.Value = next;
+            SettingsChanged?.Invoke();
+        }
+        catch
+        {
+            frozen?.Dispose();
+            throw;
+        }
+        if (appearanceChanged) ThemeRevealLayer.AfterThemeChange(frozen);
     }
 
     public static void Toast(string text)
@@ -171,19 +205,17 @@ public static class AppState
         }
     }
 
-    public static bool IsDark
+    private static bool IsDarkTheme(string? theme)
     {
-        get
+        if (theme == "light") return false;
+        if (theme == "auto")
         {
-            var theme = Settings.Value.Theme;
-            if (theme == "light") return false;
-            if (theme == "auto")
-            {
-                try { return !AppStyle.IsSystemLight; } catch { return true; }
-            }
-            return true;
+            try { return !AppStyle.IsSystemLight; } catch { return true; }
         }
+        return true;
     }
+
+    public static bool IsDark => IsDarkTheme(Settings.Value.Theme);
 
     public static string ShellClass => $"shell accent-{AccentName}" + (IsDark ? "" : " theme-light");
 

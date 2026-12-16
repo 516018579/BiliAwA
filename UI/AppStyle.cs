@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace BiliAwA.UI;
 
@@ -47,32 +47,17 @@ public static class AppStyle
     {
         try
         {
-            const uint rrfRtRegDword = 0x00000010;
-            var user = unchecked((IntPtr)(int)0x80000001); // HKEY_CURRENT_USER
-            uint value = 1;
-            uint size = sizeof(uint);
-            // RegGetValueW is privacy-friendly: it reads the value without opening a mutable key.
-            var result = RegGetValueW(
-                user,
-                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                "AppsUseLightTheme",
-                rrfRtRegDword,
-                out value,
-                ref size);
-            return result == 0 && value != 0;
+            if (!OperatingSystem.IsWindows()) return false;
+            // Read-only access through the BCL registry wrapper. The previous raw
+            // RegGetValueW P/Invoke crashed natively on x64 when auto mode was selected,
+            // which then also broke every following startup with theme="auto" saved.
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false);
+            return key?.GetValue("AppsUseLightTheme") is int value && value != 0;
         }
         catch
         {
             return false;
         }
     }
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int RegGetValueW(
-        IntPtr hkey,
-        string subKey,
-        string valueName,
-        uint flags,
-        out uint data,
-        ref uint dataSize);
 }

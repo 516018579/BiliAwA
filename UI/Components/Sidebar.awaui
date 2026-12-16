@@ -20,7 +20,7 @@
         <span class="nav-badge" style="font-style: normal">@(_unread.Value > 99 ? "99+" : _unread.Value.ToString())</span>
       }
     </AwAUI.UI.Button>
-    <AwAUI.UI.Button class="btn-el nav-item" title="@(_dark.Value ? "切换到浅色主题" : "切换到深色主题")" @onclick="ToggleTheme">
+    <AwAUI.UI.Button class="btn-el nav-item" title="@(_dark.Value ? "切换到浅色主题" : "切换到深色主题")" @onclick="@((PointerEvent e) => ToggleTheme(e))">
       <Icon Document="@Icons.Get(_dark.Value ? "Sun" : "Moon")" Size="25px" />
       <span>主题</span>
     </AwAUI.UI.Button>
@@ -107,9 +107,10 @@
 
     private void Go(string to) => Router.Navigate(to);
 
-    private void ToggleTheme()
+    private void ToggleTheme(PointerEvent e)
     {
         var next = AppState.IsDark ? "light" : "dark";
+        ThemeRevealLayer.SetOrigin(e.Position.X, e.Position.Y);
         _dark.Value = next != "light";
         _ = AppState.UpdateSettingsAsync(new { theme = next });
     }

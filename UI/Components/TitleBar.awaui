@@ -1,4 +1,4 @@
-<div @ref="_bar" class="@TitleBarClass" @onpointerdown="DragDown">
+<div class="@TitleBarClass" @onpointerdown="DragDown">
   @if (!UseWindowsChrome)
   {
     <div class="@("window-lights" + (_windowActive.Value ? "" : " inactive"))">
@@ -47,8 +47,8 @@
     </div>
   </div>
 
-  <div @ref="_box" class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()">
-    <div @ref="_pill" class="@(_searching.Value ? "search-pill sp-big" : "search-pill")">
+  <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()">
+    <div class="@(_searching.Value ? "search-pill sp-big" : "search-pill")" style="@SearchPillStyle()">
       <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
         <Icon Document="@Icons.Get("Search")" Size="14px" />
       </AwAUI.UI.Button>
@@ -164,9 +164,6 @@
     // as _text/_open: Shell rebuilds children and per-instance state would reset.
     private static readonly State<bool> _searching = new(false);
     private readonly Ref<Element> _input = new();
-    private readonly Ref<Element> _bar = new();
-    private readonly Ref<Element> _box = new();
-    private readonly Ref<Element> _pill = new();
     // Windows uses right-aligned caption controls instead of the macOS traffic lights.
     // The maximize glyph follows the live window state (Snap, Win+Up, double-click).
     private static bool UseWindowsChrome => OperatingSystem.IsWindows();
@@ -178,23 +175,15 @@
     private AwAUI.UI.Window? _captionWindow;
     private AwAUI.UI.Window? _lightWindow;
     private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "") + (UseWindowsChrome ? " titlebar-win" : "");
-    // Geometry for the open/close glide is pushed straight onto the search box
-    // and pill each frame (style overrides, no titlebar rebuild). _searchProgress
-    // runs 0 = right-aligned idle pill, 1 = centered expanded search box.
-    private const double SearchMoveMs = 260;
-    private static readonly TimeSpan SearchFrameStep = TimeSpan.FromMilliseconds(16);
-    private IDisposable? _searchTimer;
-    private Action? _searchTick;
+    // The open/close glide is a CSS transition between two explicit inline
+    // geometries. _searchExpanded is the geometry target, while _searching keeps
+    // the titlebar takeover class until the closing transition has landed.
+    private const double SearchMoveMs = 280;
+    private static readonly State<bool> _searchExpanded = new(false);
+    private System.IDisposable? _searchDone;
+    private int _searchMotionVersion;
     private bool _searchAnimating;
     private bool _searchTargetOpen;
-    private double _searchProgress;
-    private double _searchAnimFrom;
-    private double _searchAnimTarget;
-    private TimeSpan _searchAnimStart;
-    private double _searchIdleLeft = 1074;
-    private double _searchIdleWidth = 230;
-    private double _searchIdlePillHeight = 32;
-    private double _searchClientWidth = 1320;
     private static bool MotionEnabled => AppState.Settings.Value.Motion;
     private readonly State<List<string>> _picks = new(new List<string>());
     private readonly State<List<HotWord>?> _hot = new((List<HotWord>?)null);
@@ -225,6 +214,7 @@
         base.OnMount();
         _picks.Value = LoadHistory();
         _searching.Value = _open.Value;
+        _searchExpanded.Value = _open.Value;
         if (HostWindow is { } hostWindow)
         {
             _lightWindow = hostWindow;
@@ -255,8 +245,7 @@
         }
         Router.Changed -= OnRouteChanged;
         Root.Input.PreviewKeyDown -= OnPreviewKey;
-        StopSearchMotion();
-        ClearSearchOverrides();
+        CancelSearchSettle();
         _chipHover.Dispose();
         _hotHover.Dispose();
         base.OnUnmount();
@@ -288,53 +277,42 @@
             return;
         }
 
-        // Capture the idle pill geometry. The right edge is pinned to the
-        // titlebar edge, so idleLeft slides with the window width.
-        var clientW = (double)(HostWindow?.ClientSize.Width ?? 1320);
-        var boxRect = _box.Current?.GetBoundingClientRect() ?? default;
-        var barRect = _bar.Current?.GetBoundingClientRect() ?? default;
-        var pillRect = _pill.Current?.GetBoundingClientRect() ?? default;
-        var idleW = boxRect.Width > 1 ? (double)boxRect.Width : 230;
-        var idleLeft = boxRect.Width > 1 && barRect.Width > 1
-            ? (double)boxRect.X - (double)barRect.X
-            : clientW - 16 - (UseWindowsChrome ? WindowsCaptionWidth : 0) - idleW;
-        _searchClientWidth = clientW;
-        _searchIdleWidth = idleW;
-        _searchIdleLeft = idleLeft;
-        _searchIdlePillHeight = pillRect.Height > 1 ? (double)pillRect.Height : 32;
-        _searchProgress = 0;
-
         if (!MotionEnabled || Root?.Clock is null)
         {
             _open.Value = true;
             _searching.Value = true;
+            _searchExpanded.Value = true;
             return;
         }
 
         _searching.Value = true;
+        _searchExpanded.Value = true;
         _searchAnimating = true;
         _searchTargetOpen = true;
-        // The expanded layout commits during this pass. Pin the box back onto
-        // its idle geometry right after layout, before paint, then glide open.
-        Root.RequestAfterLayout(() =>
-        {
-            if (!IsMounted || !_searchAnimating || !_searchTargetOpen) return;
-            ApplySearchGeometry(0);
-            RetargetSearchMotion(true);
-        });
+        ScheduleSearchSettle();
     }
 
-    // Centered geometry computed from the live client width. The stylesheet-only
-    // path (left:50% + margin-left:-310px) mis-centered on this backend, so the
-    // style is emitted inline from the actual window size.
+    // Both endpoints are explicit pixel values on the same positioned element,
+    // so left/width (and the pill height) can be interpolated by CSS.
     private string SearchBoxStyle()
     {
-        if (!_searching.Value) return "";
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         var clientW = HostWindow?.ClientSize.Width ?? 1320;
-        var w = Math.Min(620.0, clientW * 0.68);
-        var left = (clientW - w) / 2;
-        return $"position:absolute; left:{left.ToString("0", inv)}px; top:0; bottom:0; width:{w.ToString("0", inv)}px; display:flex; align-items:center; z-index:40;";
+        var expanded = _searchExpanded.Value;
+        var idleWidth = 230.0;
+        var expandedWidth = Math.Min(620.0, clientW * 0.68);
+        var idleLeft = clientW - (UseWindowsChrome ? WindowsCaptionWidth : 16.0) - idleWidth;
+        var width = expanded ? expandedWidth : idleWidth;
+        var left = expanded ? (clientW - expandedWidth) / 2.0 : idleLeft;
+        var motion = MotionEnabled ? $"transition:left {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1),width {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1);" : "transition:none;";
+        return $"position:absolute; left:{left.ToString("0.##", inv)}px; top:0; bottom:0; width:{width.ToString("0.##", inv)}px; display:flex; align-items:center; z-index:40; {motion}";
+    }
+
+    private string SearchPillStyle()
+    {
+        var height = _searchExpanded.Value ? 36 : 32;
+        var motion = MotionEnabled ? $"transition:height {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1);" : "transition:none;";
+        return $"height:{height}px; {motion}";
     }
 
     private void CloseSearch()
@@ -355,54 +333,48 @@
 
     private void RetargetSearchMotion(bool open)
     {
-        var clock = Root?.Clock;
-        if (clock is null)
+        if (Root?.Clock is null)
         {
             CompleteSearchMotion(open);
             return;
         }
         _searchTargetOpen = open;
         _searchAnimating = true;
-        _searchAnimFrom = _searchProgress;
-        _searchAnimTarget = open ? 1 : 0;
-        _searchAnimStart = clock.Now;
-        _searchTick ??= OnSearchMotionTick;
-        if (_searchTimer is null) _searchTimer = clock.Schedule(SearchFrameStep, _searchTick);
+        _searchExpanded.Value = open;
+        ScheduleSearchSettle();
     }
 
-    private void OnSearchMotionTick()
+    private void ScheduleSearchSettle()
     {
-        _searchTimer = null;
-        if (!IsMounted || Root?.Clock is not { } clock)
+        CancelSearchSettle();
+        if (Root?.Clock is not { } clock)
         {
-            _searchAnimating = false;
-            return;
-        }
-        var elapsed = (clock.Now - _searchAnimStart).TotalMilliseconds;
-        var linear = Math.Clamp(elapsed / SearchMoveMs, 0.0, 1.0);
-        // Ease-out cubic: quick launch out of the pill, soft landing.
-        var eased = 1.0 - Math.Pow(1.0 - linear, 3.0);
-        _searchProgress = _searchAnimFrom + (_searchAnimTarget - _searchAnimFrom) * eased;
-        ApplySearchGeometry(_searchProgress);
-        if (linear >= 1.0)
-        {
-            _searchProgress = _searchAnimTarget;
             CompleteSearchMotion(_searchTargetOpen);
             return;
         }
-        _searchTimer = clock.Schedule(SearchFrameStep, _searchTick!);
+        var version = ++_searchMotionVersion;
+        _searchDone = clock.Schedule(TimeSpan.FromMilliseconds(SearchMoveMs), () =>
+        {
+            if (version != _searchMotionVersion) return;
+            _searchDone = null;
+            CompleteSearchMotion(_searchTargetOpen);
+        });
+    }
+
+    private void CancelSearchSettle()
+    {
+        _searchMotionVersion++;
+        _searchDone?.Dispose();
+        _searchDone = null;
     }
 
     private void CompleteSearchMotion(bool open)
     {
-        StopSearchMotion();
+        CancelSearchSettle();
+        _searchAnimating = false;
         if (open)
         {
-            _searchProgress = 1;
-            // Same geometry as the expanded inline style, so the dropdown can
-            // appear and the overrides drop without a visible jump.
             _open.Value = true;
-            ClearSearchOverrides();
             return;
         }
         FinishSearchClosed();
@@ -410,49 +382,12 @@
 
     private void FinishSearchClosed()
     {
-        StopSearchMotion();
-        _searchProgress = 0;
-        _open.Value = false;
-        if (_searching.Value) _searching.Value = false;
-        ClearSearchOverrides();
-    }
-
-    private void StopSearchMotion()
-    {
-        _searchTimer?.Dispose();
-        _searchTimer = null;
+        CancelSearchSettle();
         _searchAnimating = false;
+        _open.Value = false;
+        _searchExpanded.Value = false;
+        if (_searching.Value) _searching.Value = false;
     }
-
-    private void ClearSearchOverrides()
-    {
-        _box.Current?.SetStyleOverride("left", null);
-        _box.Current?.SetStyleOverride("width", null);
-        _pill.Current?.SetStyleOverride("height", null);
-    }
-
-    private void ApplySearchGeometry(double t)
-    {
-        var box = _box.Current;
-        if (box is not { IsAttached: true }) return;
-        var clientW = (double)(HostWindow?.ClientSize.Width ?? _searchClientWidth);
-        var idleWidth = _searchIdleWidth;
-        var idleLeft = _searchIdleLeft + (clientW - _searchClientWidth);
-        var expandedWidth = Math.Min(620.0, clientW * 0.68);
-        var expandedLeft = (clientW - expandedWidth) / 2.0;
-        var left = idleLeft + (expandedLeft - idleLeft) * t;
-        var width = idleWidth + (expandedWidth - idleWidth) * t;
-        box.SetStyleOverride("left", Px(left));
-        box.SetStyleOverride("width", Px(width));
-        if (_pill.Current is { IsAttached: true } pill)
-        {
-            var height = _searchIdlePillHeight + (36.0 - _searchIdlePillHeight) * t;
-            pill.SetStyleOverride("height", Px(height));
-        }
-    }
-
-    private static string Px(double value) =>
-        value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
 
     // AwAUI's stylesheet transitions run on the render pipeline clock, which does
     // not advance hover fades reliably in this host. The two list animators emit
