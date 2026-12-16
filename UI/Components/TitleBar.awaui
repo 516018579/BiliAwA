@@ -1,10 +1,10 @@
 <div @ref="_bar" class="@TitleBarClass" @onpointerdown="DragDown">
   @if (!UseWindowsChrome)
   {
-    <div class="window-lights">
-      <AwAUI.UI.Button class="btn-el light close" title="关闭" @onclick="@(() => CloseWindow())"></AwAUI.UI.Button>
-      <AwAUI.UI.Button class="btn-el light min" title="最小化" @onclick="@(() => MinimizeWindow())"></AwAUI.UI.Button>
-      <AwAUI.UI.Button class="btn-el light max" title="最大化" @onclick="@(() => ToggleMaximize())"></AwAUI.UI.Button>
+    <div class="@("window-lights" + (_windowActive.Value ? "" : " inactive"))">
+      <AwAUI.UI.Button class="btn-el light close" title="关闭" @onclick="@(() => CloseWindow())"><span class="light-glyph">×</span></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el light min" title="最小化" @onclick="@(() => MinimizeWindow())"><span class="light-glyph">−</span></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="btn-el light max" title="最大化" @onclick="@(() => ToggleMaximize())"><span class="light-glyph">+</span></AwAUI.UI.Button>
     </div>
   }
 
@@ -172,7 +172,11 @@
     private static bool UseWindowsChrome => OperatingSystem.IsWindows();
     private const double WindowsCaptionWidth = 138;
     private readonly State<bool> _maximized = new(false);
+    // macOS traffic lights mirror the system: colored while the window is key,
+    // flat gray when it is inactive, with hover glyphs only while active.
+    private readonly State<bool> _windowActive = new(true);
     private AwAUI.UI.Window? _captionWindow;
+    private AwAUI.UI.Window? _lightWindow;
     private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "") + (UseWindowsChrome ? " titlebar-win" : "");
     // Geometry for the open/close glide is pushed straight onto the search box
     // and pill each frame (style overrides, no titlebar rebuild). _searchProgress
@@ -221,11 +225,17 @@
         base.OnMount();
         _picks.Value = LoadHistory();
         _searching.Value = _open.Value;
-        if (UseWindowsChrome && HostWindow is { } captionWindow)
+        if (HostWindow is { } hostWindow)
         {
-            _captionWindow = captionWindow;
-            _maximized.Value = captionWindow.IsMaximized;
-            captionWindow.StateChanged += OnWindowStateChanged;
+            _lightWindow = hostWindow;
+            _windowActive.Value = hostWindow.IsActive;
+            hostWindow.IsActiveChanged += OnWindowActiveChanged;
+            if (UseWindowsChrome)
+            {
+                _captionWindow = hostWindow;
+                _maximized.Value = hostWindow.IsMaximized;
+                hostWindow.StateChanged += OnWindowStateChanged;
+            }
         }
         Router.Changed += OnRouteChanged;
         Root.Input.PreviewKeyDown += OnPreviewKey;
@@ -233,6 +243,11 @@
 
     protected override void OnUnmount()
     {
+        if (_lightWindow is { } lightWindow)
+        {
+            lightWindow.IsActiveChanged -= OnWindowActiveChanged;
+            _lightWindow = null;
+        }
         if (_captionWindow is { } captionWindow)
         {
             captionWindow.StateChanged -= OnWindowStateChanged;
@@ -576,6 +591,11 @@
     {
         var maximized = window.IsMaximized;
         if (_maximized.Value != maximized) _maximized.Value = maximized;
+    }
+
+    private void OnWindowActiveChanged(AwAUI.UI.Window window, bool active)
+    {
+        if (_windowActive.Value != active) _windowActive.Value = active;
     }
 
     private void CloseWindow() => HostWindow?.Close();
