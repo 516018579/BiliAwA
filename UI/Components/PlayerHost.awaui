@@ -28,10 +28,12 @@ else
     /// </summary>
     private static string s_pendingLoad = "";
     private static string s_pendingSettings = "";
+    private static string s_viewerMessage = "";
     private static bool s_pendingRail = true;
 
     private bool _ready;
     private string _sentLoad = "";
+    private string _sentViewer = "";
     private string _sentSettings = "";
     private string _sentSurface = "";
     private bool _sentRail;
@@ -101,9 +103,9 @@ else
             _ctl.Navigate(new Uri(AppServices.Media.Base + "/player/"));
         else
             _ctl.LoadHtml(PlayerHtml.Content, new Uri(AppServices.Media.Base + "/"));
-        // AwAUI has no window-resize notification and a native WebView never stretches on its
-        // own, so the surface is re-measured on a small poll and rebuilt when it changes. The
-        // same tick flushes a payload that was assigned to the props after the first render.
+        // The poll flushes a payload that was assigned to the props after the first render and
+        // keeps the live-room shell refreshed. Video bounds come from LayoutCompleted instead:
+        // feeding a poll-time estimate back to the native view fought the laid-out aspect box.
         _resizeWatch = new System.Threading.Timer(_ => WatchClient(), null, 400, 400);
         Invalidate();
     }
@@ -220,12 +222,12 @@ else
         }
         _lastClientW = size.Value.Width;
         _lastClientH = size.Value.Height;
-        if (IsMounted)
-        {
-            // Live bounds come from layout instead; its fixed 480px preset must not flash back.
-            if (!LiveRoom) Measure();
-            Invalidate();
-        }
+        // Never re-estimate a video surface here. Its CSS width changes during a drag, and the
+        // approximation is a few pixels wider/taller than the real box; pushing that estimate
+        // into WebView made every poll snap the picture larger and then back on the next layout.
+        // SyncLiveHost below follows the exact laid-out rectangle once per layout instead.
+        if (IsMounted && LiveRoom) Invalidate();
+        Pump();
     }
 
     private void OnLiveLayout(UIRoot root)
@@ -240,6 +242,14 @@ else
         if (!IsMounted || _ctl is null) return;
         var rect = _liveHost.Current?.GetBoundingClientRect() ?? default;
         if (rect.Width <= 0 || rect.Height <= 0) return;
+        // On macOS a top-edge resize changes the window height while this host keeps the same
+        // relative position and (for a 16:9 player) the same width-driven size. AwAUI then leaves
+        // the native clip at its old bottom-origin Y, so the video slides up into the title bar.
+        // Apply the laid-out box directly in this pass: native position and size change together
+        // with the window instead of waiting for another width change to wake the native host.
+        if (OperatingSystem.IsMacOS())
+            global::BiliAwA.UI.MacNativeViewFrames.TrySync(
+                _ctl.CurrentHandle.Handle, rect.X, rect.Y, rect.Width, rect.Height);
         var w = (float)Math.Round(rect.Width, 2);
         var h = (float)Math.Round(rect.Height, 2);
         if (Math.Abs(w - _w) < 0.5f && Math.Abs(h - _h) < 0.5f) return;
@@ -256,11 +266,14 @@ else
         _lastClientW = clientW;
         _lastClientH = clientH;
 
-        // body padding 20 + sidebar 46 + gap 10 leaves the .main panel; it has a 1px border and
-        // 24px side padding, and .vw-main adds a 2px right pad. The related rail is 330 + 18 gap.
-        var chrome = LiveRoom ? 66 + 24 + 2 + 316 + 20 : SideRail ? 66 + 2 + 48 + 2 + 330 + 18 : 66 + 2 + 48 + 2;
+        // Body padding, sidebar, gaps, panel borders/padding and the related rail. With the rail
+        // open the laid-out VOD viewport is client width - 472 (e.g. 1320 -> 848, 2560 -> 2088);
+        // the old 466px estimate left the native view 6px wider than its shell at every drag.
+        var chrome = LiveRoom ? 66 + 24 + 2 + 316 + 20 : SideRail ? 66 + 2 + 48 + 2 + 330 + 24 : 66 + 2 + 48 + 2;
         _w = (float)Math.Max(240, clientW - chrome);
-        _h = 480f;
+        // Keep the initial/proposed surface at the same 16:9 ratio as the CSS shell.
+        // LayoutCompleted then adopts the exact laid-out box (including the narrow layout).
+        _h = LiveRoom ? 480f : (float)Math.Round(_w * 9d / 16d, 2);
     }
 
     /// <summary>
@@ -282,16 +295,27 @@ else
         {
             _sentLoad = s_pendingLoad;
             _ctl.PostWebMessage(s_pendingLoad);
+            // A reload resets the page's audience chip; let the latest count follow it.
+            _sentViewer = "";
         }
         if (s_pendingSettings.Length > 0 && s_pendingSettings != _sentSettings)
         {
             _sentSettings = s_pendingSettings;
             _ctl.PostWebMessage(s_pendingSettings);
         }
+        // Web messaging starts before the page says ready. Remember the latest count
+        // and hand it over on ready (or right after a reload), never waking controls.
+        if (s_viewerMessage.Length > 0 && s_viewerMessage != _sentViewer)
+        {
+            _sentViewer = s_viewerMessage;
+            _ctl.PostWebMessage(s_viewerMessage);
+        }
         if (SideRail != _sentRail)
         {
             _sentRail = SideRail;
-            Measure();
+            // The grid change alone determines the new VOD width; Measure() is only the
+            // pre-layout seed for the live shell. LayoutCompleted supplies the exact box.
+            if (LiveRoom) Measure();
             Invalidate();
         }
     }
@@ -308,6 +332,23 @@ else
         if (string.IsNullOrEmpty(json)) return;
         s_pendingLoad = json;
         s_live?.Pump();
+    }
+
+    /// <summary>
+    /// Paints a still of the player before a portal starts using the native overlay.
+    /// Otherwise the automatic occlusion snapshot hides the live surface a few frames early.
+    /// </summary>
+    public static Task<bool> PrepareOverlaySnapshotAsync()
+    {
+        var ctl = s_live?._ctl;
+        if (ctl is null || ctl.State != WebViewState.Ready) return Task.FromResult(false);
+        return ctl.SuspendToSnapshotAsync();
+    }
+
+    /// <summary>Returns a manually frozen player to its live native surface.</summary>
+    public static void ReleaseOverlaySnapshot()
+    {
+        s_live?._ctl?.ResumeFromSnapshot();
     }
 
     /// <summary>Hands a settings envelope to the mounted host.</summary>
@@ -349,6 +390,13 @@ else
     public static void PushLiveSuperChat(string superChatJson) =>
         s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-superchat\",\"value\":{superChatJson}}}");
 
+
+    /// <summary>Updates the VOD audience badge. Pushing a count never wakes idle controls.</summary>
+    public static void PushViewerCount(long count)
+    {
+        s_viewerMessage = $"{{\"type\":\"cmd\",\"name\":\"viewer-count\",\"value\":{Math.Max(0, count).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}";
+        s_live?.Pump();
+    }
     /// <summary>Supplies the storyboard after playback already started.</summary>
     public static void PushStoryboard(string storyboardJson)
     {

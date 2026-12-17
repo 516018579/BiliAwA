@@ -99,6 +99,32 @@ public sealed class VideoDetail
     public Stat Stat { get; set; } = new();
     public List<VideoPage> Pages { get; set; } = new();
     public List<string> Tags { get; set; } = new();
+    /// <summary>UGC collection (合集) this video belongs to, when the detail API provides one.</summary>
+    public VideoCollection? Collection { get; set; }
+}
+
+public sealed class VideoCollection
+{
+    public long Id { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Intro { get; set; } = "";
+    public long Mid { get; set; }
+    public long View { get; set; }
+    public long EpCount { get; set; }
+    public List<VideoCollectionEpisode> Episodes { get; set; } = new();
+}
+
+public sealed class VideoCollectionEpisode
+{
+    public long Id { get; set; }
+    public long Aid { get; set; }
+    public long Cid { get; set; }
+    public string Bvid { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string SectionTitle { get; set; } = "";
+    public long Duration { get; set; }
 }
 
 public sealed class VideoPage

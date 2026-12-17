@@ -39,15 +39,12 @@
     {
         <text class="t-p hint">还没有评论</text>
     }
-    @if (More && _items.Count > 0)
+    @if (Loading && _items.Count > 0)
     {
-        <AwAUI.UI.Button class="btn-el btn small more-comments" disabled="@Loading" @onclick="@(() => OnMore?.Invoke())">
-            @if (Loading)
-            {
-                <Icon Document="@Icons.Get("Loader2")" Size="13px" />
-            }
-            <text>加载更多评论</text>
-        </AwAUI.UI.Button>
+        <div class="loading-tail comments-auto-tail" role="status">
+            <span class="spin-dot"></span>
+            <text>正在加载更多评论…</text>
+        </div>
     }
 </div>
 

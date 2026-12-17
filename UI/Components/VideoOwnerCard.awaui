@@ -1,0 +1,156 @@
+<div class="rail-owner">
+  <div class="rail-owner-avatar">
+    @if (!string.IsNullOrEmpty(Owner.Face))
+    {
+      <img src="@Fmt.Face(Owner.Face)" alt="" />
+    }
+    else
+    {
+      <span class="rail-owner-initial" aria-hidden="true">UP</span>
+    }
+  </div>
+  <div class="rail-owner-copy">
+    <div class="rail-owner-line">
+      <text class="rail-owner-name">@Owner.Name</text>
+      <span class="rail-owner-role">UP主</span>
+    </div>
+    <!-- Keep the uploader's name full width. The compact action shares the date row. -->
+    @if (Pubdate > 0 || _showFollow.Value)
+    {
+      <div class="rail-owner-foot">
+        @if (Pubdate > 0)
+        {
+          <span class="rail-owner-sub">@Fmt.Date(Pubdate)</span>
+        }
+        @if (_showFollow.Value)
+        {
+          <!-- Relation is read on mount/account changes; state flips only after a confirmed write. -->
+          <AwAUI.UI.Button class="@FollowClass" title="@FollowTitle" aria-label="@FollowTitle" Disabled="@(_followBusy.Value || _followLoading.Value)" @onclick="@(() => _ = ToggleFollowAsync())">
+            @if (_followBusy.Value || _followLoading.Value)
+            {
+              <span class="rail-follow-spin" aria-hidden="true"></span>
+            }
+            <text>@(_following.Value ? "已关注" : "+ 关注")</text>
+          </AwAUI.UI.Button>
+        }
+      </div>
+    }
+  </div>
+</div>
+
+@code {
+    public Owner Owner { get; set; } = new();
+    public long Pubdate { get; set; }
+
+    private readonly State<bool> _following = new(false);
+    private readonly State<bool> _followBusy = new(false);
+    private readonly State<bool> _followLoading = new(false);
+    private readonly State<bool> _showFollow = new(false);
+    private CancellationTokenSource? _cts;
+    // A relation read started before a toggle must never overwrite the confirmed write.
+    private int _followReadVersion;
+    private bool _loggedIn => AppState.Auth.Value.LoggedIn;
+    private string FollowClass => _following.Value ? "btn-el rail-follow on" : "btn-el rail-follow";
+    private string FollowTitle => _following.Value ? "取消关注UP主" : "关注UP主";
+
+    private bool CanFollow()
+    {
+        var self = AppState.Auth.Value.User?.Mid ?? 0;
+        return Owner.Mid > 0 && Owner.Mid != self;
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        _showFollow.Value = CanFollow();
+        AppState.AuthChanged += OnAuthChanged;
+        _ = RefreshFollowAsync();
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.AuthChanged -= OnAuthChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!IsMounted) return;
+        _followReadVersion++;
+        _showFollow.Value = CanFollow();
+        _following.Value = false;
+        _followLoading.Value = false;
+        _followBusy.Value = false;
+        if (_loggedIn && _showFollow.Value) _ = RefreshFollowAsync();
+    }
+
+    private async Task RefreshFollowAsync()
+    {
+        var version = ++_followReadVersion;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (!_loggedIn || !_showFollow.Value || token.IsCancellationRequested) return;
+        _followLoading.Value = true;
+        var following = false;
+        var readable = false;
+        try
+        {
+            following = await BiliAwA.Core.AppServices.Bili.IsFollowing(Owner.Mid, token);
+            readable = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch
+        {
+            // A failed relation read leaves the button usable in its default state. It is not
+            // a playback error and should not interrupt the video with a toast.
+        }
+        if (!IsMounted || token.IsCancellationRequested || version != _followReadVersion) return;
+        if (readable) _following.Value = following;
+        _followLoading.Value = false;
+    }
+
+    private async Task ToggleFollowAsync()
+    {
+        if (_followBusy.Value || _followLoading.Value) return;
+        if (!_loggedIn)
+        {
+            AppState.LoginOpen.Value = true;
+            return;
+        }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (!_showFollow.Value || token.IsCancellationRequested) return;
+        var version = ++_followReadVersion;
+        var next = !_following.Value;
+        _followBusy.Value = true;
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.SetFollowing(Owner.Mid, next, token);
+            if (!IsMounted || token.IsCancellationRequested || version != _followReadVersion) return;
+            _following.Value = next;
+            AppState.Toast(next ? "已关注UP主" : "已取消关注UP主");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (BiliAwA.Core.BiliException ex)
+        {
+            if (IsMounted && !token.IsCancellationRequested) AppState.Toast("关注操作失败：" + ex.Message);
+        }
+        catch
+        {
+            if (IsMounted && !token.IsCancellationRequested) AppState.Toast("关注操作失败，请检查网络后重试");
+        }
+        finally
+        {
+            // Failed writes keep the original relation so the button remains truthful.
+            if (IsMounted && !token.IsCancellationRequested && version == _followReadVersion) _followBusy.Value = false;
+        }
+    }
+}

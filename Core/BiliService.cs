@@ -107,6 +107,26 @@ public sealed class BiliService
 
     public Task AddWatchLater(long aid, CancellationToken ct = default) => _bili.AddWatchLaterAsync(aid, ct);
 
+    /// <summary>Subscription state of the collection that contains this video.</summary>
+    public Task<bool> CollectionSubscribed(long aid, string bvid, CancellationToken ct = default)
+        => _bili.CollectionSubscribedAsync(aid, bvid, ct);
+
+    /// <summary>Subscribe to or unsubscribe from a collection, preserving its id across episode switches.</summary>
+    public Task SetCollectionSubscribed(long seasonId, bool subscribed, CancellationToken ct = default)
+        => _bili.SetCollectionSubscribedAsync(seasonId, subscribed, ct);
+
+    /// <summary>Current audience count for a VOD part, or 0 when unavailable/hidden.</summary>
+    public Task<long> Viewers(long aid, long cid, CancellationToken ct = default)
+        => _bili.ViewersAsync(aid, cid, ct);
+
+    /// <summary>Whether the signed-in account follows this uploader.</summary>
+    public Task<bool> IsFollowing(long mid, CancellationToken ct = default)
+        => _bili.IsFollowingAsync(mid, ct);
+
+    /// <summary>Follow or unfollow an uploader (CSRF-protected write).</summary>
+    public Task SetFollowing(long mid, bool following, CancellationToken ct = default)
+        => _bili.SetFollowingAsync(mid, following, ct);
+
     public Task<List<FavFolder>> FavFolders(CancellationToken ct = default) => _bili.FavFoldersAsync(ct);
 
     public Task<FeedPage> FavItems(long mediaId, int page, CancellationToken ct = default)

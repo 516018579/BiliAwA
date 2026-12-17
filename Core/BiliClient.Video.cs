@@ -210,6 +210,53 @@ public partial class BiliClient
                 Duration = e.Long("duration"),
             });
         }
+        // A video can belong to a creator's UGC collection (合集). The detail API
+        // already embeds the whole episode catalogue, so opening a collection does
+        // not need another request (and keeps working for multi-section seasons).
+        if (data.Prop("ugc_season") is { } season)
+        {
+            var collection = new VideoCollection
+            {
+                Id = season.Long("id"),
+                Title = season.StrOr("title", detail.Title),
+                Cover = J.AbsUrl(season.Str("cover")),
+                Intro = season.Str("intro"),
+                Mid = season.Long("mid"),
+                View = season.Prop("stat").Long("view"),
+                EpCount = season.Long("ep_count"),
+            };
+            var seenEpisodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var section in season.Arr("sections"))
+            {
+                var sec = (JsonElement?)section;
+                var sectionTitle = sec.Str("title");
+                foreach (var item in sec.Arr("episodes"))
+                {
+                    var ep = (JsonElement?)item;
+                    var arc = ep.Prop("arc");
+                    var bvidEp = ep.StrOr("bvid", arc.Str("bvid"));
+                    var aidEp = ep.Long("aid");
+                    if (aidEp <= 0) aidEp = arc.Long("aid");
+                    var key = bvidEp.Length > 0 ? bvidEp : "av" + aidEp;
+                    if ((bvidEp.Length == 0 && aidEp <= 0) || !seenEpisodes.Add(key)) continue;
+                    var duration = arc.Long("duration");
+                    if (duration <= 0) duration = ep.Prop("page").Long("duration");
+                    collection.Episodes.Add(new VideoCollectionEpisode
+                    {
+                        Id = ep.Long("id"),
+                        Aid = aidEp,
+                        Cid = ep.Long("cid"),
+                        Bvid = bvidEp,
+                        Title = ep.StrOr("title", arc.Str("title")),
+                        Cover = J.AbsUrl(arc.StrOr("pic", ep.Str("cover"))),
+                        SectionTitle = sectionTitle,
+                        Duration = duration,
+                    });
+                }
+            }
+            if (collection.EpCount <= 0) collection.EpCount = collection.Episodes.Count;
+            if (collection.Episodes.Count > 0) detail.Collection = collection;
+        }
         if (data.Prop("desc_v2") is { } descV2 && descV2.Items() is { Count: > 0 })
         {
             var sb = new System.Text.StringBuilder();
@@ -226,6 +273,82 @@ public partial class BiliClient
     // -----------------------------------------------------------------------
     // Danmaku (protobuf DmSegMobileReply + XML fallback)
     // -----------------------------------------------------------------------
+
+    // -----------------------------------------------------------------------
+    // UGC collection subscription (合集订阅)
+    // -----------------------------------------------------------------------
+
+    /// <summary>Reads whether the signed-in account follows the collection that owns this video.
+    /// The public ugc_season payload has no favorite flag; the archive relation endpoint does.</summary>
+    public async Task<bool> CollectionSubscribedAsync(long aid, string bvid, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string>();
+        if (aid > 0) query["aid"] = aid.ToString();
+        if (!string.IsNullOrWhiteSpace(bvid)) query["bvid"] = bvid.Trim();
+        if (query.Count == 0) throw new BiliException(-400, "视频标识无效");
+        var referer = string.IsNullOrWhiteSpace(bvid) ? RefererMain : "https://www.bilibili.com/video/" + bvid.Trim();
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/archive/relation", query, referer, ct)
+            .ConfigureAwait(false);
+        var state = data.Prop("season_fav");
+        if (state is null || state.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BiliException(0, "未能读取合集订阅状态");
+        return state.Value.GetBoolean();
+    }
+
+    /// <summary>Subscribe to or unsubscribe from a UGC collection. Uses the Web cookie and CSRF
+    /// form exactly once; the caller keeps the previous state until this call succeeds.</summary>
+    public async Task SetCollectionSubscribedAsync(long seasonId, bool subscribed, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (seasonId <= 0) throw new BiliException(-400, "合集标识无效");
+        var endpoint = subscribed ? "fav" : "unfav";
+        var form = new Dictionary<string, string>
+        {
+            ["season_id"] = seasonId.ToString(),
+            ["platform"] = "web",
+            ["csrf"] = csrf,
+        };
+        await PostFormAsync("https://api.bilibili.com/x/v3/fav/season/" + endpoint, form, RefererMain, ct)
+            .ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
+    // Live audience figure shown by the VOD player while its controls are up
+    // -----------------------------------------------------------------------
+
+    /// <summary>Returns the number of people watching this video part right now, or 0 when
+    /// the API hides its audience figure. This is an audience metric, not a play counter.</summary>
+    public async Task<long> ViewersAsync(long aid, long cid, CancellationToken ct = default)
+    {
+        if (aid <= 0 || cid <= 0) return 0;
+        var data = await GetAsync("https://api.bilibili.com/x/player/online/total",
+            new Dictionary<string, string>
+            {
+                ["aid"] = aid.ToString(),
+                ["cid"] = cid.ToString(),
+            }, RefererMain, ct).ConfigureAwait(false);
+        var visibility = data.Prop("show_switch");
+        if (visibility is { ValueKind: JsonValueKind.Object } sw &&
+            sw.Prop("total") is { ValueKind: JsonValueKind.False }) return 0;
+        var raw = data.Str("total");
+        if (raw.Length == 0) raw = data.Str("count");
+        return ParseAudience(raw);
+    }
+
+    private static long ParseAudience(string raw)
+    {
+        // Values arrive as strings, sometimes abbreviated: "1", "1000+", "1.2万".
+        raw = raw.Trim().Replace(",", "").TrimEnd('+');
+        if (raw.Length == 0) return 0;
+        double scale = 1;
+        if (raw.EndsWith('万')) { scale = 10_000; raw = raw[..^1].Trim(); }
+        else if (raw.EndsWith('亿')) { scale = 100_000_000; raw = raw[..^1].Trim(); }
+        if (!double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) ||
+            double.IsNaN(value) || double.IsInfinity(value) || value <= 0) return 0;
+        return (long)Math.Min(long.MaxValue / 2, Math.Round(value * scale));
+    }
 
     private sealed class SegDanmaku
     {

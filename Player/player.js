@@ -113,6 +113,7 @@
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
 
     loaded: false, playing: false, buffering: false, error: null, switching: false,
+    viewerCount: 0,
     teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false,
 
     volume: 0.8, muted: false, rate: 1, buffered: 0,
@@ -126,7 +127,7 @@
 
   var el = {
     stage: $('stage'), frame: $('frame'), video: $('video'), danmaku: $('danmaku'),
-    topbar: $('topbar'), title: $('title'), subtitle: $('subtitle'),
+    topbar: $('topbar'), title: $('title'), subtitle: $('subtitle'), viewerCount: $('viewer-count'),
     centerPlay: $('center-play'), idleHint: $('idle-hint'),
     loading: $('loading'), loadingText: $('loading-text'),
     errorOverlay: $('error-overlay'), errorMsg: $('error-msg'), retryBtn: $('retry-btn'),
@@ -1178,6 +1179,8 @@
     closePops();
     state.switching = false;
     state.loaded = false;
+    state.viewerCount = 0;
+    renderViewerCount();
     state.error = null;
     state.recoveries = 0;
     state.autoStarted = false;
@@ -1325,6 +1328,9 @@
         else if (value && typeof value === 'object') Danmaku.pushLive(value);
         break;
       case 'live-superchat': LiveSuperChat.push(value); break;
+      // An audience refresh is passive: return before wake() so it never brings
+      // back hidden controls. The chip lives in the topbar and fades with it.
+      case 'viewer-count': setViewerCount(value); return;
       case 'storyboard': setStoryboard(value); break;
       case 'fullscreen':
         if (value === false) exitFullscreen();
@@ -1699,6 +1705,21 @@
     idleTimer = setTimeout(maybeIdle, 2500);
   }
 
+  function renderViewerCount() {
+    if (!el.viewerCount) return;
+    var count = (state.loaded && !state.isLive) ? state.viewerCount : 0;
+    el.viewerCount.textContent = count > 0 ? count + '人正在看' : '';
+    el.viewerCount.hidden = count <= 0;
+  }
+
+  function setViewerCount(value) {
+    var raw = (value && typeof value === 'object')
+      ? (value.total != null ? value.total : value.count) : value;
+    var count = (typeof raw === 'number' || typeof raw === 'string') ? Number(raw) : NaN;
+    state.viewerCount = (isFinite(count) && count > 0) ? Math.floor(count) : 0;
+    renderViewerCount();
+  }
+
   function maybeIdle() {
     idleTimer = 0;
     if (!state.loaded || state.isLive || video.paused || state.seeking || anyPopoverOpen()) return;
@@ -1815,6 +1836,7 @@
 
   function onMeta() {
     state.loaded = true;
+    renderViewerCount();
     hideError();
     if (isFinite(video.duration) && video.duration > 0) state.duration = video.duration;
     updateDurationUI();
@@ -2139,6 +2161,8 @@
     LiveSuperChat.clear();
     state.loaded = false;
     state.playing = false;
+    state.viewerCount = 0;
+    renderViewerCount();
     el.loading.hidden = true;
     showCenterPlay(false);
     hidePreview();

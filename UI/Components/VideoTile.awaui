@@ -1,78 +1,56 @@
   <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open"
        @onpointerenter="EnterMotion" @onpointerleave="LeaveMotion"
        @onpointerdown="PressMotion" @onpointerup="ReleaseMotion" @onpointercancel="LeaveMotion">
-    <div class="thumb" style="@MotionThumbStyle">
-      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
-      @if (Card.Duration > 0 && !History)
-      {
-        <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
-      }
-      @if (KindBadge.Length > 0)
-      {
-        <span class="badge-kind">@KindBadge</span>
-      }
-      @if (History && K == "live")
-      {
-        <span class="@(Card.LiveStatus == 1 ? "badge-live-state on" : "badge-live-state off")" title="@(Card.LiveStatus == 1 ? "正在直播" : "未开播")">@(Card.LiveStatus == 1 ? "直播中" : "已结束")</span>
-      }
-      @if (K is "video" or "bangumi" or "cinema")
-      {
-        <AwAUI.UI.Button class="btn-el tile-later" title="稍后再看" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = AddLater(); })">
-          <Icon Document="@Icons.Get(_later.Value ? "Check" : "Clock")" Size="14px" />
-        </AwAUI.UI.Button>
-      }
-      @if (History)
-      {
-        <span class="badge-watch-date">@Fmt.WatchDate(Card.Pubdate)</span>
-        @if (WatchPct > 0)
+    @if (Related)
+    {
+      @* Recommendation rail: one self-contained card. The cover stays on the left;
+         title, publisher and statistics share the right column like the reference. *@
+      <div class="rl-thumb" @onpointerenter="EnterRelatedHover" @onpointerleave="LeaveRelatedHover">
+        <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@RelatedCoverStyle" />
+        @if (Card.Duration > 0 && !History)
         {
-          <div class="watch-progress" style="@($"width:{WatchPct}%")"></div>
+          <span class="rl-duration">@Fmt.Duration(Card.Duration)</span>
         }
-        @if (Watched)
+        @if (KindBadge.Length > 0)
         {
-          <span class="badge-done">已看完</span>
+          <span class="badge-kind">@KindBadge</span>
         }
-        else if (Card.Progress > 0)
+        @* The rail uses its own visible-on-cover-hover action instead of the overflow menu. *@
+        @if (K is "video" or "bangumi" or "cinema")
         {
-          <span class="badge-progress">@Fmt.Duration(Card.Progress) / @Fmt.Duration(Card.Duration)</span>
+          <AwAUI.UI.Button class="@RelatedLaterClass" title="@RelatedLaterTitle" aria-label="@RelatedLaterTitle" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = AddLater(); })">
+            <Icon Document="@Icons.Get(_later.Value ? "Check" : "Clock")" Size="13px" />
+          </AwAUI.UI.Button>
         }
-      }
-      @if (K != "live" && (Card.Stat.View > 0 || Card.Stat.Danmaku > 0))
-      {
-        <div class="tile-stats">
-          @if (Card.Stat.View > 0)
-          {
-            <span>
-              <Icon Document="@Icons.Get("Eye")" Size="11px" />
-              <text>@Fmt.Count(Card.Stat.View)</text>
-            </span>
-          }
-          @if (Card.Stat.Danmaku > 0)
-          {
-            <span>
-              <Icon Document="@Icons.Get("MessageSquare")" Size="10px" />
-              <text>@Fmt.Count(Card.Stat.Danmaku)</text>
-            </span>
-          }
+      </div>
+      <div class="rl-body">
+        <div class="rl-title-row">
+          <div class="rl-title">@RailTitle</div>
         </div>
-      }
-    </div>
-      <div class="title-row">
-        <div class="title">@RailTitle</div>
-        @if (OnDelete is not null)
+        @if (UpName.Length > 0)
         {
-          <div class="tile-more-slot">
-            <AwAUI.UI.Button class="btn-el tile-more" title="删除这条记录" @onclick="@((PointerEvent e) => { e.StopPropagation(); Delete(); })">
-              <Icon Document="@Icons.Get("Trash2")" Size="15px" />
-            </AwAUI.UI.Button>
+          <div class="rl-up">
+            <span class="rl-up-badge">UP</span>
+            <span class="rl-up-name">@UpName</span>
           </div>
         }
-        else
+        @if (K != "live" && (Card.Stat.View > 0 || Card.Stat.Danmaku > 0))
         {
-          <div @ref="_moreAnchor" class="tile-more-slot" @onpointerenter="HoverOpen" @onpointerleave="HoverLeave">
-            <AwAUI.UI.Button class="@MoreButtonClass" title="更多" @onclick="ToggleMenu">
-              <Icon Document="@Icons.Get("MoreVertical")" Size="15px" />
-            </AwAUI.UI.Button>
+          <div class="rl-stats">
+            @if (Card.Stat.View > 0)
+            {
+              <span class="rl-stat">
+                <Icon Document="@Icons.Get("RailView")" Size="15px" />
+                <text>@Fmt.Count(Card.Stat.View)</text>
+              </span>
+            }
+            @if (Card.Stat.Danmaku > 0)
+            {
+              <span class="rl-stat">
+                <Icon Document="@Icons.Get("RailDanmaku")" Size="15px" />
+                <text>@Fmt.Count(Card.Stat.Danmaku)</text>
+              </span>
+            }
           </div>
         }
       </div>
@@ -89,25 +67,117 @@
           </AwAUI.UI.Button>
         </div>
       }
-      <div class="sub">
-        @if (!string.IsNullOrEmpty(Card.Owner.Face))
-        {
-          <img src="@Fmt.Face(Card.Owner.Face)" class="card-face" width="16" height="16" alt="" />
-        }
-        @if (UpName.Length > 0)
-        {
-          <span class="up">@UpName</span>
-        }
-        @if (!string.IsNullOrEmpty(Card.Badge) && Card.Badge != KindBadge && Card.Badge != UpName)
-        {
-          <span class="dot"></span>
-          <span>@Card.Badge</span>
-        }
-        @if (Card.Pubdate > 0 && !History)
-        {
-          <span class="pub">@Fmt.PubDate(Card.Pubdate)</span>
-        }
-      </div>
+    }
+    else
+    {
+        <div class="thumb" style="@MotionThumbStyle">
+          <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
+          @if (Card.Duration > 0 && !History)
+          {
+            <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
+          }
+          @if (KindBadge.Length > 0)
+          {
+            <span class="badge-kind">@KindBadge</span>
+          }
+          @if (History && K == "live")
+          {
+            <span class="@(Card.LiveStatus == 1 ? "badge-live-state on" : "badge-live-state off")" title="@(Card.LiveStatus == 1 ? "正在直播" : "未开播")">@(Card.LiveStatus == 1 ? "直播中" : "已结束")</span>
+          }
+          @if (K is "video" or "bangumi" or "cinema")
+          {
+            <AwAUI.UI.Button class="btn-el tile-later" title="稍后再看" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = AddLater(); })">
+              <Icon Document="@Icons.Get(_later.Value ? "Check" : "Clock")" Size="14px" />
+            </AwAUI.UI.Button>
+          }
+          @if (History)
+          {
+            <span class="badge-watch-date">@Fmt.WatchDate(Card.Pubdate)</span>
+            @if (WatchPct > 0)
+            {
+              <div class="watch-progress" style="@($"width:{WatchPct}%")"></div>
+            }
+            @if (Watched)
+            {
+              <span class="badge-done">已看完</span>
+            }
+            else if (Card.Progress > 0)
+            {
+              <span class="badge-progress">@Fmt.Duration(Card.Progress) / @Fmt.Duration(Card.Duration)</span>
+            }
+          }
+          @if (K != "live" && (Card.Stat.View > 0 || Card.Stat.Danmaku > 0))
+          {
+            <div class="tile-stats">
+              @if (Card.Stat.View > 0)
+              {
+                <span>
+                  <Icon Document="@Icons.Get("Eye")" Size="11px" />
+                  <text>@Fmt.Count(Card.Stat.View)</text>
+                </span>
+              }
+              @if (Card.Stat.Danmaku > 0)
+              {
+                <span>
+                  <Icon Document="@Icons.Get("MessageSquare")" Size="10px" />
+                  <text>@Fmt.Count(Card.Stat.Danmaku)</text>
+                </span>
+              }
+            </div>
+          }
+        </div>
+          <div class="title-row">
+            <div class="title">@RailTitle</div>
+            @if (OnDelete is not null)
+            {
+              <div class="tile-more-slot">
+                <AwAUI.UI.Button class="btn-el tile-more" title="删除这条记录" @onclick="@((PointerEvent e) => { e.StopPropagation(); Delete(); })">
+                  <Icon Document="@Icons.Get("Trash2")" Size="15px" />
+                </AwAUI.UI.Button>
+              </div>
+            }
+            else
+            {
+              <div @ref="_moreAnchor" class="tile-more-slot" @onpointerenter="HoverOpen" @onpointerleave="HoverLeave">
+                <AwAUI.UI.Button class="@MoreButtonClass" title="更多" @onclick="ToggleMenu">
+                  <Icon Document="@Icons.Get("MoreVertical")" Size="15px" />
+                </AwAUI.UI.Button>
+              </div>
+            }
+          </div>
+          @if (_menu.Value)
+          {
+            <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onpointerenter="MenuEnter" @onpointerleave="MenuLeave" @onclick="@((PointerEvent e) => e.StopPropagation())">
+              <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
+                <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
+                <text>内容不感兴趣</text>
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = BlockOwner(); })">
+                <Icon Document="@Icons.Get("UserX")" Size="14px" />
+                <text>不想看此UP主</text>
+              </AwAUI.UI.Button>
+            </div>
+          }
+          <div class="sub">
+            @if (!string.IsNullOrEmpty(Card.Owner.Face))
+            {
+              <img src="@Fmt.Face(Card.Owner.Face)" class="card-face" width="16" height="16" alt="" />
+            }
+            @if (UpName.Length > 0)
+            {
+              <span class="up">@UpName</span>
+            }
+            @if (!string.IsNullOrEmpty(Card.Badge) && Card.Badge != KindBadge && Card.Badge != UpName)
+            {
+              <span class="dot"></span>
+              <span>@Card.Badge</span>
+            }
+            @if (Card.Pubdate > 0 && !History)
+            {
+              <span class="pub">@Fmt.PubDate(Card.Pubdate)</span>
+            }
+          </div>
+    }
   </div>
 
 @code {
@@ -118,6 +188,9 @@
     /// <summary>String switch instead of a bool prop: boolean child props did not bind in this AwAUI build.</summary>
     public string Variant { get; set; } = "";
     private bool Compact => Variant == "rail";
+    /// <summary>The right-hand recommendation rail on the watch page uses its own compact card.
+    /// Variant is a string because boolean child props did not bind reliably in this build.</summary>
+    private bool Related => Variant == "related";
     public bool Poster { get; set; }
     /// <summary>String opt-in for the home gallery's pointer spring; empty keeps the legacy hover.</summary>
     public string Motion { get; set; } = "";
@@ -142,11 +215,31 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "");
-    private bool MotionRequested => Motion == "lift" && !Compact && !History;
+    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "");
+    private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
     private string MotionThumbStyle => MotionActive ? CardMotionPaint.Thumb(_motion.Pose) : string.Empty;
     private string MotionImageStyle => MotionActive ? CardMotionPaint.Cover(_motion.Pose) : string.Empty;
+    // Related rows only zoom their artwork; the tile itself stays quiet and never lifts.
+    private string RelatedCoverStyle
+    {
+        get
+        {
+            if (!Related) return string.Empty;
+            double t;
+            if (AppState.Settings.Value.Motion)
+            {
+                t = _relatedHover.Progress(0);
+            }
+            else
+            {
+                t = _relatedHot.Value ? 1 : 0;
+            }
+            if (t <= 0.0001) return string.Empty;
+            var scale = (1 + 0.12 * t).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+            return $"transform:scale({scale});transition:none;";
+        }
+    }
     private string ThumbClass => Compact ? "rt-thumb" : "thumb";
     private string BodyClass => Compact ? "rt-body" : "ct-body";
     private string TitleRowClass => Compact ? "rt-title-row" : "title-row";
@@ -162,6 +255,8 @@
     private readonly State<bool> _later = new(false);
     private readonly State<bool> _menu = new(false);
     private readonly CardMotionAnimator _motion = new();
+    private readonly HoverAnimator _relatedHover = new();
+    private readonly State<bool> _relatedHot = new(false);
     private readonly CardLayoutAnimator _layoutMotion = new();
     private UIRoot? _layoutRoot;
     private readonly Ref<Element> _root = new();
@@ -171,6 +266,8 @@
     private bool _menuPointer;
     private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
     private string MoreButtonClass => _menu.Value ? "btn-el tile-more on" : "btn-el tile-more";
+    private string RelatedLaterClass => _later.Value ? "btn-el rl-later on" : "btn-el rl-later";
+    private string RelatedLaterTitle => _later.Value ? "已添加到稍后再看" : "稍后再看";
 
     protected override void OnMount()
     {
@@ -198,6 +295,7 @@
         }
         CancelCloseTimer();
         _motion.Dispose();
+        _relatedHover.Dispose();
         _layoutMotion.Dispose();
         _menuPointer = false;
         base.OnUnmount();
@@ -213,6 +311,20 @@
         // Bounds are the new layout destination. The animator paints from the previous
         // rectangle before this frame is presented and springs to these bounds.
         _layoutMotion.Observe(card, card.BoundingRect, clock, root);
+    }
+
+    private void EnterRelatedHover()
+    {
+        if (!Related) return;
+        _relatedHot.Value = true;
+        if (AppState.Settings.Value.Motion) _relatedHover.Enter(0);
+    }
+
+    private void LeaveRelatedHover()
+    {
+        if (!Related) return;
+        _relatedHot.Value = false;
+        _relatedHover.Leave(0);
     }
 
     private void EnterMotion()
@@ -392,10 +504,15 @@
         {
             await BiliAwA.Core.AppServices.Bili.AddWatchLater(Card.Aid);
             _later.Value = true;
+            AppState.Toast("已添加到稍后再看");
+        }
+        catch (BiliAwA.Core.BiliException ex)
+        {
+            AppState.Toast("添加稍后再看失败：" + ex.Message);
         }
         catch
         {
-            // anonymous users cannot use watch-later
+            AppState.Toast("添加稍后再看失败，请检查网络后重试");
         }
     }
 

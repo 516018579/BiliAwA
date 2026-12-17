@@ -5,7 +5,7 @@
 {
     <div class="page vw-page">
         <div class="@(_sideOpen.Value ? "vw" : "vw collapsed")">
-            <div class="vw-main">
+            <div class="vw-main" @onscroll="OnVideoMainScroll">
                 <div class="vw-stage">
                     @* The host is mounted immediately so WebKit's process and the surface exist before
                        the stream resolves; the overlay covers the idle player until then. *@
@@ -33,13 +33,6 @@
                     <div class="vw-head">
                         <text class="t-h1">@d.Title</text>
                         <div class="vw-meta">
-                            <div class="up-chip">
-                                <img src="@Fmt.Face(d.Owner.Face)" alt="" />
-                                <div>
-                                    <text class="t-b">@d.Owner.Name</text>
-                                    <span><text>@Fmt.Date(d.Pubdate) 发布</text></span>
-                                </div>
-                            </div>
                             <div class="grow"></div>
                             <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => OpenWeb(d.Bvid))">
                                 <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
@@ -80,7 +73,11 @@
                         <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "info")"><text>简介</text></AwAUI.UI.Button>
                         <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")"><text>评论</text></AwAUI.UI.Button>
                     </div>
-                    <div class="vw-panel">
+                    <div class="vw-panel" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
+                        @if (_detail.Value is { } railOwner)
+                        {
+                            <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" />
+                        }
                         @if (_sideTab.Value == "info")
                         {
                             <VideoInfo Detail="@_detail.Value" />
@@ -94,9 +91,38 @@
                         }
                         else
                         {
-                            @foreach (var v in _related.Value)
+                            @if (_detail.Value is { } c3 && c3.Collection is { } collection)
                             {
-                                <VideoTile Card="@v" Variant="rail" @key="@v.Bvid" />
+                                <VideoCollectionPanel Collection="@collection" Current="@c3.Bvid" CurrentAid="@c3.Aid" />
+                                <div class="rw-rel-head"><text>相关推荐</text></div>
+                            }
+                            @* Only mount what the side rail can show. Mounting the full related set
+                               fetches dozens of covers and avatars together, so the first visible pictures
+                               lose the race against the ones far below the fold. *@
+                            @foreach (var v in _related.Value.Take(_relatedShown.Value))
+                            {
+                                <VideoTile Card="@v" Variant="related" @key="@v.Bvid" />
+                            }
+                            @if (_related.Value.Count > 0)
+                            {
+                                @if (_relatedLoading.Value)
+                                {
+                                    <div class="rel-tail" role="status">
+                                        <span class="spin-dot"></span>
+                                        <text>正在加载更多推荐…</text>
+                                    </div>
+                                }
+                                else if (_relatedFailed.Value)
+                                {
+                                    <AwAUI.UI.Button class="btn-el btn small rel-retry" @onclick="@RetryRelated">
+                                        <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+                                        <text>推荐加载失败，点击重试</text>
+                                    </AwAUI.UI.Button>
+                                }
+                                else if (!_relatedMore.Value)
+                                {
+                                    <div class="rel-tail rel-end"><text>没有更多推荐了</text></div>
+                                }
                             }
                         }
                     </div>
@@ -133,13 +159,6 @@ else
                 <div class="video-head">
                     <text class="t-h1 video-title">@d.Title</text>
                     <div class="video-meta">
-                        <div class="up-chip">
-                            <img src="@Fmt.Face(d.Owner.Face)" alt="" />
-                            <div>
-                                <text class="t-b">@d.Owner.Name</text>
-                                <span><text>@Fmt.Date(d.Pubdate) 发布</text></span>
-                            </div>
-                        </div>
                         <div class="stat-row">
                             <span><text>@Fmt.Count(d.Stat.View) 播放</text></span>
                             <span><text>@Fmt.Count(d.Stat.Danmaku) 弹幕</text></span>
@@ -190,14 +209,43 @@ else
                 <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
             }
         </div>
-        <div class="video-side">
+        <div class="video-side" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
+            @if (_detail.Value is { } railOwner)
+            {
+                <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" />
+            }
+            @if (_detail.Value is { } c4 && c4.Collection is { } collection)
+            {
+                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" />
+            }
             <div class="section-head">
                 <text class="t-h2">相关推荐</text>
             </div>
             <div class="side-list">
-                @foreach (var v in _related.Value)
+                @foreach (var v in _related.Value.Take(_relatedShown.Value))
                 {
-                    <VideoTile Card="@v" @key="@($"{v.Bvid}-{v.Aid}")" />
+                    <VideoTile Card="@v" Variant="related" @key="@($"{v.Bvid}-{v.Aid}")" />
+                }
+                @if (_related.Value.Count > 0)
+                {
+                    @if (_relatedLoading.Value)
+                    {
+                        <div class="rel-tail" role="status">
+                            <span class="spin-dot"></span>
+                            <text>正在加载更多推荐…</text>
+                        </div>
+                    }
+                    else if (_relatedFailed.Value)
+                    {
+                        <AwAUI.UI.Button class="btn-el btn small rel-retry" @onclick="@RetryRelated">
+                            <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+                            <text>推荐加载失败，点击重试</text>
+                        </AwAUI.UI.Button>
+                    }
+                    else if (!_relatedMore.Value)
+                    {
+                        <div class="rel-tail rel-end"><text>没有更多推荐了</text></div>
+                    }
                 }
                 @if (_related.Value.Count == 0)
                 {
@@ -219,14 +267,32 @@ else
     private double _beat;
     private string _loadedKey = "";
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _viewersCts;
+    private long _viewerCount;
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
     private readonly State<PlayResult?> _play = new((PlayResult?)null);
     private readonly State<List<VideoCard>> _related = new(new List<VideoCard>());
+    private const int RelatedFirstPage = 8;
+    private const int RelatedPageSize = 6;
+    private const double CommentLoadDistance = 320;
+    private readonly State<int> _relatedShown = new(RelatedFirstPage);
+    private readonly State<bool> _relatedLoading = new(false);
+    private readonly State<bool> _relatedMore = new(true);
+    private readonly State<bool> _relatedFailed = new(false);
+    // Bilibili's related endpoint returns at most 40 items for one video and has no page
+    // parameter. Continue the rail by expanding unvisited items already in the list.
+    private readonly HashSet<string> _relatedSeen = new(StringComparer.OrdinalIgnoreCase);
+    private int _relatedExpand;
+    private int _relatedGeneration;
+    private int _relatedScrollTick;
+    private bool _relatedWheelPending;
+    private bool _relatedReady;
     private readonly State<bool> _sideOpen = new(true);
     private readonly State<string> _sideTab = new("related");
     private bool _client;
+    private readonly Ref<Element> _railScrollRef = new();
 
     private readonly State<List<Comment>> _comments = new(new List<Comment>());
     private readonly State<long> _commentPage = new(0);
@@ -241,12 +307,16 @@ else
     {
         base.OnMount();
         Router.Changed += OnRoute;
+        AppState.MainScrolled += OnMainScrolled;
         Start();
+        Root?.RequestAfterLayout(DisableRailScrollAnchoring);
     }
 
     protected override void OnUnmount()
     {
         Router.Changed -= OnRoute;
+        AppState.MainScrolled -= OnMainScrolled;
+        StopViewers();
         _cts?.Cancel();
         Flush();
         base.OnUnmount();
@@ -256,6 +326,7 @@ else
     {
         if (Router.Current.Value.Name != "video") return;
         if (Router.Current.Value.Part(1) == _bvid) return;
+        StopViewers();
         _cts?.Cancel();
         _cts = null;
         Start();
@@ -269,6 +340,17 @@ else
         _play.Value = null;
         _error.Value = "";
         _related.Value = new List<VideoCard>();
+        _relatedShown.Value = RelatedFirstPage;
+        _relatedLoading.Value = false;
+        _relatedMore.Value = true;
+        _relatedFailed.Value = false;
+        _relatedSeen.Clear();
+        if (!string.IsNullOrWhiteSpace(_bvid)) _relatedSeen.Add(_bvid.Trim());
+        _relatedExpand = 0;
+        _relatedScrollTick = 0;
+        _relatedWheelPending = false;
+        _relatedReady = false;
+        var relatedGeneration = ++_relatedGeneration;
         _comments.Value = new List<Comment>();
         _commentPage.Value = 0;
         _commentMore.Value = true;
@@ -279,12 +361,13 @@ else
         _loadJson = "";
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
+        StopViewers();
 
         if (string.IsNullOrEmpty(_bvid)) return;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         _ = LoadDetailAsync(ct);
-        _ = LoadRelatedAsync(ct);
+        _ = LoadRelatedAsync(ct, relatedGeneration);
     }
 
     private async Task LoadDetailAsync(CancellationToken ct)
@@ -297,6 +380,7 @@ else
                 _detail.Value = d;
                 _aid = d.Aid;
                 _cid = d.Cid;
+                StartViewers(_aid, _cid, ct);
                 if (Settings.Player.RememberTime)
                 {
                     var saved = VideoProgress.Get(_bvid);
@@ -316,14 +400,185 @@ else
         }
     }
 
-    private async Task LoadRelatedAsync(CancellationToken ct)
+    private void DisableRailScrollAnchoring()
+    {
+        if (!IsMounted) return;
+        // The rail owns its viewport. Expanding the collection above the related list must
+        // push those rows down on screen; AwAUI's scroll anchoring would otherwise raise
+        // the rail scroll offset by the inserted height and keep the rows visually fixed.
+        if (_railScrollRef.Current is { } rail) rail.ScrollController.ScrollAnchoring = false;
+    }
+
+    private void OnRelatedScroll(ScrollEvent e)
+    {
+        if (e.Controller is not { } ctl) return;
+        if (ctl.ScrollAnchoring) ctl.ScrollAnchoring = false;
+        if (_sideTab.Value == "comments")
+        {
+            MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
+            return;
+        }
+        if (_sideTab.Value != "related") return;
+        _relatedScrollTick++;
+        if (ctl.MaxOffset.Y - ctl.OffsetY > 180) return;
+        RequestMoreRelated();
+    }
+
+    private void MaybeLoadMoreComments(double offset, double maxOffset)
+    {
+        if (_aid <= 0 || _commentLoading.Value || !_commentMore.Value || _cts == null) return;
+        if (maxOffset - offset <= CommentLoadDistance) MoreComments();
+    }
+
+    private void OnMainScrolled(double offset, double maxOffset)
+    {
+        // The default web layout scrolls the shell's main column rather than the rail.
+        if (_client || Router.Current.Value.Name != "video") return;
+        MaybeLoadMoreComments(offset, maxOffset);
+    }
+
+    private void OnVideoMainScroll(ScrollEvent e)
+    {
+        if (e.Controller is not { } ctl) return;
+        MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
+    }
+
+    private void RequestMoreRelated()
+    {
+        if (!_relatedReady || _relatedLoading.Value || !_relatedMore.Value || _relatedFailed.Value) return;
+        if (_cts is not { } cts || cts.IsCancellationRequested) return;
+        var loaded = _related.Value;
+        var shown = _relatedShown.Value;
+        if (shown < loaded.Count)
+        {
+            // First reveal the next handful from the items already fetched. This keeps the
+            // first screen light and lets pictures arrive before their row is mounted.
+            _relatedShown.Value = Math.Min(loaded.Count, shown + RelatedPageSize);
+            return;
+        }
+        _ = ExtendRelatedAsync(cts.Token, _relatedGeneration);
+    }
+
+    private void OnRelatedWheel(WheelEvent e)
+    {
+        if (_sideTab.Value != "related" || e.DeltaY >= 0 || _relatedWheelPending) return;
+        if (Root is not { } root) return;
+        // Compact/multi-column layouts can fit the first rows without any native scroll
+        // range. The wheel still bubbles here, so let it grow the list just like a scroll.
+        // Wait briefly first: when the rail does scroll, OnRelatedScroll already advances it
+        // and this fallback must not reveal a second batch for the same wheel gesture.
+        _relatedWheelPending = true;
+        var generation = _relatedGeneration;
+        var scrollTick = _relatedScrollTick;
+        _ = root.Clock.Schedule(TimeSpan.FromMilliseconds(90), () =>
+        {
+            if (generation != _relatedGeneration) return;
+            _relatedWheelPending = false;
+            if (scrollTick != _relatedScrollTick) return;
+            RequestMoreRelated();
+        });
+    }
+
+    private void RetryRelated()
+    {
+        if (_relatedLoading.Value) return;
+        _relatedFailed.Value = false;
+        RequestMoreRelated();
+    }
+
+    private static string RelatedKey(VideoCard v)
+    {
+        if (!string.IsNullOrWhiteSpace(v.Bvid)) return v.Bvid.Trim();
+        if (v.Aid > 0) return "av" + v.Aid;
+        if (v.RoomId > 0) return "live" + v.RoomId;
+        if (v.Epid > 0) return "ep" + v.Epid;
+        return "";
+    }
+
+    private async Task LoadRelatedAsync(CancellationToken ct, int generation)
     {
         try
         {
             var list = await AppServices.Bili.Related(_bvid, ct).ConfigureAwait(false);
-            if (!ct.IsCancellationRequested) _related.Value = list ?? new List<VideoCard>();
+            if (ct.IsCancellationRequested || generation != _relatedGeneration) return;
+            var initial = new List<VideoCard>();
+            foreach (var v in list ?? new List<VideoCard>())
+            {
+                var key = RelatedKey(v);
+                if (key.Length == 0 || !_relatedSeen.Add(key)) continue;
+                initial.Add(v);
+            }
+            _related.Value = initial;
+            _relatedExpand = 0;
+            _relatedMore.Value = initial.Count > 0;
+            _relatedReady = true;
         }
-        catch { /* side rail is best-effort in the original */ }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            // The rail is best-effort: a failed initial request leaves the empty hint.
+            if (!ct.IsCancellationRequested && generation == _relatedGeneration)
+            {
+                _relatedReady = true;
+                _relatedMore.Value = false;
+            }
+        }
+    }
+
+    private async Task ExtendRelatedAsync(CancellationToken ct, int generation)
+    {
+        if (_relatedLoading.Value || generation != _relatedGeneration) return;
+        _relatedLoading.Value = true;
+        _relatedFailed.Value = false;
+        try
+        {
+            while (!ct.IsCancellationRequested && generation == _relatedGeneration)
+            {
+                var current = _related.Value;
+                if (_relatedExpand >= current.Count)
+                {
+                    _relatedMore.Value = false;
+                    break;
+                }
+                var seed = current[_relatedExpand];
+                if (string.IsNullOrWhiteSpace(seed.Bvid))
+                {
+                    _relatedExpand++;
+                    continue;
+                }
+                List<VideoCard> fetched;
+                try
+                {
+                    fetched = await AppServices.Bili.Related(seed.Bvid, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { return; }
+                catch
+                {
+                    // Keep the seed unvisited so the retry button can try it again.
+                    _relatedFailed.Value = true;
+                    break;
+                }
+                if (ct.IsCancellationRequested || generation != _relatedGeneration) return;
+                _relatedExpand++;
+                var merged = new List<VideoCard>(current);
+                var added = 0;
+                foreach (var v in fetched ?? new List<VideoCard>())
+                {
+                    var key = RelatedKey(v);
+                    if (key.Length == 0 || !_relatedSeen.Add(key)) continue;
+                    merged.Add(v);
+                    added++;
+                }
+                if (added == 0) continue;
+                _related.Value = merged;
+                _relatedShown.Value = Math.Min(merged.Count, _relatedShown.Value + RelatedPageSize);
+                break;
+            }
+        }
+        finally
+        {
+            if (generation == _relatedGeneration) _relatedLoading.Value = false;
+        }
     }
 
     private async Task LoadPlayAsync(CancellationToken ct)
@@ -357,6 +612,9 @@ else
 
             _loadJson = payload;
             PlayerHost.SetLoad(payload);
+            // A quality switch reloads the same part: restore the already-polled figure
+            // right after the new load, rather than waiting for the next refresh tick.
+            PlayerHost.PushViewerCount(_viewerCount);
             _play.Value = play;
             _loadedKey = key;
 
@@ -434,7 +692,63 @@ else
         _time = 0;
         _loadedKey = "";
         _cid = cid;
+        if (_cts != null) StartViewers(_aid, _cid, _cts.Token);
         if (_cts != null) _ = LoadPlayAsync(_cts.Token);
+    }
+
+    /// <summary>Stops polling for the previous room/part and immediately clears the player badge.</summary>
+    private void StopViewers()
+    {
+        _viewersCts?.Cancel();
+        _viewersCts?.Dispose();
+        _viewersCts = null;
+        _viewerCount = 0;
+        PlayerHost.PushViewerCount(0);
+    }
+
+    private void StartViewers(long aid, long cid, CancellationToken pageToken)
+    {
+        _viewersCts?.Cancel();
+        _viewersCts?.Dispose();
+        _viewersCts = null;
+        _viewerCount = 0;
+        if (aid <= 0 || cid <= 0 || pageToken.IsCancellationRequested) return;
+        var audience = CancellationTokenSource.CreateLinkedTokenSource(pageToken);
+        _viewersCts = audience;
+        _ = WatchViewersAsync(aid, cid, audience);
+    }
+
+    /// <summary>The audience figure is supplementary: failures keep the last known value and
+    /// retry quietly. It is refreshed independently of controls visibility, and only native
+    /// player commands touch the badge, so refreshing never wakes idle controls.</summary>
+    private async Task WatchViewersAsync(long aid, long cid, CancellationTokenSource audience)
+    {
+        var token = audience.Token;
+        long last = -1;
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var count = await AppServices.Bili.Viewers(aid, cid, token);
+                if (token.IsCancellationRequested) return;
+                _viewerCount = count;
+                if (count != last)
+                {
+                    last = count;
+                    PlayerHost.PushViewerCount(count);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch
+            {
+                // Keep any previously displayed count through transient request failures.
+            }
+            try { await Task.Delay(TimeSpan.FromSeconds(20), token); }
+            catch (OperationCanceledException) { return; }
+        }
     }
 
     private void SwitchQuality(long qn)

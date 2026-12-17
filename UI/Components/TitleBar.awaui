@@ -8,7 +8,7 @@
     </div>
   }
 
-  <div class="brand" @ondoubletap="ToggleMaximize">
+  <div class="brand">
     <span class="brand-mark">B</span>
     <span>BiliAwA</span>
   </div>
@@ -59,7 +59,10 @@
 
     @if (_open.Value)
     {
-      <div class="search-pop" style="@($"background:{(AppState.IsDark ? "rgba(22,23,32,0.97)" : "rgba(255,255,255,0.97)")};border:1px solid {(AppState.IsDark ? "rgba(255,255,255,0.09)" : "rgba(10,12,20,0.09)")};")">
+      <!-- The player is a native WKWebView above the AwAUI canvas. Mount the dropdown
+           in the overlay root so it stays above that native surface. -->
+      <AwAUI.UI.Portal>
+      <div class="search-pop" style="@SearchPopStyle()">
         @if (_picks.Value.Count > 0)
         {
           <div class="sp-sec">
@@ -122,6 +125,7 @@
           }
         </div>
       </div>
+      </AwAUI.UI.Portal>
       <div class="search-veil" @onclick="@(() => CloseSearch())"></div>
     }
   </div>
@@ -174,6 +178,15 @@
     private readonly State<bool> _windowActive = new(true);
     private AwAUI.UI.Window? _captionWindow;
     private AwAUI.UI.Window? _lightWindow;
+    // A native drag loop owns pointer-up while moving the window, so AwAUI's
+    // DoubleTap gesture never completes on this bar. Track titlebar presses
+    // from their events instead (screen-space distance, platform interval).
+    private const double FallbackDoubleClickMs = 500;
+    private const double FallbackDoubleClickDistance = 6;
+    private bool _hasTitlePress;
+    private TimeSpan _lastTitlePressAt;
+    private double _lastTitlePressX;
+    private double _lastTitlePressY;
     private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "") + (UseWindowsChrome ? " titlebar-win" : "");
     // The open/close glide is a CSS transition between two explicit inline
     // geometries. _searchExpanded is the geometry target, while _searching keeps
@@ -184,6 +197,11 @@
     private int _searchMotionVersion;
     private bool _searchAnimating;
     private bool _searchTargetOpen;
+    // A portal draws over the native player by replacing it with a still. Take that
+    // still while the live surface is visible, and mount the menu only once it is ready.
+    private bool _playerFreezeReady = true;
+    private bool _playerFrozenForSearch;
+    private int _playerFreezeVersion;
     private static bool MotionEnabled => AppState.Settings.Value.Motion;
     private readonly State<List<string>> _picks = new(new List<string>());
     private readonly State<List<HotWord>?> _hot = new((List<HotWord>?)null);
@@ -233,6 +251,7 @@
 
     protected override void OnUnmount()
     {
+        _hasTitlePress = false;
         if (_lightWindow is { } lightWindow)
         {
             lightWindow.IsActiveChanged -= OnWindowActiveChanged;
@@ -246,6 +265,7 @@
         Router.Changed -= OnRouteChanged;
         Root.Input.PreviewKeyDown -= OnPreviewKey;
         CancelSearchSettle();
+        ReleasePlayerFreeze();
         _chipHover.Dispose();
         _hotHover.Dispose();
         base.OnUnmount();
@@ -272,24 +292,81 @@
         if (_searching.Value)
         {
             // Interrupted on the way back: glide forward again from where it is.
-            if (_searchAnimating && !_searchTargetOpen) RetargetSearchMotion(true);
-            else if (!_searchAnimating) _open.Value = true;
+            if (_searchAnimating && !_searchTargetOpen)
+            {
+                BeginPlayerFreezeForSearch();
+                RetargetSearchMotion(true);
+            }
+            else if (!_searchAnimating && _playerFreezeReady) _open.Value = true;
             return;
         }
 
+        _searchTargetOpen = true;
         if (!MotionEnabled || Root?.Clock is null)
         {
-            _open.Value = true;
             _searching.Value = true;
             _searchExpanded.Value = true;
+            _searchAnimating = false;
+            BeginPlayerFreezeForSearch();
+            if (_playerFreezeReady) _open.Value = true;
             return;
         }
 
         _searching.Value = true;
         _searchExpanded.Value = true;
         _searchAnimating = true;
-        _searchTargetOpen = true;
+        BeginPlayerFreezeForSearch();
         ScheduleSearchSettle();
+    }
+
+    private void BeginPlayerFreezeForSearch()
+    {
+        var version = ++_playerFreezeVersion;
+        _playerFreezeReady = false;
+        _playerFrozenForSearch = false;
+        Task<bool> capture;
+        try
+        {
+            capture = PlayerHost.PrepareOverlaySnapshotAsync();
+        }
+        catch
+        {
+            _playerFreezeReady = true;
+            return;
+        }
+        _ = FinishPlayerFreezeForSearchAsync(capture, version);
+    }
+
+    private async Task FinishPlayerFreezeForSearchAsync(Task<bool> capture, int version)
+    {
+        bool frozen;
+        try
+        {
+            frozen = await capture;
+        }
+        catch
+        {
+            frozen = false;
+        }
+        if (version != _playerFreezeVersion)
+        {
+            // A close or newer open superseded this capture; do not leave it frozen.
+            if (frozen) PlayerHost.ReleaseOverlaySnapshot();
+            return;
+        }
+        _playerFreezeReady = true;
+        _playerFrozenForSearch = frozen;
+        if (_searching.Value && _searchTargetOpen && !_searchAnimating)
+            _open.Value = true;
+    }
+
+    private void ReleasePlayerFreeze()
+    {
+        _playerFreezeVersion++;
+        _playerFreezeReady = true;
+        // Also cancels a capture still in flight, so it cannot freeze after closing.
+        PlayerHost.ReleaseOverlaySnapshot();
+        _playerFrozenForSearch = false;
     }
 
     // Both endpoints are explicit pixel values on the same positioned element,
@@ -315,11 +392,29 @@
         return $"height:{height}px; {motion}";
     }
 
+    // Portals use the fixed viewport as their containing block instead of the
+    // narrow search-box, so pin the same expanded geometry explicitly. The titlebar
+    // stays outside the portal and remains interactive and draggable.
+    private string SearchPopStyle()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var clientW = HostWindow?.ClientSize.Width ?? 1320;
+        var width = Math.Min(620.0, clientW * 0.68);
+        var left = (clientW - width) / 2.0;
+        // Solid colors: the portal sits over the frozen player snapshot, so even a
+        // little transparency would let bright video text ghost through the menu.
+        var background = AppState.IsDark ? "#161720" : "#ffffff";
+        var border = AppState.IsDark ? "rgba(255,255,255,0.09)" : "rgba(10,12,20,0.09)";
+        var geometry = $"top:50px; left:{left.ToString("0.##", inv)}px; right:auto; width:{width.ToString("0.##", inv)}px;";
+        return geometry + $"background:{background};border:1px solid {border};";
+    }
+
     private void CloseSearch()
     {
         ResetHover();
         _input.Current?.Blur();
         _open.Value = false;
+        ReleasePlayerFreeze();
         if (!_searching.Value) return;
         if (_searchAnimating && !_searchTargetOpen) return;
         if (!MotionEnabled || Root?.Clock is null)
@@ -374,7 +469,8 @@
         _searchAnimating = false;
         if (open)
         {
-            _open.Value = true;
+            // A player snapshot may finish after the glide; its completion opens the portal.
+            if (_playerFreezeReady) _open.Value = true;
             return;
         }
         FinishSearchClosed();
@@ -385,6 +481,7 @@
         CancelSearchSettle();
         _searchAnimating = false;
         _open.Value = false;
+        ReleasePlayerFreeze();
         _searchExpanded.Value = false;
         if (_searching.Value) _searching.Value = false;
     }
@@ -426,6 +523,7 @@
         var route = Router.Current.Value;
         if (route.Name == "search") _text.Value = route.Get("q") ?? "";
         _open.Value = false;
+        ReleasePlayerFreeze();
         ResetHover();
         if (!_searching.Value) return;
         if (_searchAnimating && !_searchTargetOpen) return;
@@ -507,29 +605,68 @@
     // window-local pointer coordinates while the window itself is moving.
     private void DragDown(PointerEvent e)
     {
-        if (!e.IsPrimary || HostWindow is null) return;
+        if (!e.IsPrimary || HostWindow is null)
+        {
+            _hasTitlePress = false;
+            return;
+        }
         // While searching, the centered box and its veil own pointer input.
-        if (_searching.Value) return;
+        if (_searching.Value)
+        {
+            _hasTitlePress = false;
+            return;
+        }
         // Pressing on a button / input inside the titlebar must not move the window:
         // walk up from the target and bail if interactive chrome is in the way.
         for (var el = e.Target; el is not null; el = el.Parent)
         {
             var tag = (el.Tag ?? "").ToLowerInvariant();
-            if (tag is "button" or "input" or "textarea" or "select" or "a") return;
-            if ((el.ClassName ?? "").Contains("btn-el")) return;
+            if (tag is "button" or "input" or "textarea" or "select" or "a" || (el.ClassName ?? "").Contains("btn-el"))
+            {
+                _hasTitlePress = false;
+                return;
+            }
             if (el.Parent is null) break;
         }
-        HostWindow?.BeginDragMove();
+
+        // The native drag consumes pointer-up, so detect a second press here before
+        // handing it to the drag loop. Comparing window + local coordinates keeps
+        // this a screen-space check even after the first press moved the window.
+        var settings = HostWindow.PlatformSettings;
+        var interval = settings.DoubleClickTime.TotalMilliseconds;
+        if (interval <= 0 || interval > 2000) interval = FallbackDoubleClickMs;
+        var slop = settings.DoubleClickDistance;
+        if (slop <= 0 || slop > 32) slop = FallbackDoubleClickDistance;
+        var origin = HostWindow.Position;
+        var screenX = origin.X + e.Position.X;
+        var screenY = origin.Y + e.Position.Y;
+        var elapsed = (e.Timestamp - _lastTitlePressAt).TotalMilliseconds;
+        var dx = screenX - _lastTitlePressX;
+        var dy = screenY - _lastTitlePressY;
+        if (_hasTitlePress && elapsed >= 0 && elapsed <= interval && dx * dx + dy * dy <= slop * slop)
+        {
+            _hasTitlePress = false;
+            ToggleMaximize();
+            return;
+        }
+
+        _hasTitlePress = true;
+        _lastTitlePressAt = e.Timestamp;
+        _lastTitlePressX = screenX;
+        _lastTitlePressY = screenY;
+        HostWindow.BeginDragMove();
     }
 
     private void OnWindowStateChanged(AwAUI.UI.Window window)
     {
+        _hasTitlePress = false;
         var maximized = window.IsMaximized;
         if (_maximized.Value != maximized) _maximized.Value = maximized;
     }
 
     private void OnWindowActiveChanged(AwAUI.UI.Window window, bool active)
     {
+        if (!active) _hasTitlePress = false;
         if (_windowActive.Value != active) _windowActive.Value = active;
     }
 

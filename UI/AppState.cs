@@ -31,6 +31,9 @@ public static class AppState
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;
+    /// <summary>Raised on the UI thread after the shell scrolls (legacy video page layout).</summary>
+    public static event Action<double, double>? MainScrolled;
+    public static void NotifyMainScrolled(double offset, double maxOffset) => MainScrolled?.Invoke(offset, maxOffset);
     public static Route Route => Router.Current.Value;
 
     /// <summary>Conversations that were opened in this process; used to damp the unread badge.</summary>

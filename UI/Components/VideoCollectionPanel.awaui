@@ -1,0 +1,402 @@
+<div class="vc-panel">
+  <div class="vc-head">
+    <div class="vc-top">
+      <div class="vc-heading">
+        <span class="vc-badge">合集</span>
+        <text class="vc-title">@Collection.Title</text>
+      </div>
+      <div class="vc-actions">
+        <AwAUI.UI.Button class="btn-el vc-fold" title="@FoldTitle" aria-label="@FoldTitle" @onclick="ToggleFold">
+          @* Collapsed points down to open the list; expanded points up to fold it away. *@
+          <Icon Document="@Icons.Get(_collapsed.Value ? "ChevronDown" : "ChevronUp")" Size="15px" />
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="@SubscribeClass" title="@SubscribeTitle" aria-label="@SubscribeTitle" Disabled="@(_subBusy.Value || _subLoading.Value)" @onclick="@(() => _ = ToggleSubscriptionAsync())">
+          @if (_subBusy.Value || _subLoading.Value)
+          {
+            <span class="vc-sub-spin" aria-hidden="true"></span>
+          }
+          else
+          {
+            <Icon Document="@Icons.Get(_subscribed.Value ? "Check" : "Star")" Size="12px" />
+          }
+          <text>@SubscribeLabel</text>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="vc-meta">
+      <text>共 @Collection.Episodes.Count 集</text>
+      @if (Collection.View > 0)
+      {
+        <span class="vc-dot" aria-hidden="true"></span>
+        <text>@Fmt.Count(Collection.View) 播放</text>
+      }
+    </div>
+  </div>
+  <div @ref="_revealRef" class="vc-reveal" aria-hidden="@(_collapsed.Value ? "true" : "false")">
+    <div @ref="_episodesRef" class="vc-episodes" role="list" aria-label="合集选集" @onscroll="OnEpisodesScroll">
+      @for (var i = 0; i < Collection.Episodes.Count; i++)
+      {
+        var ep = Collection.Episodes[i];
+        var number = i + 1;
+        var active = IsCurrentEpisode(ep);
+        <AwAUI.UI.Button class="@EpisodeClass(active)" title="@($"第{number}集 · {ep.Title}")" @onclick="@(() => OpenEpisode(ep))">
+          @if (active)
+          {
+            <span class="vc-playing" aria-hidden="true"><span class="vc-bar"></span><span class="vc-bar"></span><span class="vc-bar"></span></span>
+          }
+          else
+          {
+            <span class="vc-num">@number</span>
+          }
+          <span class="vc-ep-title">@ep.Title</span>
+          @if (active)
+          {
+            <span class="vc-now">播放中</span>
+          }
+          else if (ep.Duration > 0)
+          {
+            <span class="vc-dur">@Fmt.Duration(ep.Duration)</span>
+          }
+        </AwAUI.UI.Button>
+      }
+    </div>
+  </div>
+  @if (!_collapsed.Value && _showJump.Value)
+  {
+    @* Floats over the list only while the playing row is outside the scroll viewport. *@
+    <AwAUI.UI.Button class="btn-el vc-jump" title="@JumpTitle" aria-label="@JumpTitle" @onclick="JumpToCurrent">
+      <Icon Document="@Icons.Get("Crosshair")" Size="15px" />
+    </AwAUI.UI.Button>
+  }
+</div>
+
+@code {
+    public VideoCollection Collection { get; set; } = new();
+    public string Current { get; set; } = "";
+    public long CurrentAid { get; set; }
+
+    private readonly State<bool> _subscribed = new(false);
+    private readonly State<bool> _subBusy = new(false);
+    private readonly State<bool> _subLoading = new(false);
+    private readonly State<bool> _collapsed = new(false);
+    private readonly State<bool> _showJump = new(false);
+    private readonly Ref<Element> _revealRef = new();
+    private readonly Ref<Element> _episodesRef = new();
+    // The rows stay mounted so both directions can animate their real layout height.
+    // Frames override only the reveal wrapper's inline style; the list itself is not rebuilt.
+    private const double RevealMaxHeight = 206;
+    private const double RevealRowPitch = 35;
+    private const double RevealGap = 9;
+    private const int RevealExpandMs = 270;
+    private const int RevealCollapseMs = 200;
+    private const int RevealFrameMs = 15;
+    private double _revealProgress = 1;
+    private int _revealGeneration;
+    private bool _unmounted;
+    private bool _didInitialLocate;
+    private UIRoot? _layoutRoot;
+    private CancellationTokenSource? _cts;
+    // Reads and toggles can be in flight together; only the latest read may publish.
+    private int _subReadVersion;
+    private bool _loggedIn => AppState.Auth.Value.LoggedIn;
+    private string SubscribeClass => _subscribed.Value ? "btn-el vc-sub on" : "btn-el vc-sub";
+    private string SubscribeLabel => _subscribed.Value ? "已订阅" : "订阅合集";
+    private string SubscribeTitle => _subscribed.Value ? "取消订阅合集" : "订阅合集";
+    private string FoldTitle => _collapsed.Value ? "展开合集选集" : "折叠合集选集";
+    private string JumpTitle
+    {
+        get
+        {
+            var index = ActiveEpisodeIndex();
+            return index >= 0 ? $"回到当前播放 · 第{index + 1}集" : "回到当前播放";
+        }
+    }
+
+    private double EpisodesHeight => Math.Min(RevealMaxHeight, Math.Max(0, Collection.Episodes.Count * RevealRowPitch - 1));
+
+    private void ToggleFold()
+    {
+        var expanding = _collapsed.Value;
+        _collapsed.Value = !expanding;
+        // Never leave the jump control hovering over a collapsed or still-closing list.
+        if (!expanding) _showJump.Value = false;
+        AnimateReveal(expanding);
+    }
+
+    private void AnimateReveal(bool expanding)
+    {
+        var reveal = _revealRef.Current;
+        var target = expanding ? 1d : 0d;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || reveal is null)
+        {
+            _revealGeneration++;
+            ApplyReveal(target, reveal);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var from = _revealProgress;
+        if (Math.Abs(target - from) < 0.0001)
+        {
+            ApplyReveal(target, reveal);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var generation = ++_revealGeneration;
+        var started = clock.Now;
+        var durationMs = Math.Max(80d, (expanding ? RevealExpandMs : RevealCollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            // A later toggle or unmount supersedes any callback already queued on the clock.
+            if (_unmounted || generation != _revealGeneration || _revealRef.Current is not { } box) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _revealProgress = raw >= 1 ? target : progress;
+            ApplyReveal(progress, box);
+            if (raw < 1) _ = clock.Schedule(TimeSpan.FromMilliseconds(RevealFrameMs), Frame);
+            else _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+        }
+        Frame();
+    }
+
+    private void ApplyReveal(double progress, Element? box)
+    {
+        _revealProgress = progress;
+        if (box is null) return;
+        if (progress >= 0.9999)
+        {
+            // Back to natural stylesheet layout once fully open (height, gap, focus/hit testing).
+            box.SetStyleOverride("height", null);
+            box.SetStyleOverride("opacity", null);
+            box.SetStyleOverride("margin-top", null);
+            box.SetStyleOverride("visibility", null);
+            box.SetStyleOverride("pointer-events", null);
+            box.SetStyleOverride("transform", null);
+            return;
+        }
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var height = EpisodesHeight * progress;
+        // Cancel the flex gap while closed, introducing it alongside the rows as they open.
+        var pull = -RevealGap * (1 - progress);
+        var closed = progress <= 0.0005;
+        box.SetStyleOverride("height", height.ToString("0.##", inv) + "px");
+        box.SetStyleOverride("opacity", progress.ToString("0.###", inv));
+        box.SetStyleOverride("margin-top", pull.ToString("0.##", inv) + "px");
+        box.SetStyleOverride("transform", "translateY(" + (-3 * (1 - progress)).ToString("0.##", inv) + "px)");
+        box.SetStyleOverride("visibility", closed ? "hidden" : "visible");
+        box.SetStyleOverride("pointer-events", closed ? "none" : "auto");
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _unmounted = false;
+        _revealProgress = 1;
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        _cts = new CancellationTokenSource();
+        AppState.AuthChanged += OnAuthChanged;
+        _ = RefreshSubscriptionAsync();
+        Root?.RequestAfterLayout(SyncJumpButton);
+    }
+
+    protected override void OnUnmount()
+    {
+        _unmounted = true;
+        _revealGeneration++;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        AppState.AuthChanged -= OnAuthChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!IsMounted) return;
+        _subReadVersion++;
+        if (!_loggedIn)
+        {
+            _subscribed.Value = false;
+            _subLoading.Value = false;
+            return;
+        }
+        _ = RefreshSubscriptionAsync();
+    }
+
+    private async Task RefreshSubscriptionAsync()
+    {
+        var version = ++_subReadVersion;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (!_loggedIn || Collection.Id <= 0 || token.IsCancellationRequested) return;
+        _subLoading.Value = true;
+        var subscribed = false;
+        var readable = false;
+        try
+        {
+            subscribed = await BiliAwA.Core.AppServices.Bili.CollectionSubscribed(CurrentAid, Current, token);
+            readable = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch
+        {
+            // A failed read must not block subscribing. Leave the button in its default state;
+            // a transient relation error is not worth interrupting playback with a toast.
+        }
+        if (!IsMounted || token.IsCancellationRequested || version != _subReadVersion) return;
+        if (readable) _subscribed.Value = subscribed;
+        _subLoading.Value = false;
+    }
+
+    private async Task ToggleSubscriptionAsync()
+    {
+        if (_subBusy.Value || _subLoading.Value) return;
+        if (!_loggedIn)
+        {
+            AppState.LoginOpen.Value = true;
+            return;
+        }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (Collection.Id <= 0 || token.IsCancellationRequested) return;
+        var was = _subscribed.Value;
+        var next = !was;
+        _subBusy.Value = true;
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.SetCollectionSubscribed(Collection.Id, next, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            // Invalidate a relation read that started before this successful write.
+            _subReadVersion++;
+            _subscribed.Value = next;
+            AppState.Toast(next ? "已订阅合集" : "已取消订阅合集");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (BiliAwA.Core.BiliException ex)
+        {
+            if (IsMounted && !token.IsCancellationRequested) AppState.Toast("合集订阅操作失败：" + ex.Message);
+        }
+        catch
+        {
+            if (IsMounted && !token.IsCancellationRequested) AppState.Toast("合集订阅操作失败，请检查网络后重试");
+        }
+        finally
+        {
+            // The state only changes after a confirmed write, so a failure simply keeps
+            // the previous subscription value and enables the button again.
+            if (IsMounted && !token.IsCancellationRequested) _subBusy.Value = false;
+        }
+    }
+
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!_unmounted) SyncJumpButton();
+    }
+
+    private void OnEpisodesScroll(ScrollEvent e)
+    {
+        if (!_unmounted) SyncJumpButton();
+    }
+
+    private bool IsCurrentEpisode(VideoCollectionEpisode ep) => string.Equals(ep.Bvid, Current, StringComparison.OrdinalIgnoreCase) || (ep.Bvid.Length == 0 && ep.Aid == CurrentAid);
+
+    private int ActiveEpisodeIndex()
+    {
+        for (var i = 0; i < Collection.Episodes.Count; i++) if (IsCurrentEpisode(Collection.Episodes[i])) return i;
+        return -1;
+    }
+
+    private static Element? ActiveEpisodeRow(Element list)
+    {
+        foreach (var child in list.ElementChildren)
+        {
+            if (child.HasClass("vc-ep") && child.HasClass("on")) return child;
+        }
+        return null;
+    }
+
+    private bool TryGetCurrentTarget(out ScrollController ctl, out double target)
+    {
+        ctl = null!;
+        target = 0;
+        if (_collapsed.Value || _revealProgress < 0.9999 || _episodesRef.Current is not { } list || !list.IsAttached || !list.IsRendered || list.ScrollController is not { } controller || controller.MaxOffset.Y <= 0.5) return false;
+        var row = ActiveEpisodeRow(list);
+        if (row is null) return false;
+        var view = list.GetBoundingClientRect();
+        var bounds = row.GetBoundingClientRect();
+        if (view.Height <= 0 || bounds.Height <= 0) return false;
+        // Convert the row's on-screen position back into scroll content coordinates, then center it.
+        var rowTop = Math.Max(0, bounds.Top - view.Top + controller.OffsetY);
+        ctl = controller;
+        target = Math.Clamp(rowTop - (view.Height - bounds.Height) / 2, 0, controller.MaxOffset.Y);
+        return true;
+    }
+
+    // Measure real layout boxes so the control follows the row that is actually visible.
+    private void SyncJumpButton()
+    {
+        if (_unmounted) return;
+        // On entering a collection, center the playing row once without an opening animation.
+        // Later layout passes must not pull the list back after the user scrolls away.
+        if (!_didInitialLocate && _revealProgress >= 0.9999 && ActiveEpisodeIndex() >= 0 && TryGetCurrentTarget(out var initialCtl, out var initialTarget))
+        {
+            _didInitialLocate = true;
+            if (Math.Abs(initialCtl.OffsetY - initialTarget) > 0.5)
+            {
+                initialCtl.JumpTo(0, initialTarget);
+                _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+                return;
+            }
+        }
+        var show = false;
+        if (!_collapsed.Value && _revealProgress >= 0.9999 && ActiveEpisodeIndex() >= 0 && _episodesRef.Current is { } list && list.IsAttached && list.IsRendered && list.ScrollController is { } ctl)
+        {
+            var row = ActiveEpisodeRow(list);
+            if (row is not null && ctl.MaxOffset.Y > 0.5)
+            {
+                var view = list.GetBoundingClientRect();
+                var bounds = row.GetBoundingClientRect();
+                if (view.Height > 0 && bounds.Height > 0)
+                {
+                    // Compare in scroll-content coordinates. Bounds can still describe the previous
+                    // offset in the frame right after a programmatic jump; ctl.OffsetY is immediate.
+                    var rowTop = Math.Max(0, bounds.Top - view.Top + ctl.OffsetY);
+                    const double Edge = 0.75;
+                    // Show only once the whole playing row has scrolled past an edge of the viewport.
+                    show = rowTop + bounds.Height <= ctl.OffsetY + Edge || rowTop >= ctl.OffsetY + view.Height - Edge;
+                }
+            }
+        }
+        if (_showJump.Value != show) _showJump.Value = show;
+    }
+
+    private void JumpToCurrent()
+    {
+        if (_unmounted || _collapsed.Value || !TryGetCurrentTarget(out var ctl, out var target)) return;
+        if (!AppState.Settings.Value.Motion)
+        {
+            ctl.JumpTo(0, target);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var animation = new ScrollAnimation { Duration = TimeSpan.FromMilliseconds(280), Easing = ScrollEasing.EaseOut };
+        _ = ctl.ScrollTo(0, target, animation);
+    }
+
+    private static string EpisodeClass(bool active) => active ? "btn-el vc-ep on" : "btn-el vc-ep";
+
+    private void OpenEpisode(VideoCollectionEpisode ep)
+    {
+        if (IsCurrentEpisode(ep)) return;
+        if (ep.Bvid.Length > 0) Router.Navigate($"/video/{ep.Bvid}");
+        else if (ep.Aid > 0) Router.Navigate($"/video/av{ep.Aid}");
+    }
+}

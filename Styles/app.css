@@ -1144,6 +1144,10 @@ img {
 
 .settings-nav .btn-el {
   display: flex;
+  /* AwAUI buttons center their children by default; keep every icon and label
+     aligned to the same left edge regardless of the label length. */
+  justify-content: flex-start;
+  width: 100%;
   align-items: center;
   gap: 10px;
   height: 38px;
@@ -2287,6 +2291,16 @@ img {
   position: sticky;
   top: 0;
   min-width: 0;
+  /* Keep the rail independently scrollable so lower recommendations are fetched
+     only when they come into view instead of competing with the first visible covers. */
+  /* Fill the viewport down to the bottom of .main-scroll: titlebar 54px + body bottom
+     padding 10px + the scroller's 20px top/bottom margins = 104px. The previous 156px
+     reserve also subtracted the scroller bottom padding, leaving a blank strip below. */
+  height: calc(100vh - 104px);
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
 
 .side-list {
@@ -3783,6 +3797,55 @@ img {
 }
 
 .hist-tail .spin-dot {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+/* Related rail footer: appended while the next discovery batch is fetched on scroll. */
+.rel-tail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  padding: 14px 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.rel-tail.rel-end {
+  padding-bottom: 6px;
+  letter-spacing: 0.2px;
+}
+
+.rel-tail .spin-dot {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+.rel-retry {
+  flex: none;
+  align-self: center;
+  margin: 2px auto 6px;
+}
+
+/* Video comments append automatically when the article approaches its end. */
+.comments-auto-tail {
+  padding: 18px 0 6px;
+}
+
+.comments-auto-tail .spin-dot {
   width: 12px;
   height: 12px;
   flex: none;

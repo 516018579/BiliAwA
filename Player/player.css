@@ -165,7 +165,7 @@ body {
   pointer-events: none;
 }
 
-.titles { min-width: 0; }
+.titles { min-width: 0; flex: 1 1 auto; }
 
 .title {
   margin: 0;
@@ -209,6 +209,26 @@ body {
 }
 
 .stage.is-live .live-badge { display: inline-flex; }
+
+/* Audience chip shares the topbar's visibility, so it fades with the progress bar. */
+.viewer-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(12, 14, 18, 0.52);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 /* Live rooms already show their title and status outside the stage. Keep the
    video clean: no stage title, subtitle, LIVE pill, or top gradient. */

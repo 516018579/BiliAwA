@@ -165,6 +165,7 @@
     private void OnScroll(ScrollEvent e)
     {
         _scroll[_lastKey] = e.Offset.Y;
+        if (e.Controller is { } ctl) AppState.NotifyMainScrolled(e.Offset.Y, ctl.MaxOffset.Y);
     }
 
     // window resize grips ---------------------------------------------------

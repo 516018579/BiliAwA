@@ -12,7 +12,8 @@
 .sk-card .sk.thumb { width: 100%; height: 172px; }
 .sk.poster { height: 224px; }
 .channel-card, .channel-sk { width: 100%; height: 162px; }
-.player { height: 480px; }
+/* VOD players keep the 16:9 height from the width-driven aspect ratio in app.css.
+   Live rooms still stretch to their flex viewport in pages-live.css. */
 .dyn-img { height: 168px; }
 .dyn-repost-video img { height: 47px; }
 .cine-cover { height: 176px; }
@@ -93,8 +94,9 @@
   border-radius: inherit;
 }
 
-/* Placeholder painted for the single frame before the player host creates its web view. */
-.ph-blank { width: 100%; height: 480px; background: #000; }
+/* Placeholder painted for the single frame before the player host creates its web view.
+   It fills the same aspect-ratio or flex box as the real host, avoiding a fixed-height flash. */
+.ph-blank { width: 100%; height: 100%; background: #000; }
 
 
 
@@ -239,3 +241,770 @@
   z-index: 100000;
   pointer-events: none;
 }
+
+/* ---------- watch-page recommendation cards ----------
+   Both watch layouts render VideoTiles with Variant="related". Unlike the grid
+   tiles (cover above title), these are self-contained horizontal cards: cover
+   at left; title, publisher and statistics stacked at right. The rail width is
+   316–310 CSS px, so the cover is 132×75 and the secondary rows stay on one line. */
+.card.related-card {
+  --rl-bg: #17191a;
+  --rl-bg-hover: #1d2022;
+  --rl-border: rgba(255, 255, 255, 0.035);
+  --rl-border-hover: rgba(255, 255, 255, 0.11);
+  --rl-title: #f1f3f5;
+  --rl-up: #8c9096;
+  --rl-stats: #858a90;
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 100px;
+  margin: 0;
+  padding: 0 12px 0 20px;
+  text-align: left;
+  border-radius: 10px;
+  background: var(--rl-bg);
+  border: 1px solid var(--rl-border);
+  box-shadow: none;
+}
+/* AwAUI reserves an extra 38px above each custom component in the legacy flex
+   column. Cancel it here, as the old full-width rail tiles did, so the only
+   space between cards is the rail's 14px gap. */
+.side-list .card.related-card { margin-top: -40px; }
+.related-card .rl-thumb {
+  position: relative;
+  flex: none;
+  width: 132px;
+  height: 75px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #26292d;
+}
+.related-card .rl-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.related-card .rl-thumb .badge-kind {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.58);
+}
+.related-card .rl-duration {
+  position: absolute;
+  right: 7px;
+  bottom: 4px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.1px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.related-card .rl-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+.related-card .rl-title-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  gap: 0;
+}
+.related-card .rl-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  color: var(--rl-title);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+  text-align: left;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Watch Later belongs to the cover rather than the row: a compact icon-only
+   action, absent at rest and revealed at the cover's top-right on hover. */
+.related-card .rl-later {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 2;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  color: #ffffff;
+  background: rgba(12, 14, 18, 0.78);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition: opacity 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+.related-card .rl-later svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.related-card .rl-thumb:hover .rl-later,
+.related-card .rl-later:focus-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.related-card .rl-later:hover {
+  color: #ffffff;
+  background: rgba(12, 14, 18, 0.94);
+}
+.related-card .rl-later.on { color: #8ce99a; }
+.related-card .rl-up {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 16px;
+  margin-top: 5px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--rl-up);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.related-card .rl-up-badge {
+  flex: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 15px;
+  border: 1px solid var(--rl-up);
+  border-radius: 4px;
+  color: var(--rl-up);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.3px;
+  box-sizing: border-box;
+}
+.related-card .rl-up-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: block;
+  color: var(--rl-up);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.related-card .rl-stats {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+  height: 16px;
+  margin-top: 3px;
+  color: var(--rl-stats);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.related-card .rl-stat {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  color: var(--rl-stats);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.related-card .rl-stat svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--rl-stats);
+  opacity: 1;
+}
+.related-card .rl-stat text {
+  color: var(--rl-stats);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+/* The light theme keeps the same geometry with a quiet paper-coloured tile. */
+.theme-light .card.related-card {
+  --rl-bg: #f7f8fb;
+  --rl-bg-hover: #ffffff;
+  --rl-border: rgba(10, 12, 20, 0.07);
+  --rl-border-hover: rgba(10, 12, 20, 0.14);
+  --rl-title: var(--text);
+  --rl-up: #626879;
+  --rl-stats: #5f6575;
+  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.045);
+}
+.theme-light .related-card .rl-thumb { background: #e4e8f0; }
+
+/* ---------- watch rail: one card, with the video's collection first ----------
+   The right rail is a single rounded panel rather than a stack of individual cards.
+   A creator collection (when present) is docked above recommendations as a compact,
+   independently scrollable episode list. Recommendations below it remain the same
+   lazy-loading list, just flattened to quiet rows inside the shared panel. */
+.video-side {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 14px 10px 10px 12px;
+}
+.video-side > .section-head {
+  align-items: center;
+  margin: 0 6px 10px;
+  padding: 0 2px;
+}
+.video-side > .section-head .t-h2 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.video-side .side-list { gap: 2px; }
+
+/* The uploader leads the rail, above the collection and its related rows. */
+.rail-owner {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.rail-owner-avatar {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent-a26), var(--line) 70%, var(--panel-2));
+  overflow: hidden;
+}
+.rail-owner-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--panel);
+}
+.rail-owner-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.rail-owner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rail-owner-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rail-owner-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 19px;
+}
+.rail-owner-role {
+  flex: none;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--accent-a12);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.rail-owner-sub {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.rail-owner-foot {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+}
+/* Compact uploader action: sits beside the date, leaving the nickname and UP badge untouched. */
+.rail-follow {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.rail-follow:hover:not(:disabled) { background: var(--accent-w72); color: #ffffff; }
+.rail-follow.on {
+  background: var(--accent-a12);
+  border-color: var(--accent-a26);
+  color: var(--accent);
+}
+.rail-follow.on:hover:not(:disabled) { background: var(--accent-a18); color: var(--accent); }
+.rail-follow:disabled { opacity: 0.64; cursor: default; }
+.rail-follow-spin {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: vc-sub-spin 0.7s linear infinite;
+}
+.vw-panel .rail-owner { margin-bottom: 0; }
+
+/* One rose-tinted collection card holds both its summary header and its episode list. */
+.vc-panel {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0 0 8px;
+  padding: 3px 3px 4px;
+  border: 1px solid var(--accent-a26);
+  border-radius: 16px;
+  background: linear-gradient(155deg, var(--accent-a18) 0%, rgba(255, 255, 255, 0.035) 58%, rgba(255, 255, 255, 0.02) 100%);
+}
+.theme-light .vc-panel {
+  background: linear-gradient(155deg, var(--accent-a18) 0%, rgba(255, 255, 255, 0.74) 68%);
+}
+.vc-head {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  padding: 9px 9px 8px;
+  /* Thin rose divider separates the collection summary from its episode list. */
+  border-bottom: 1px solid var(--accent-a26);
+}
+.vc-heading {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vc-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vc-actions {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+/* Folding only hides the episode list; title, count and subscribe remain here. */
+.vc-fold {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.vc-fold:hover { background: var(--panel-2); border-color: var(--line); color: var(--text); }
+.vc-fold svg { flex: none; width: 15px; height: 15px; }
+.vc-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.16);
+}
+.vc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+.vc-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+/* Sits in the title-row actions beside the fold control; a spinner and label swap only inside this button. */
+.vc-sub {
+  flex: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.vc-sub:hover:not(:disabled) { background: var(--accent-w72); color: #ffffff; }
+.vc-sub.on {
+  background: var(--accent-a12);
+  border-color: var(--accent-a26);
+  color: var(--accent);
+}
+.vc-sub.on:hover:not(:disabled) { background: var(--accent-a18); color: var(--accent); }
+.vc-sub:disabled { opacity: 0.64; cursor: default; }
+.vc-sub svg { flex: none; width: 12px; height: 12px; }
+.vc-sub-spin {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: vc-sub-spin 0.7s linear infinite;
+}
+@keyframes vc-sub-spin { to { transform: rotate(360deg); } }
+.vc-dot {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.62;
+}
+/* Crosshair-only control at the lower-right, shown while the playing row is out of view. */
+.vc-jump {
+  position: absolute;
+  right: 13px;
+  bottom: 13px;
+  z-index: 3;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(251, 114, 153, 0.32), 0 2px 6px rgba(0, 0, 0, 0.16);
+  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  animation: vc-jump-in 0.18s ease-out;
+}
+.vc-jump:hover {
+  background: var(--accent-w72);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(251, 114, 153, 0.38), 0 3px 8px rgba(0, 0, 0, 0.18);
+}
+.vc-jump:active { transform: translateY(0) scale(0.97); }
+.vc-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vc-jump svg { display: block; flex: none; width: 15px; height: 15px; }
+@keyframes vc-jump-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* Always mounted so folding can animate the wrapper's measured height directly. */
+.vc-reveal {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+}
+.vc-episodes {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 206px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.vc-ep {
+  flex: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+/* Hover glides the row toward the pointer with a rose wash and an accent outline. */
+.vc-ep:hover {
+  background: linear-gradient(90deg, var(--accent-a12) 0%, var(--panel-2) 100%);
+  border-color: var(--accent-a26);
+  color: var(--text);
+  transform: translateX(2px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.10);
+}
+.vc-ep:active { transform: translateX(2px) scale(0.99); }
+.vc-ep.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-a26);
+  color: var(--accent);
+}
+.vc-ep.on:hover {
+  background: var(--accent-a18);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 4px 14px var(--accent-a12);
+}
+.vc-num {
+  flex: 0 0 24px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.vc-ep:hover .vc-num { color: var(--accent); font-weight: 700; }
+.vc-ep.on .vc-num { color: var(--accent); }
+.vc-ep:hover .vc-dur { color: var(--text-2); }
+.vc-ep-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+}
+.vc-ep:hover .vc-ep-title { font-weight: 500; }
+.vc-ep.on .vc-ep-title { font-weight: 650; }
+.vc-dur {
+  flex: none;
+  padding-left: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.vc-now {
+  flex: none;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+}
+.vc-playing {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 16px;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  color: var(--accent);
+}
+.vc-bar {
+  display: block;
+  width: 2.5px;
+  height: 13px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center bottom;
+  animation: vc-bar 0.92s ease-in-out infinite;
+}
+.vc-bar:nth-child(2) { height: 9px; animation-delay: -0.3s; }
+.vc-bar:nth-child(3) { height: 11px; animation-delay: -0.58s; }
+@keyframes vc-bar {
+  0%, 100% { transform: scaleY(0.36); }
+  50% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-bar { animation: none; transform: scaleY(0.7); }
+  .vc-jump { animation: none; transition: none; }
+}
+
+/* Client-side tabbed rail: the same collection sits directly above its related rows. */
+.vw-panel .vc-panel {
+  margin-bottom: 0;
+  padding: 3px 3px 4px;
+}
+.rw-rel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+/* Flatten recommendation tiles into rows of the shared card. */
+.video-side .card.related-card,
+.vw-panel .card.related-card {
+  height: 92px;
+  gap: 11px;
+  padding: 0 7px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.video-side .related-card .rl-thumb,
+.vw-panel .related-card .rl-thumb {
+  width: 122px;
+  height: 69px;
+  border-radius: 8px;
+}
+/* Rail artwork zoom is driven by HoverAnimator inline transforms and clipped by .rl-thumb.
+   The floating-card hover from the old recommendation grid stays disabled above. */

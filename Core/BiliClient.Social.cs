@@ -420,6 +420,39 @@ public partial class BiliClient
     }
 
     // -----------------------------------------------------------------------
+    // Follow / unfollow an uploader from a video
+    // -----------------------------------------------------------------------
+
+    /// <summary>Whether the signed-in account currently follows this user. Guests read as false.</summary>
+    public async Task<bool> IsFollowingAsync(long mid, CancellationToken ct = default)
+    {
+        if (mid <= 0) return false;
+        if (SelfMid() == 0 || SelfMid() == mid) return false;
+        var data = await GetAsync("https://api.bilibili.com/x/relation",
+            new Dictionary<string, string> { ["fid"] = mid.ToString() },
+            "https://space.bilibili.com/" + mid, ct).ConfigureAwait(false);
+        // attribute bit 1 (value 2) is following; 6 is friends (mutual).
+        return (data.Int("attribute") & 2) != 0;
+    }
+
+    /// <summary>Follow or unfollow an uploader. Requires the signed-in web CSRF token.
+    /// The caller only changes its button state after this call succeeds.</summary>
+    public async Task SetFollowingAsync(long mid, bool following, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (mid <= 0 || mid == SelfMid()) throw new BiliException(-400, "不能关注该账号");
+        await PostFormAsync("https://api.bilibili.com/x/relation/modify",
+            new Dictionary<string, string>
+            {
+                ["fid"] = mid.ToString(),
+                ["act"] = following ? "1" : "2",
+                ["re_src"] = "11",
+                ["csrf"] = csrf,
+            }, "https://space.bilibili.com/" + mid, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
     // Followings
     // -----------------------------------------------------------------------
 
