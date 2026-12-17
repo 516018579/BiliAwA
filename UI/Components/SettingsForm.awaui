@@ -199,6 +199,7 @@
         => value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
 
     private bool IsAccent(string value) => string.Equals(Settings.Accent, value, StringComparison.OrdinalIgnoreCase);
+    private bool IsUiFont(string key) => string.Equals(Settings.UiFont, key, StringComparison.OrdinalIgnoreCase);
 
     private void CommitAccent()
     {
@@ -344,6 +345,34 @@
         </div>
       </div>
     </div>
+
+    <div class="field field-font">
+      <div class="label">
+        <text class="t-b">界面字体</text>
+        <span>点击字体卡片即可切换并自动保存，标题、正文、侧栏会一起更新。</span>
+      </div>
+      <div class="control">
+        <span class="font-current">@UiFonts.Resolve(Settings.UiFont).Label</span>
+      </div>
+    </div>
+
+    <div class="font-grid">
+      @foreach (var font in UiFonts.All)
+      {
+        <AwAUI.UI.Button @key="font.Key" class="@("btn-el font-opt" + (IsUiFont(font.Key) ? " on" : ""))" style="@($"font-family:{font.Stack}")" @onclick="@(() => Save(Str("uiFont", font.Key)))">
+          <div class="font-opt-head">
+            <span class="font-opt-name">@font.Label</span>
+            <span class="font-opt-state">@(IsUiFont(font.Key) ? "当前使用" : "选择")</span>
+          </div>
+          <span class="font-opt-note">@font.Note</span>
+          <div class="font-opt-sample">
+            <span class="font-opt-big">哔哩哔哩 · 发现更大的世界</span>
+            <span class="font-opt-small">@font.LatinName · 小字预览 0123</span>
+          </div>
+        </AwAUI.UI.Button>
+      }
+    </div>
+    <div class="font-foot">字体来自本机安装，不会下载或上传；换机缺少所选字体时会自动回退到系统可用字体。仅影响应用界面，不改变视频与网页内容。</div>
 
     <div class="field">
       <div class="label">

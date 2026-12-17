@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using AwAUI;
 using AwAUI.Desktop;
+using AwAUI.DevTools;
 using AwAUI.Platform;
 using AwAUI.Shadcn;
 using AwAUI.UI;
@@ -59,19 +60,13 @@ public static class Program
         AwAUI.WebView.WebViewRegistry.RegisterDefault(new AwAUI.WebView.Win32.Win32WebViewBackend());
 #endif
 
-        // Default to the hardware GPU renderer; --software opts out on every platform.
-        // On Windows, AwAUI 0.2.19's D3D11 backend can crash in native code when a rapid
-        // flurry of WM_SIZE resizes reaches it (including with layout animations off).
-        // WindowsWindowShape coalesces those notifications so the GPU renderer receives
-        // only the settled size instead of every intermediate size. (--gpu remains a
-        // harmless explicit spelling of the default.)
-        bool preferGpu = Array.IndexOf(args, "--software") < 0;
-#if BILIAWA_WINDOWS
-        if (preferGpu)
-        {
-            // WindowsWindowShape.EnableGpuResizeCoalescing(); // 暂时注释：关闭 GPU resize 的 150ms 合并延迟
-        }
-#endif
+        // Hardware rendering is the default on every platform. --software opts
+        // into the software rasterizer (which may use native ClearType on
+        // Windows for opaque, unclipped text); --gpu stays accepted as the
+        // explicit hardware choice. The AwAUI 0.2.22 resize-crash workaround
+        // hooks remain removed.
+        bool forceSoftware = Array.IndexOf(args, "--software") >= 0;
+        bool preferGpu = !forceSoftware;
 
         var builder = AwAppBuilder.Create()
             .UsePlatformDetect()
@@ -87,11 +82,18 @@ public static class Program
                 Decorations = WindowDecorations.None,
                 // macOS composites transparent pixels; Windows is clipped natively instead.
                 TransparentBackground = OperatingSystem.IsMacOS(),
+                // Opt into subpixel (LCD) glyph coverage where the renderer can
+                // honour it; AwAUI still falls back to grayscale otherwise.
+                TextAntialiasing = TextAntialiasingMode.Auto,
                 ShowInTaskbar = true,
             })
             .ConfigureHost((host, ctx) =>
             {
-                _ = ctx;
+                // F12 opens the built-in DevTools panel. The panel is attached to the
+                // real window host so it can dock next to the app and inspect the
+                // AwAUI scene; --devtools opens it immediately on launch.
+                var devTools = DevToolsPanel.Attach(host, ctx.Platform, ctx.Renderer, ctx.TextEngine);
+                if (Array.IndexOf(args, "--devtools") >= 0) devTools.Open();
             });
 
         try
@@ -173,6 +175,7 @@ public sealed class BiliApplication : Application
                     MinHeight = 844,
                     Decorations = WindowDecorations.None,
                     TransparentBackground = OperatingSystem.IsMacOS(),
+                    TextAntialiasing = TextAntialiasingMode.Auto,
                     ShowInTaskbar = true,
                 })
                 {
@@ -194,8 +197,7 @@ public sealed class BiliApplication : Application
 
     // AwAUI clears every frame to opaque white by default. macOS clears
     // transparently and clips the native backing layer to the rounded shell;
-    // Windows keeps the default rectangular window and only installs the
-    // resize/stability helpers.
+    // Windows keeps the default rectangular window.
     internal static void ConfigureTransparentWindow(Window window)
     {
         if (OperatingSystem.IsMacOS())
@@ -206,12 +208,6 @@ public sealed class BiliApplication : Application
             }
 #if BILIAWA_MACOS
             MacWindowShape.Apply(window);
-#endif
-        }
-        else if (OperatingSystem.IsWindows())
-        {
-#if BILIAWA_WINDOWS
-            WindowsWindowShape.Apply(window);
 #endif
         }
     }

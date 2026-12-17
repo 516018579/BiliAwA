@@ -1,8 +1,51 @@
+using System.Runtime.CompilerServices;
+
 namespace BiliAwA.UI;
 
 /// <summary>
-/// Keeps a card visually continuous when its gallery cell changes during a window resize.
-/// Layout still owns the final rectangle; the animator only paints the in-between rectangle
+/// Remembers which UI frames were laid out for a new window viewport. One pipeline can run
+/// several LayoutCompleted rounds for the same frame (the grid rewrites its columns, then
+/// all tiles lay out again), so the resize flag has to be shared by every observer in it.
+/// </summary>
+internal static class WindowResizeTracker
+{
+    private const long NoFrame = long.MinValue;
+    private static readonly ConditionalWeakTable<RenderPipeline, State> States = new();
+
+    private sealed class State
+    {
+        public long Frame = NoFrame;
+        public long ResizeFrame = NoFrame;
+        public bool HasViewport;
+        public double Width;
+        public double Height;
+    }
+
+    public static bool IsResizeFrame(UIRoot root)
+    {
+        if (root.Pipeline is not RenderPipeline pipeline) return false;
+        var state = States.GetOrCreateValue(pipeline);
+        var frame = pipeline.FrameVersion;
+        if (frame == state.Frame) return state.ResizeFrame == frame;
+        state.Frame = frame;
+        var viewport = root.ViewportSize;
+        var resized = state.HasViewport
+            && ((double)viewport.Width != state.Width || (double)viewport.Height != state.Height);
+        state.ResizeFrame = resized ? frame : NoFrame;
+        state.Width = viewport.Width;
+        state.Height = viewport.Height;
+        state.HasViewport = true;
+        return resized;
+    }
+}
+
+/// <summary>
+/// Keeps a card visually continuous when its gallery cell changes. Ordinary layout changes
+/// use a slightly bouncy spring. A direct window resize is not animated: the card stays on
+/// its layout rect with no lag or overshoot while the border is under the pointer. Column
+/// changes are deferred by HomeGridMotion until the resize settles, so they then arrive as
+/// an ordinary layout change and still get the spring transition.
+/// Layout still owns the final rectangle; the animator only paints an in-between rectangle
 /// with a compositor transform, so a frame never rebuilds the card or reflows its text.
 /// </summary>
 public sealed class CardLayoutAnimator : IDisposable
@@ -30,11 +73,12 @@ public sealed class CardLayoutAnimator : IDisposable
     public bool IsAnimating => _running;
 
     /// <summary>Called from UIRoot.LayoutCompleted with the raw (untransformed) card bounds.</summary>
-    public void Observe(Element element, Rect bounds, UIClock clock)
+    public void Observe(Element element, Rect bounds, UIClock clock, UIRoot root)
     {
         if (_disposed || bounds.Width <= 0.01 || bounds.Height <= 0.01) return;
         _element = element;
         _clock = clock;
+
         if (!_hasBounds)
         {
             _tx = _x = bounds.X;
@@ -44,10 +88,28 @@ public sealed class CardLayoutAnimator : IDisposable
             _hasBounds = true;
             return;
         }
+        // A resize is direct manipulation: even a fast smooth spring trails a border that is
+        // still moving, and re-aiming those trailing velocities reads as jitter. Stay on the
+        // raw layout rect for the resized viewport instead (including any later LayoutCompleted
+        // passes in the same frame, and a queued transition from before the drag began).
+        if (WindowResizeTracker.IsResizeFrame(root))
+        {
+            SnapTo(bounds);
+            return;
+        }
         if (Math.Abs(bounds.X - _tx) < 0.01 && Math.Abs(bounds.Y - _ty) < 0.01
             && Math.Abs(bounds.Width - _tw) < 0.01 && Math.Abs(bounds.Height - _th) < 0.01) return;
 
-        // Re-aim the spring, keeping both the current painted rectangle and its momentum.
+        // Scrolling translates every card's layout rect by the scroll delta (the rect is in
+        // window coordinates). Springing that would make the cards drift behind the content
+        // that scrolls at full speed, so a pure translation snaps instead of animating.
+        if (Math.Abs(bounds.Width - _tw) < 0.01 && Math.Abs(bounds.Height - _th) < 0.01)
+        {
+            SnapTo(bounds);
+            return;
+        }
+
+        // Re-aim the animation, keeping both the current painted rectangle and its momentum.
         _tx = bounds.X; _ty = bounds.Y; _tw = bounds.Width; _th = bounds.Height;
         // Invert the new layout immediately, before this layout is presented. There must be
         // no frame where the card is first drawn at its destination and only then springs back.
@@ -135,6 +197,20 @@ public sealed class CardLayoutAnimator : IDisposable
         var y = x * cos + b * sin;
         value = target + y * decay;
         velocity = (DampedOmega * (-x * sin + b * cos) - Damping * y) * decay;
+    }
+
+    /// <summary>Jump to a layout rect without animating: the card moves exactly with its content.</summary>
+    private void SnapTo(Rect bounds)
+    {
+        _tx = _x = bounds.X;
+        _ty = _y = bounds.Y;
+        _tw = _w = bounds.Width;
+        _th = _h = bounds.Height;
+        _vx = _vy = _vw = _vh = 0;
+        _frame?.Dispose();
+        _frame = null;
+        _running = false;
+        _element?.ClearVisualOverride();
     }
 
     /// <summary>Snap to the final layout and release the compositor override.</summary>

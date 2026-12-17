@@ -244,7 +244,9 @@ public static class AppState
         get
         {
             var glass = Math.Clamp(Settings.Value.Glass, 0, 100);
-            return $" --glass-blur:{(int)(glass * 0.3)}px;";
+            // 字体值来自 UiFonts 的固定白名单，而不是用户输入，可安全写入内联自定义属性。
+            var font = UiFonts.Resolve(Settings.Value.UiFont).Stack;
+            return $" --glass-blur:{(int)(glass * 0.3)}px; --ui-font:{font};";
         }
     }
 

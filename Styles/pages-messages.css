@@ -6,7 +6,7 @@
 
 .msg-head .hint {
   margin-left: 0;
-  font-size: 10.5px;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 
@@ -15,7 +15,7 @@
 .msg-last {
   display: block;
   margin: 3px 0 0;
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.35;
   color: var(--text-3);
   overflow: hidden;
@@ -24,7 +24,7 @@
 
 .msg-side .msg-empty {
   padding: 16px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 
@@ -38,7 +38,7 @@
 
 .msg-side .msg-error .t-p {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--text-3);
   word-break: break-word;
@@ -51,7 +51,7 @@
 
 .msg-body > .state .t-p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 /* ---------- mine ---------- */
@@ -59,13 +59,13 @@
 .me-section .hint {
   margin: 0;
   padding: 10px 2px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 
 .me-section .row .t-p {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 14px;
   color: var(--text-3);
 }
 
@@ -126,7 +126,7 @@
   height: 32px;
   padding: 0 15px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
@@ -150,7 +150,7 @@
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.26);
   color: #fff;
-  font-size: 9.5px;
+  font-size: 13.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -165,7 +165,7 @@
   height: 34px;
   padding: 0 14px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13.5px;
   white-space: nowrap;
   flex: none;
 }
@@ -223,7 +223,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 13.5px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -322,7 +322,7 @@
 .rich-chunk {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12.8px;
+  font-size: 14px;
   line-height: 1.65;
   color: var(--text);
   white-space: pre-wrap;
@@ -374,7 +374,7 @@
   display: block;
   margin-top: 6px;
   padding: 0 4px;
-  font-size: 10px;
+  font-size: 13.5px;
   line-height: 1.4;
   color: var(--text-3);
 }
@@ -382,7 +382,7 @@
 .bubble .msg-failed {
   display: inline-flex;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 13.5px;
   color: #ff6b81;
   font-weight: 600;
 }
@@ -396,7 +396,7 @@
   border-radius: 6px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 9.5px;
+  font-size: 13.5px;
   line-height: 1.5;
 }
 
@@ -417,7 +417,7 @@
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.18);
   color: var(--text-3);
-  font-size: 10.8px;
+  font-size: 13.5px;
   line-height: 1.55;
   text-align: center;
   white-space: pre-wrap;
@@ -461,7 +461,7 @@
 }
 
 .msg-notice-head .t-b {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 650;
   color: var(--text);
   line-height: 1.4;
@@ -470,7 +470,7 @@
 .msg-notice-time {
   display: block;
   padding-left: 4px;
-  font-size: 10px;
+  font-size: 13.5px;
   line-height: 1.4;
   color: var(--text-3);
 }
@@ -488,7 +488,7 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.55;
 }
 
@@ -515,7 +515,7 @@
   height: 28px;
   padding: 0 11px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--accent);
   background: var(--accent-soft);
@@ -594,7 +594,7 @@
 }
 
 .msg-card-title {
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.45;
   font-weight: 650;
   color: var(--text);
@@ -602,7 +602,7 @@
 }
 
 .msg-card-desc {
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-2);
   white-space: pre-wrap;
@@ -611,7 +611,7 @@
 
 .msg-card .msg-notice-detail {
   gap: 8px;
-  font-size: 11px;
+  font-size: 13.5px;
 }
 
 .msg-card .msg-detail-label {
@@ -626,7 +626,7 @@
   width: max-content;
   margin-top: 3px;
   padding: 0;
-  font-size: 10.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--accent);
 }
@@ -665,7 +665,7 @@
   border-radius: 0;
   background: transparent;
   color: transparent;
-  font-size: 12.5px;
+  font-size: 14px;
   font-family: inherit;
   outline: none;
 }
@@ -695,7 +695,7 @@
 
 .msg-draft-text {
   flex: none;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1;
   color: var(--text);
   white-space: pre;
@@ -704,7 +704,7 @@
 .msg-draft-placeholder {
   flex: none;
   padding-left: 3px;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1;
   color: var(--text-3);
   white-space: pre;
@@ -793,7 +793,7 @@
 }
 
 .msg-emote-head .t-b {
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--text);
 }
@@ -801,7 +801,7 @@
 .msg-emote-hint {
   flex: 1;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 13.5px;
   color: var(--text-3);
   overflow: hidden;
   white-space: nowrap;
@@ -834,7 +834,7 @@
   justify-content: center;
   gap: 8px;
   padding: 16px;
-  font-size: 11.5px;
+  font-size: 14px;
   color: var(--text-3);
   text-align: center;
 }
@@ -856,7 +856,7 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
@@ -911,7 +911,7 @@
 }
 
 .msg-emote-text {
-  font-size: 10.5px;
+  font-size: 13.5px;
   color: var(--text);
   max-width: 100%;
   overflow: hidden;
@@ -928,7 +928,7 @@
   justify-content: center;
   border-radius: 9px;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--accent);
   background: var(--accent-soft);
@@ -961,13 +961,13 @@
 }
 
 .msg-notice-head-bar .t-b {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 650;
   color: var(--text);
 }
 
 .msg-notice-sub {
-  font-size: 11px;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 
@@ -1035,14 +1035,14 @@
 }
 
 .notice-actor {
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.45;
   font-weight: 600;
   color: var(--text);
 }
 
 .notice-verb {
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.45;
   color: var(--text-2);
 }
@@ -1050,7 +1050,7 @@
 .notice-time {
   margin-left: auto;
   flex: none;
-  font-size: 10px;
+  font-size: 13.5px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -1060,7 +1060,7 @@
 }
 
 .notice-content .rich-chunk {
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--text);
 }
@@ -1081,7 +1081,7 @@
 
 .notice-quote .rich-chunk {
   flex: 0 1 auto;
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-2);
 }
@@ -1093,7 +1093,7 @@
   padding: 7px 10px;
   border-radius: 8px;
   background: var(--chip);
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-2);
   white-space: pre-wrap;
@@ -1115,7 +1115,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 13.5px;
   color: var(--text-3);
   min-width: 0;
 }
@@ -1132,7 +1132,7 @@
   gap: 4px;
   width: max-content;
   margin-top: 1px;
-  font-size: 10.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--accent);
 }
@@ -1156,7 +1156,7 @@
 }
 
 .msg-notice-end {
-  font-size: 11px;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 

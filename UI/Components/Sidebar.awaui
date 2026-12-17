@@ -3,7 +3,7 @@
     @foreach (var item in _top)
     {
       <AwAUI.UI.Button class="@("btn-el nav-item" + (Active(item.Key) ? " active" : ""))" title="@item.Label" @onclick="@(() => Go(item.To))">
-        <Icon Document="@Icons.Get(item.Icon)" Size="25px" />
+        <Icon Document="@Icons.Get(item.Icon)" Size="30px" />
         <span>@item.Label</span>
       </AwAUI.UI.Button>
     }
@@ -13,7 +13,7 @@
 
   <div class="nav-group">
     <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("messages") ? " active" : ""))" title="私信" @onclick="@(() => Go("/messages"))">
-      <Icon Document="@Icons.Get("Mail")" Size="25px" />
+      <Icon Document="@Icons.Get("MuseMail")" Size="30px" />
       <span>私信</span>
       @if (_unread.Value > 0)
       {
@@ -21,11 +21,11 @@
       }
     </AwAUI.UI.Button>
     <AwAUI.UI.Button class="btn-el nav-item" title="@(_dark.Value ? "切换到浅色主题" : "切换到深色主题")" @onclick="@((PointerEvent e) => ToggleTheme(e))">
-      <Icon Document="@Icons.Get(_dark.Value ? "Sun" : "Moon")" Size="25px" />
+      <Icon Document="@Icons.Get(_dark.Value ? "MuseSun" : "MuseMoon")" Size="30px" />
       <span>主题</span>
     </AwAUI.UI.Button>
     <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("settings") ? " active" : ""))" title="设置" @onclick="@(() => Go("/settings"))">
-      <Icon Document="@Icons.Get("Settings")" Size="25px" />
+      <Icon Document="@Icons.Get("MuseSliders")" Size="30px" />
       <span>设置</span>
     </AwAUI.UI.Button>
   </div>
@@ -51,10 +51,10 @@
 
     private readonly NavItem[] _top =
     {
-        new("home", "首页", "House", "/home"),
-        new("dynamic", "动态", "Fan", "/dynamic"),
-        new("mine", "我的", "UserRound", "/mine"),
-        new("live", "直播", "Video", "/live"),
+        new("home", "首页", "MuseHome", "/home"),
+        new("dynamic", "动态", "MuseActivity", "/dynamic"),
+        new("live", "直播", "MuseLive", "/live"),
+        new("mine", "我的", "MuseHistory", "/mine"),
     };
 
     private readonly State<int> _unread = new(0);

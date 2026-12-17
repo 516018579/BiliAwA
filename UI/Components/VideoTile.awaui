@@ -212,7 +212,7 @@
         }
         // Bounds are the new layout destination. The animator paints from the previous
         // rectangle before this frame is presented and springs to these bounds.
-        _layoutMotion.Observe(card, card.BoundingRect, clock);
+        _layoutMotion.Observe(card, card.BoundingRect, clock, root);
     }
 
     private void EnterMotion()

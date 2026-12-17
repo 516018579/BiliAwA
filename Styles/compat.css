@@ -23,7 +23,7 @@
 
 /* Text inside plain divs does not inherit the shell colour on this backend. */
 .card .title { color: var(--text); }
-.card .title { font-size: 13.8px; }
+.card .title { font-size: 14.5px; }
 .rank-title, .cine-title, .channel-meta .t-strong, .week-head .t-b { color: var(--text); }
 
 /* Entrance animations leave freshly-mounted cards dimmed on some frames. */
@@ -44,20 +44,21 @@
 /* The hero title uses a whole-pixel 36px line box, so three full lines need
    108px; the old 92px cap cut through the third line of wrapped titles. */
 .hero .t-h1 { display: block; overflow: hidden; max-height: 108px; }
-.desc.collapsed { display: block; overflow: hidden; max-height: 60px; }
-.dyn-text.clamp { display: block; overflow: hidden; max-height: 119px; }
-.dyn-repost-video span { display: block; overflow: hidden; max-height: 38px; }
-.compose-quote { display: block; overflow: hidden; max-height: 56px; }
-.rank-title { display: block; overflow: hidden; max-height: 42px; }
-.cine-hero .t-p { display: block; overflow: hidden; max-height: 40px; }
-.ut-sign { display: block; overflow: hidden; max-height: 38px; }
-.dm-popup-row .dm-text { display: block; overflow: hidden; max-height: 38px; }
-.srch-media .sm-title { display: block; overflow: hidden; max-height: 21px; }
-.srch-media .sm-desc { display: block; overflow: hidden; max-height: 18px; }
-.sv-title { display: block; overflow: hidden; max-height: 44px; }
-.sv-desc { display: block; overflow: hidden; max-height: 38px; }
+.desc.collapsed { display: block; overflow: hidden; max-height: 66px; }
+.dyn-text.clamp { display: block; overflow: hidden; max-height: 131px; }
+.dyn-repost-video span { display: block; overflow: hidden; max-height: 42px; }
+.compose-quote { display: block; overflow: hidden; max-height: 62px; }
+.rank-title { display: block; overflow: hidden; max-height: 46px; }
+.cine-hero .t-p { display: block; overflow: hidden; max-height: 44px; }
+.ut-sign { display: block; overflow: hidden; max-height: 42px; }
+.dm-popup-row .dm-text { display: block; overflow: hidden; max-height: 42px; }
+.srch-media .sm-title { display: block; overflow: hidden; max-height: 23px; }
+/* 说明行提到 12.5px 后，旧 18px 上限会裁掉下一行字形；放宽盒高并保留单行省略。 */
+.srch-media .sm-desc { display: block; overflow: hidden; max-height: 22px; }
+.sv-title { display: block; overflow: hidden; max-height: 48px; }
+.sv-desc { display: block; overflow: hidden; max-height: 42px; }
 .vt-title { display: block; overflow: hidden; max-height: 38px; line-height: 19px; }
-.mc-title { display: block; overflow: hidden; max-height: 44px; }
+.mc-title { display: block; overflow: hidden; max-height: 48px; }
 
 /* ---------- search media card (影视/番剧 result) ----------
    aspect-ratio + percentage heights are unsupported, so the poster painted at its
@@ -113,8 +114,8 @@
 }
 .card.compact .thumb { width: 100%; height: 85.5px; border-radius: 8px; aspect-ratio: 16 / 9; }
 .card.compact .hover-play { display: none; }
-.card.compact .title { margin: 0 0 6px; font-size: 12.5px; line-height: 1.5; -webkit-line-clamp: 2; }
-.card.compact .badge-time { font-size: 10px; }
+.card.compact .title { margin: 0 0 6px; font-size: 14.5px; line-height: 1.5; -webkit-line-clamp: 2; }
+.card.compact .badge-time { font-size: 13.5px; }
 
 /* search pill submit affordance */
 .sp-go { width:18px; height:22px; padding:0; margin:0; border:none; background:transparent; color:var(--text-2); }
@@ -132,15 +133,15 @@
 .dyv { position: relative; height: 132px; }
 .dyv-cover { position: absolute; left: 10px; top: 10px; width: 200px; height: 112px; }
 .dyv-body { position: absolute; left: 224px; right: 10px; top: 10px; height: 112px; display: block; padding: 0; }
-.dyv-title { position: absolute; left: 0; top: 0; right: 0; display: block; overflow: hidden; max-height: 43px; font-size: 14.5px; line-height: 1.45; }
-.dyv-desc { position: absolute; left: 0; top: 47px; right: 0; display: block; overflow: hidden; max-height: 37px; }
+.dyv-title { position: absolute; left: 0; top: 0; right: 0; display: block; overflow: hidden; max-height: 47px; font-size: 15px; line-height: 1.45; }
+.dyv-desc { position: absolute; left: 0; top: 49px; right: 0; display: block; overflow: hidden; max-height: 41px; }
 .dyv-meta { position: absolute; left: 0; bottom: 0; right: 0; margin: 0; }
 
 /* --- search media card footer: inline score + vip corner badge --- */
 .mc-title { color: var(--text); }
-.mcScoreEm { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-3); margin-right: 4px; }
-.mcScoreUnit { font-style: normal; font-size: 10.5px; font-weight: 600; margin-left: 1px; }
-.mcEpVip { position: absolute; top: -5px; right: -4px; font-size: 8px; line-height: 1; padding: 1.5px 2.5px; border-radius: 4px; background: #fb7299; color: #fff; font-weight: 800; }
+.mcScoreEm { font-style: normal; font-size: 13.5px; font-weight: 500; color: var(--text-3); margin-right: 4px; }
+.mcScoreUnit { font-style: normal; font-size: 13.5px; font-weight: 600; margin-left: 1px; }
+.mcEpVip { position: absolute; top: -5px; right: -4px; font-size: 13.5px; line-height: 1; padding: 1.5px 2.5px; border-radius: 4px; background: #fb7299; color: #fff; font-weight: 800; }
 
 .srch-mcard { color: var(--text); }
 
@@ -152,7 +153,7 @@
 .range-track2 { position: relative; width: 174px; height: 4px; padding: 0; border-radius: 2px; background: #3b3f48; flex: none; }
 .range-fill2 { position: absolute; left: 0; top: 0; height: 4px; border-radius: 4px; background: var(--accent); }
 .range-thumb2 { position: absolute; top: 2px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
-.range-val2 { width: 56px; text-align: right; font-size: 11.5px; color: var(--text-2); flex: none; }
+.range-val2 { width: 56px; text-align: right; font-size: 14px; color: var(--text-2); flex: none; }
 .about-info { display: flex; flex-direction: column; gap: 2px; }
 .panel p.hint { margin: 0; }
 .textarea { height: 82px; min-height: 82px; padding: 9px 11px; line-height: 1.6; }
@@ -163,8 +164,8 @@
 .about-note { margin-top: 18px; }
 
 /* Reference typography outside .section-head: plain body text, not the dim hint chip. */
-.panel > .hint { font-size: 13px; line-height: 1.65; color: var(--text); }
-.about-note { margin-top: 18px; font-size: 13px; line-height: 1.65; color: var(--text); }
+.panel > .hint { font-size: 14px; line-height: 1.65; color: var(--text); }
+.about-note { margin-top: 18px; font-size: 14px; line-height: 1.65; color: var(--text); }
 /* Explicit line boxes: match WebKit/PingFang intrinsic line height inside rows. */
 .field .label .t-b { line-height: 1.4; }
 .cdn-row { line-height: 1.4; }
@@ -178,8 +179,9 @@
    it so first card and 14px gaps match the reference (card pitch 134px). The
    title-row keeps its normal 10px top margin (glyph rows line up with BiliGo). */
 .side-list .card { margin-top: -40px; }
-.side-list .card .title { font-size: 12.6px; line-height: 1.45; max-height: 37px; color: var(--text); }
-.side-list .card .sub { height: 16px; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); }
+/* 小标题 13.5px / 两行行盒 2×13.5×1.45≈39.2px；辅助行 12.5px 需要 19px 行盒，不能沿用 16px。 */
+.side-list .card .title { font-size: 14.5px; line-height: 1.45; max-height: 43px; color: var(--text); }
+.side-list .card .sub { height: 19px; align-items: center; gap: 6px; font-size: 14px; line-height: 1.5; color: var(--text-3); }
 
 /* subbar buttons render a few pixels taller on this text engine than in the reference WebKit build. */
 .subbar-item { padding: 5.5px 15px; }
@@ -193,17 +195,17 @@
 .sp-big { width: 100%; height: 36px; background: var(--panel-2); border-color: var(--line-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
 .search-pop { top: 50px; left: 0; right: 0; padding: 14px; display: flex; flex-direction: column; gap: 14px; border-radius: 18px; background: var(--panel-solid); border: 1px solid var(--line); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 30px 70px -20px rgba(0, 0, 0, 0.5); animation: none; }
 .sp-sec { display: flex; flex-direction: column; gap: 8px; }
-.sp-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; color: var(--text-3); }
+.sp-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; font-weight: 600; letter-spacing: 0.8px; color: var(--text-3); }
 .sp-head-label { display: inline-flex; align-items: center; gap: 5px; }
-.sp-clear-text { font-size: 10.5px; letter-spacing: 0; }
+.sp-clear-text { font-size: 13.5px; letter-spacing: 0; }
 .sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.sp-chip { display: inline-flex; align-items: center; justify-content: flex-start; max-width: 150px; padding: 6px 11px; border-radius: 10px; font-size: 11.5px; color: var(--text-2); background: var(--panel-2); border: 1px solid transparent; overflow: hidden; white-space: nowrap; }
-.sp-chip-text { display: block; flex: 0 1 auto; min-width: 0; max-width: 126px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sp-chip { display: inline-flex; align-items: center; justify-content: flex-start; max-width: 160px; padding: 6px 11px; border-radius: 10px; font-size: 14px; color: var(--text-2); background: var(--panel-2); border: 1px solid transparent; overflow: hidden; white-space: nowrap; }
+.sp-chip-text { display: block; flex: 0 1 auto; min-width: 0; max-width: 136px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sp-chip:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-a30); }
 .sp-hot { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
-.sp-hot-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 12px; color: var(--text-2); text-align: left; }
+.sp-hot-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 13.5px; color: var(--text-2); text-align: left; }
 .sp-hot-row:hover { background: var(--panel-2); color: var(--text); }
-.sp-hot-num { flex: none; width: 16px; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--text-3); }
+.sp-hot-num { flex: none; width: 16px; text-align: center; font-size: 14px; font-weight: 700; color: var(--text-3); }
 .sp-hot-num-hot { color: #ff7a59; }
 .sp-hot-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Home gallery: the cover pose is driven by CardMotionAnimator (Snappy spring).

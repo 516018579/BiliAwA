@@ -85,6 +85,73 @@ public static class Icons
         ["WifiOff"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/></svg>",
         ["X"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>",
         ["Zap"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/></svg>",
+
+        // ── Muse: the navigation icon family ──────────────────────────────
+        // A bespoke soft-line set shared by the sidebar and titlebar tabs.
+        // One 24px grid, 1.8px round strokes and a single solid "weight" per
+        // glyph keep the two rails reading as one family at 16–22px.
+        ["MuseHome"] = Muse("""
+            <path d="M3.6 10.9 11.1 4.3a1.4 1.4 0 0 1 1.8 0l7.5 6.6"/>
+            <path d="M5.4 9.6v7.6a3.2 3.2 0 0 0 3.2 3.2h6.8a3.2 3.2 0 0 0 3.2-3.2V9.6"/>
+            <rect x="10.1" y="14.2" width="3.8" height="6.2" rx="1.9" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseActivity"] = Muse("""
+            <path d="M3.4 12h3.3l2.1-5.1a.8.8 0 0 1 1.48.02l3.85 10.16a.8.8 0 0 0 1.48.02L17.3 12h3.3"/>
+            """),
+        ["MuseLive"] = Muse("""
+            <rect x="3" y="6.4" width="13" height="11.2" rx="3.6"/>
+            <circle cx="9.1" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+            <path d="M16 11.3 19.9 8.8a.9.9 0 0 1 1.4.76v4.88a.9.9 0 0 1-1.4.76L16 12.7z" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseHistory"] = Muse("""
+            <path d="M4.57 8.54A8.2 8.2 0 1 1 3.93 10.58"/>
+            <path d="M4.57 4.3v4.24h4.25"/>
+            <path d="M12 7.5v4.8l3.1 1.8"/>
+            <circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseMail"] = Muse("""
+            <rect x="3.2" y="5.4" width="17.6" height="13.2" rx="4.2"/>
+            <path d="M4.6 8.4 10.9 12.8a2 2 0 0 0 2.2 0l6.3-4.4"/>
+            """),
+        ["MuseMoon"] = Muse("""
+            <path d="M20.4 13.2a8.5 8.5 0 1 1-9.6-9.6 6.8 6.8 0 0 0 9.6 9.6Z"/>
+            <circle cx="17.1" cy="5.1" r="1.15" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseSun"] = Muse("""
+            <circle cx="12" cy="12" r="3.8" fill="currentColor" stroke="none"/>
+            <path d="M12 3.7v1.9M12 18.4v1.9M3.7 12h1.9M18.4 12h1.9"/>
+            <path d="M6.13 6.13 7.48 7.48M16.52 16.52 17.87 17.87M17.87 6.13 16.52 7.48M7.48 16.52 6.13 17.87"/>
+            """),
+        ["MuseSliders"] = Muse("""
+            <path d="M4 6.2h7.9M17 6.2H20M4 12h2.3M11.3 12H20M4 17.8h8.2M17.3 17.8H20"/>
+            <circle cx="14.45" cy="6.2" r="2.55" fill="currentColor" stroke="none"/>
+            <circle cx="8.8" cy="12" r="2.55" fill="currentColor" stroke="none"/>
+            <circle cx="14.75" cy="17.8" r="2.55" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseSpark"] = Muse("""
+            <path d="M12 3.2c.48 4.75 4.05 8.32 8.8 8.8-4.75.48-8.32 4.05-8.8 8.8-.48-4.75-4.05-8.32-8.8-8.8 4.75-.48 8.32-4.05 8.8-8.8Z"/>
+            <circle cx="18.9" cy="5.2" r="1.3" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseFlame"] = Muse("""
+            <path d="M12.6 3.3c.35 3.45 5.4 5.55 5.4 10.5a6 6 0 0 1-12 0c0-1.55.6-2.9 1.65-4.1.4 1.25 1.05 2 2 2.45.05-3.55.9-6.5 2.95-8.85Z"/>
+            <path d="M12 12.8c1.25 1.05 2 2.05 2 3.15a2 2 0 0 1-4 0c0-1.1.75-2.1 2-3.15Z" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseAnime"] = Muse("""
+            <rect x="3" y="7.2" width="18" height="13.2" rx="4.2"/>
+            <path d="M8.4 3.5 11.4 7.2M15.6 3.5 12.6 7.2"/>
+            <path d="M10.55 11.95a.8.8 0 0 1 1.22-.68l3.3 1.9a.8.8 0 0 1 0 1.38l-3.3 1.9a.8.8 0 0 1-1.22-.68z" fill="currentColor" stroke="none"/>
+            """),
+        ["MuseCinema"] = Muse("""
+            <rect x="3.4" y="10.6" width="17.2" height="10" rx="3.8"/>
+            <path d="M4.9 10 19.1 5.9" stroke-width="3.8"/>
+            """),
+        ["MuseBento"] = Muse("""
+            <rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2.5"/>
+            <rect x="13.2" y="3.4" width="7.4" height="7.4" rx="2.5" fill="currentColor" stroke="none"/>
+            <rect x="3.4" y="13.2" width="7.4" height="7.4" rx="2.5"/>
+            <rect x="13.2" y="13.2" width="7.4" height="7.4" rx="2.5"/>
+            """),
+
         // Windows caption glyphs: one-pixel strokes on a 10px grid, kept separate
         // from the rounded Lucide icons so the frame controls read as native.
         ["CaptionMin"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"><path d=\"M0 5.5H10\"/></svg>",
@@ -100,4 +167,8 @@ public static class Icons
     }
 
     public static SvgDocument Parse(string svg) => SvgDocument.Parse(svg, SvgParseOptions.Default);
+
+    private static string Muse(string body) =>
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
+        + body + "</svg>";
 }

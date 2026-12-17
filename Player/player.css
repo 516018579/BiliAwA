@@ -40,6 +40,15 @@
 html,
 body { height: 100%; }
 
+/* The native web view is an opaque rectangle above the AwAUI scene. Paint the panel colours
+   that surround it behind the rounded frame so the antialiased corners have no dark rim. */
+html {
+  --surface-tl: #fcf7fa;
+  --surface-tr: #fafafd;
+  --surface-bottom: #f8f9fb;
+  background: var(--surface-bottom);
+}
+
 body {
   margin: 0;
   width: 100vw;
@@ -51,7 +60,10 @@ body {
   overflow: hidden;
   font-family: var(--font);
   color: var(--ink);
-  background: #000;
+  background:
+    radial-gradient(160px 160px at 0 0, var(--surface-tl) 0, var(--surface-tl) 34px, transparent 160px),
+    radial-gradient(160px 160px at 100% 0, var(--surface-tr) 0, var(--surface-tr) 34px, transparent 160px),
+    var(--surface-bottom);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -72,15 +84,21 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  /* The native host clips the WKWebView layer to the shell's corner radius. */
-  border-radius: 0;
+  /* Clip the video here instead of with a native window region: CSS antialiases the arc. */
+  border-radius: 16px;
   background: #000;
   box-shadow: none;
   isolation: isolate;
   contain: layout paint;
 }
 
-.no-round .frame { border-radius: 0; }
+/* On VOD the native host already paints the surrounding panel on html/body. Keep the
+   rounded layers transparent and let .frame's antialiased clip do the rounding: an opaque
+   black backing on either layer leaks a dark rim along the outside of the curve. */
+.stage:not(.is-live) .frame { background: transparent; }
+
+.stage.is-live .frame { border-radius: 24px; }
+.stage.no-round .frame { border-radius: 0; }
 
 .frame-ring {
   position: absolute;
@@ -99,7 +117,15 @@ body {
   display: block;
   object-fit: contain;
   background: #000;
+  border-radius: inherit;
   outline: none;
+}
+
+/* The frame clips VOD to its radius; a second rounded, opaque video layer would darken
+   the antialiased edge again. Live rooms keep their original black letterbox backing. */
+.stage:not(.is-live) .video {
+  border-radius: 0;
+  background: transparent;
 }
 
 .video::-webkit-media-controls,
@@ -156,7 +182,7 @@ body {
 
 .subtitle {
   margin: 3px 0 0;
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.4;
   color: var(--ink-dim);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
@@ -174,7 +200,7 @@ body {
   flex: none;
   padding: 4px 10px 4px 8px;
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.09em;
   color: #fff;
@@ -316,7 +342,7 @@ body {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: rgba(255, 244, 240, 0.96);
 }
@@ -325,7 +351,7 @@ body {
   flex: none;
   padding: 1px 6px;
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.015em;
@@ -340,7 +366,7 @@ body {
 
 .live-sc-text {
   margin: 0;
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.5;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.95);
@@ -429,7 +455,7 @@ body {
   transform: translate(-50%, -50%);
   padding: 10px 18px;
   border-radius: 99px;
-  font-size: 12.5px;
+  font-size: 14px;
   letter-spacing: 0.02em;
   color: var(--ink-dim);
   background: rgba(16, 16, 22, 0.6);
@@ -465,7 +491,7 @@ body {
 }
 
 .loading-text {
-  font-size: 12px;
+  font-size: 13.5px;
   letter-spacing: 0.04em;
   color: var(--ink-dim);
 }
@@ -518,7 +544,7 @@ body {
 
 .error-msg {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--ink);
   word-break: break-word;
@@ -532,7 +558,7 @@ body {
   border: 0;
   border-radius: 99px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: #fff;
   cursor: pointer;
@@ -559,7 +585,7 @@ body {
   border: 1px solid var(--accent-line);
   border-radius: 99px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
   color: #fff;
   cursor: pointer;
@@ -761,7 +787,7 @@ body {
 }
 
 .preview-time {
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--accent-hi);
@@ -769,7 +795,7 @@ body {
 }
 
 .preview-chapter {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ink-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -848,7 +874,7 @@ body {
   align-items: center;
   gap: 4px;
   padding: 0 8px 0 6px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.015em;
   color: rgba(255, 255, 255, 0.92);
@@ -863,7 +889,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--accent-hi);
@@ -904,7 +930,7 @@ body {
   transform: translateX(-50%) translateY(3px);
   padding: 2px 7px;
   border-radius: 6px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: #fff;
   background: rgba(12, 12, 17, 0.92);
@@ -1018,7 +1044,7 @@ input[type="range"]::-moz-range-thumb {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px 8px 11px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
@@ -1026,7 +1052,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .pop-hint {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--ink-faint);
 }
@@ -1038,7 +1064,7 @@ input[type="range"]::-moz-range-thumb {
 
 .pop-label {
   padding: 2px 11px 6px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1077,7 +1103,7 @@ input[type="range"]::-moz-range-thumb {
   border: 0;
   border-radius: 8px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.82);
   background: transparent;
@@ -1105,14 +1131,14 @@ input[type="range"]::-moz-range-thumb {
 .opt.active .check { opacity: 1; }
 
 .opt-qn {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
 }
 
 .pop-note {
   padding: 4px 11px 8px;
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--ink-faint);
 }
 
@@ -1123,7 +1149,7 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--stroke-soft);
   border-radius: 9px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ink);
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
@@ -1171,7 +1197,7 @@ input[type="range"]::-moz-range-thumb {
   align-items: center;
   gap: 10px;
   padding: 7px 11px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--ink-dim);
   cursor: pointer;
 }
@@ -1200,7 +1226,7 @@ input[type="range"]::-moz-range-thumb {
 .toast {
   padding: 8px 15px;
   border-radius: 99px;
-  font-size: 12px;
+  font-size: 13.5px;
   letter-spacing: 0.01em;
   white-space: nowrap;
   color: #fff;
@@ -1235,7 +1261,7 @@ body.theater .stage {
   max-width: none;
 }
 
-body.theater .frame {
+body.theater .stage .frame {
   width: 100vw;
   height: 100vh;
   aspect-ratio: auto;
@@ -1262,12 +1288,12 @@ body.theater .frame-ring { box-shadow: none; }
   body { padding: 12px; }
   .frame { border-radius: 14px; }
   .topbar { padding: 12px 14px 34px; }
-  .title { font-size: 13.5px; }
+  .title { font-size: 14.5px; }
   .subtitle { display: none; }
   .controls { padding: 46px 12px 8px; }
   .icon-btn { width: 30px; height: 30px; }
   .icon-btn svg { width: 18px; height: 18px; }
-  .time { font-size: 11px; padding: 0 5px; }
+  .time { font-size: 12.5px; padding: 0 5px; }
   .vol { display: none; }
   .center-play { width: 62px; height: 62px; }
   .center-play svg { width: 42px; height: 42px; }

@@ -192,11 +192,11 @@
 
     private static readonly (string Key, string Label, string Icon)[] HomeTabs =
     {
-        ("recommend", "推荐", "Sparkles"),
-        ("popular", "热门", "Flame"),
-        ("bangumi", "追番", "Tv"),
-        ("cinema", "影视", "Clapperboard"),
-        ("channel", "频道", "LayoutGrid"),
+        ("recommend", "推荐", "MuseSpark"),
+        ("popular", "热门", "MuseFlame"),
+        ("bangumi", "追番", "MuseAnime"),
+        ("cinema", "影视", "MuseCinema"),
+        ("channel", "频道", "MuseBento"),
     };
 
     private readonly (string Key, string Label)[] _filters = { ("all", "全部"), ("video", "视频"), ("image", "图文") };

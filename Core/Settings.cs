@@ -75,6 +75,8 @@ public sealed class MessagesSettings
 public sealed class SettingsModel
 {
     public string Theme { get; set; } = "dark";
+    /// <summary>界面字体，保存 UiFonts 中的稳定键；未知值回退到默认字体。</summary>
+    public string UiFont { get; set; } = UiFonts.DefaultKey;
     public string Accent { get; set; } = "#fb7299";
     public int Glass { get; set; } = 70;
     public bool Motion { get; set; } = true;
@@ -96,6 +98,7 @@ public sealed class SettingsModel
     {
         var d = Default();
         if (s.Theme.Length == 0) s.Theme = d.Theme;
+        s.UiFont = UiFonts.NormalizeKey(s.UiFont);
         if (s.Accent.Length == 0) s.Accent = d.Accent;
         if (s.WindowMode is not ("single" or "multi")) s.WindowMode = d.WindowMode;
         if (s.VideoLayout is not ("web" or "client")) s.VideoLayout = d.VideoLayout;

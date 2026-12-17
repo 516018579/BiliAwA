@@ -39,7 +39,7 @@
 /* Symbols stay hidden until the pointer reaches the light group, like macOS. */
 .window-lights .light-glyph {
   opacity: 0;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   color: rgba(0, 0, 0, 0.58);
@@ -47,8 +47,8 @@
   transition: opacity 0.12s ease;
 }
 
-.window-lights .light.close .light-glyph { font-size: 10px; transform: translateY(-0.5px); }
-.window-lights .light.min .light-glyph { font-size: 10px; transform: translateY(-1px); }
+.window-lights .light.close .light-glyph { font-size: 12px; transform: translateY(-0.5px); }
+.window-lights .light.min .light-glyph { font-size: 12px; transform: translateY(-1px); }
 
 .window-lights:not(.inactive):hover .light-glyph { opacity: 1; }
 

@@ -5,7 +5,7 @@
    multi-line keyword editors their shape. Everything else lives in app.css. */
 
 .hint {
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--text-3);
 }
@@ -49,7 +49,7 @@
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   outline: none;
@@ -62,7 +62,7 @@
 
 .range-ctl .range-suffix {
   min-width: 26px;
-  font-size: 11.5px;
+  font-size: 14px;
   color: var(--text-3);
 }
 
@@ -99,7 +99,7 @@
 .tlist-chips .chip {
   height: 24px;
   padding: 0 9px;
-  font-size: 11px;
+  font-size: 13.5px;
 }
 
 /* accent picker */
@@ -131,7 +131,7 @@
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -144,7 +144,7 @@
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   outline: none;
@@ -172,4 +172,140 @@
 .cdn-row.active {
   border-color: var(--accent-a45);
   background: var(--accent-soft);
+}
+
+/* ---------- interface font picker (外观) ----------
+   每张卡片用各自的字体栈绘制，点选前就能直接比较真实字形。
+   尺寸用 min-height + 自动行高，避免不同字体度量或较长的中文说明被裁切。 */
+.field .control .font-current {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.font-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.btn-el.font-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 126px;
+  height: auto;
+  padding: 14px 16px 13px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+  box-shadow: none;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.btn-el.font-opt:hover {
+  background: var(--panel-3);
+  border-color: var(--line-strong);
+}
+
+.btn-el.font-opt.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent), 0 10px 24px -18px var(--accent-glow);
+}
+
+.font-opt .font-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.font-opt .font-opt-name {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.font-opt .font-opt-state {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-3);
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.font-opt.on .font-opt-state {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.font-opt .font-opt-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.font-opt .font-opt-sample {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+  width: 100%;
+}
+
+.font-opt .font-opt-big {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.font-opt .font-opt-small {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.font-foot {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-3);
 }

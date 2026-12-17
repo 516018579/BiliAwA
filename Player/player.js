@@ -917,7 +917,10 @@
     var err = (e && e.error) ? e.error : {};
     var msg = err.message || err.error || (typeof e.error === 'string' ? e.error : '');
     if (typeof msg !== 'string') msg = msg ? String(msg) : '';
-    fail(msg ? ('播放出错：' + msg) : '播放出错，请重试');
+    // Keep technical details (including signed stream URLs) in the dev console,
+    // and show the viewer an actionable message instead.
+    if (msg) warn('dash error:', msg, e);
+    fail('视频加载失败，请检查网络后重试');
   }
 
   function setupFlv() {
@@ -1277,6 +1280,16 @@
     if (DEBUG) log('storyboard set', sb.images.length);
   }
 
+  function applySurface(p) {
+    if (!p || typeof p !== 'object') return;
+    var root = document.documentElement;
+    var vars = { tl: '--surface-tl', tr: '--surface-tr', bottom: '--surface-bottom' };
+    Object.keys(vars).forEach(function (k) {
+      var v = p[k];
+      if (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) root.style.setProperty(vars[k], v);
+    });
+  }
+
   function handleCommand(name, value) {
     if (typeof name !== 'string') return;
     switch (name) {
@@ -1326,7 +1339,10 @@
   function onNativeMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'load') handleLoad(msg.payload || msg.data || null);
-    else if (msg.type === 'cmd') handleCommand(msg.name, msg.value);
+    else if (msg.type === 'cmd') {
+      if (msg.name === 'surface-palette') applySurface(msg.value);
+      else handleCommand(msg.name, msg.value);
+    }
     else if (msg.type === 'settings') applySettings(msg.settings || null);
   }
 

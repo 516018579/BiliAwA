@@ -5,15 +5,11 @@
        in OnMount, and only the instance that actually reaches the tree pays for it. *@
     <div class="ph-blank"></div>
 }
-else if (LiveRoom)
+else
 {
     <div class="ph-live-host" @ref="_liveHost">
         <WebView Controller="@Ctl" Width="@_w" Height="@_h" Style="@ViewStyle" />
     </div>
-}
-else
-{
-    <WebView Controller="@Ctl" Width="@_w" Height="@_h" Style="@ViewStyle" />
 }
 
 @code {
@@ -37,6 +33,7 @@ else
     private bool _ready;
     private string _sentLoad = "";
     private string _sentSettings = "";
+    private string _sentSurface = "";
     private bool _sentRail;
     private float _w = 846f;
     private float _h = 480f;
@@ -69,13 +66,14 @@ else
     }
 
     /// <summary>
-    /// Radius of the player shell in device-independent pixels. Native web views are hosted
-    /// above the AwAUI scene, so the clip has to be applied to the native layer as well.
+    /// Radius of the player shell in device-independent pixels. The player page now clips
+    /// itself with an antialiased CSS arc; kept for callers that still pass the setting.
     /// </summary>
     public float CornerRadius { get; set; } = 16f;
 
-    private string ViewStyle =>
-        "border-radius:" + CornerRadius.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px;";
+    // The page clips its own video layer with an antialiased CSS radius. Native window
+    // regions are pixel masks, so using one here produced visibly stair-stepped corners.
+    private string ViewStyle => "border-radius:0;";
 
     protected override void AdoptProps(Component other)
     {
@@ -87,8 +85,9 @@ else
     {
         base.OnMount();
         s_live = this;
+        AppState.SettingsChanged += OnSettingsChanged;
         _ctl = CreateController();
-        if (LiveRoom && Root is { } layoutRoot)
+        if (Root is { } layoutRoot)
         {
             _layoutRoot = layoutRoot;
             layoutRoot.LayoutCompleted += OnLiveLayout;
@@ -112,6 +111,7 @@ else
     protected override void OnUnmount()
     {
         if (ReferenceEquals(s_live, this)) s_live = null;
+        AppState.SettingsChanged -= OnSettingsChanged;
         if (_layoutRoot is not null)
         {
             _layoutRoot.LayoutCompleted -= OnLiveLayout;
@@ -125,12 +125,88 @@ else
 
     private static WebViewController CreateController()
     {
+        var bottom = SurfacePalette().bottom;
         return new WebViewController(new WebViewCreationOptions
         {
             AllowJavaScript = true,
             InjectBridgeScript = true,
             AutoplayPolicy = WebViewAutoplayPolicy.AllowAll,
+            // WebView2 is a separate native surface: transparent pixels show the desktop, not
+            // the AwAUI window underneath. Keep it opaque and match the surrounding shell so
+            // the CSS-rounded video corners blend into the panel instead of leaving a dark rim.
+            DefaultBackgroundColor = AwAUI.Color.FromRgb(
+                (byte)Math.Round(bottom.r), (byte)Math.Round(bottom.g), (byte)Math.Round(bottom.b)),
         });
+    }
+
+    private void OnSettingsChanged() => s_live?.Pump();
+
+    /// <summary>
+    /// Colours of the AwAUI panel immediately around the video, sampled from the same layered
+    /// backdrop and glass gradients as the shell. The player page paints these behind its
+    /// antialiased corners; the native surface stays opaque so no desktop or black bleeds in.
+    /// </summary>
+    private static ((double r, double g, double b) tl, (double r, double g, double b) tr,
+        (double r, double g, double b) bottom) SurfacePalette()
+    {
+        var accent = AccentRgb();
+        (double r, double g, double b) white = (255d, 255d, 255d);
+        (double r, double g, double b) blue = (122d, 162d, 255d);
+        if (AppState.IsDark)
+        {
+            (double r, double g, double b) top = (8d, 8d, 12d);
+            var tl = Over(top, accent, 0.174);
+            tl = Over(tl, white, 0.075);
+            var tr = Over(top, accent, 0.0369);
+            tr = Over(tr, blue, 0.062);
+            tr = Over(tr, white, 0.075);
+            var bottom = Over((6.16d, 6.16d, 8.93d), white, 0.057);
+            return (tl, tr, bottom);
+        }
+        else
+        {
+            (double r, double g, double b) top = (238d, 240d, 245d);
+            var tl = Over(top, accent, 0.174);
+            tl = Over(tl, white, 0.796);
+            var tr = Over(top, accent, 0.0369);
+            tr = Over(tr, blue, 0.062);
+            tr = Over(tr, white, 0.796);
+            var bottom = Over((233.1d, 235.1d, 241.3d), white, 0.685);
+            return (tl, tr, bottom);
+        }
+    }
+
+    private static (double r, double g, double b) AccentRgb()
+    {
+        var hex = AppState.AccentHex;
+        if (hex.Length == 7 && hex[0] == '#'
+            && byte.TryParse(hex.AsSpan(1, 2), System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out var r)
+            && byte.TryParse(hex.AsSpan(3, 2), System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out var g)
+            && byte.TryParse(hex.AsSpan(5, 2), System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out var b))
+            return (r, g, b);
+        return (251d, 114d, 153d);
+    }
+
+    private static (double r, double g, double b) Over(
+        (double r, double g, double b) under, (double r, double g, double b) over, double alpha) =>
+        (under.r * (1 - alpha) + over.r * alpha,
+         under.g * (1 - alpha) + over.g * alpha,
+         under.b * (1 - alpha) + over.b * alpha);
+
+    private static string SurfaceHex((double r, double g, double b) c)
+    {
+        static string Channel(double v) =>
+            ((byte)Math.Round(Math.Clamp(v, 0, 255))).ToString("x2", System.Globalization.CultureInfo.InvariantCulture);
+        return "#" + Channel(c.r) + Channel(c.g) + Channel(c.b);
+    }
+
+    private static string SurfaceMessage()
+    {
+        var p = SurfacePalette();
+        return $"{{\"type\":\"cmd\",\"name\":\"surface-palette\",\"value\":{{\"tl\":\"{SurfaceHex(p.tl)}\",\"tr\":\"{SurfaceHex(p.tr)}\",\"bottom\":\"{SurfaceHex(p.bottom)}\"}}}}";
     }
 
     private void WatchClient()
@@ -157,8 +233,8 @@ else
         if (IsMounted && _ctl is not null) SyncLiveHost();
     }
 
-    // The live stage stretches with the window and its metadata row. Its native view
-    // sits above the UI, so sync it to the laid-out placeholder instead of a fixed height.
+    // The native view sits above the UI, so sync it to the laid-out placeholder instead of
+    // guessing the available width and height. VOD players are clipped by .player otherwise.
     private void SyncLiveHost()
     {
         if (!IsMounted || _ctl is null) return;
@@ -196,6 +272,12 @@ else
     {
         if (!_ready || _ctl is null) return;
 
+        var surface = SurfaceMessage();
+        if (surface != _sentSurface)
+        {
+            _sentSurface = surface;
+            _ctl.PostWebMessage(surface);
+        }
         if (s_pendingLoad.Length > 0 && s_pendingLoad != _sentLoad)
         {
             _sentLoad = s_pendingLoad;

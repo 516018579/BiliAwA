@@ -21,7 +21,6 @@ public sealed class MediaServer : IDisposable
     private const string RefererLive = "https://live.bilibili.com/";
 
     private static readonly Regex UriAttr = new("URI=\"([^\"]+)\"", RegexOptions.Compiled);
-
     private readonly HttpClient _hc;
     private readonly HttpClient _stream;
 
@@ -29,6 +28,10 @@ public sealed class MediaServer : IDisposable
     private readonly Dictionary<string, string> _mpds = new();
     private readonly Dictionary<string, string> _hlss = new();
     private readonly List<string> _order = new();
+    private const int MaxProxyUrls = 4096;
+    private readonly Dictionary<string, string> _proxyUrls = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _proxyIds = new(StringComparer.Ordinal);
+    private readonly Queue<string> _proxyOrder = new();
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -163,7 +166,23 @@ public sealed class MediaServer : IDisposable
     public string Proxy(string raw)
     {
         if (string.IsNullOrEmpty(raw)) return "";
-        return Base + "/m/" + Base64UrlEncode(raw);
+        // Bilibili's signed CDN URLs can exceed 1000 characters. Embedding them
+        // (even base64-encoded) in the loopback URL makes it longer than HTTP.sys
+        // accepts, so keep the upstream URL server-side behind a short opaque id.
+        lock (_mu)
+        {
+            if (_proxyIds.TryGetValue(raw, out var existing)) return Base + "/m/" + existing;
+            var id = Guid.NewGuid().ToString("N");
+            _proxyUrls[id] = raw;
+            _proxyIds[raw] = id;
+            _proxyOrder.Enqueue(id);
+            while (_proxyOrder.Count > MaxProxyUrls)
+            {
+                var oldest = _proxyOrder.Dequeue();
+                if (_proxyUrls.Remove(oldest, out var stale)) _proxyIds.Remove(stale);
+            }
+            return Base + "/m/" + id;
+        }
     }
 
     public string Image(string raw)
@@ -365,11 +384,12 @@ public sealed class MediaServer : IDisposable
             return;
         }
 
-        var enc = StripPrefix(ctx.Request.Url!.AbsolutePath, "/m/");
-        var rawUrl = Base64UrlDecode(enc);
+        var id = StripPrefix(ctx.Request.Url!.AbsolutePath, "/m/");
+        string? rawUrl;
+        lock (_mu) _proxyUrls.TryGetValue(id, out rawUrl);
         if (string.IsNullOrEmpty(rawUrl))
         {
-            Simple(ctx, 400, "bad url");
+            Simple(ctx, 404, "not found");
             return;
         }
 

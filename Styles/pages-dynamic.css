@@ -10,7 +10,7 @@
   border: 1px solid var(--line);
   background: var(--panel-2);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.6;
   outline: none;
 }
