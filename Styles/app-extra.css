@@ -8,6 +8,55 @@
   overflow: hidden;
 }
 
+/* VOD entry is transparent while the native page paints, with the dark gate below
+   visible until the native boot surface can take over. */
+.ph-live-host.ph-waiting {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The native VOD page clips itself at 16px. AwAUI kept the outer player shell at 24px,
+   clipping the entry gate on a larger arc than the picture underneath. Use the same
+   literal radius for both VOD layouts; live rooms keep their 24px native frame below. */
+.vw-stage .player:not(.flat-corners),
+.video-main > .player:not(.flat-corners) {
+  border-radius: 16px !important;
+}
+.ph-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  /* Match the native .frame radius exactly. `inherit` did not resolve to the
+     player's clipped radius on the AwAUI backend, so the gate looked more rounded
+     than the video and its four corners visibly changed on reveal. */
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: radial-gradient(60% 60% at 50% 50%, #171923, #0c0d14);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+.live-main > .player .ph-gate {
+  border-radius: 24px;
+}
+/* Same dimensions, colours and 850 ms linear turn as the native boot spinner.
+   The inline negative animation-delay comes from the shared wall-clock phase. */
+.ph-gate-spinner {
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  flex: none;
+  border-radius: 50%;
+  border: 2.4px solid rgba(255, 255, 255, 0.14);
+  border-top-color: var(--accent);
+  border-right-color: rgba(251, 114, 153, 0.55);
+  animation: ph-gate-spin 0.85s linear infinite;
+}
+@keyframes ph-gate-spin { to { transform: rotate(360deg); } }
 /* custom macOS traffic lights (system decorations are disabled) */
 .window-lights {
   display: flex;
@@ -163,5 +212,17 @@
 }
 
 .search-box .search-pop { z-index: 60; }
+
+/* Playback pages have no search popup: this page-sized layer replaces its veil
+   so a click anywhere below the title bar retracts the expanded search box. */
+.search-dismiss {
+  position: fixed;
+  top: 54px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 45;
+  cursor: default;
+}
 
 .sp-loading { padding: 4px 2px; }

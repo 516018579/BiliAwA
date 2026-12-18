@@ -408,6 +408,12 @@ else
                     if (AppState.Settings.Value.DanmakuPopup) _dmOpen.Value = true;
                     else Router.Navigate("/settings?tab=live-danmaku");
                     break;
+                case "danmaku-settings":
+                    if (root.TryGetProperty("settings", out var ds))
+                    {
+                        _ = AppState.UpdateSettingsJsonAsync($"{{\"liveDanmaku\":{ds.GetRawText()}}}");
+                    }
+                    break;
                 case "toast":
                 case "error":
                     if (root.TryGetProperty("message", out var mEl))

@@ -843,7 +843,10 @@ public partial class BiliClient : IDisposable
         if (u.Host.Contains("akamaized") && node.Key != "akamai") return rawUrl;
         if (u.AbsolutePath.Contains("/v1/resource/")) return rawUrl;
 
-        var builder = new UriBuilder(u) { Host = node.Host };
+        // A PCDN URL may carry its own port (4483/8082). Standard CDN mirrors listen on the
+        // scheme's default port, so swapping only the hostname would leave a rewritten URL
+        // pointing at e.g. upos-sz-mirror08c.bilivideo.com:4483, which refuses connections.
+        var builder = new UriBuilder(u) { Host = node.Host, Port = -1 };
         return builder.Uri.ToString();
     }
 

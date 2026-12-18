@@ -20,6 +20,7 @@ public sealed class Stat
     public long View { get; set; }
     public long Danmaku { get; set; }
     public long Like { get; set; }
+    public long Coin { get; set; }
     public long Reply { get; set; }
     public long Fav { get; set; }
 }
@@ -101,6 +102,27 @@ public sealed class VideoDetail
     public List<string> Tags { get; set; } = new();
     /// <summary>UGC collection (合集) this video belongs to, when the detail API provides one.</summary>
     public VideoCollection? Collection { get; set; }
+}
+
+/// <summary>The signed-in account's actions on one archive. It is unrelated to
+/// the public counters in <see cref="Stat"/>.</summary>
+public sealed class VideoEngagement
+{
+    public bool Liked { get; set; }
+    /// <summary>Coins already given to this archive, 0–2.</summary>
+    public int Coined { get; set; }
+    public bool Favorited { get; set; }
+}
+
+/// <summary>Per-action outcome reported by Bilibili's native web "triple" endpoint
+/// (like + up to two coins + favorite into the default folder).</summary>
+public sealed class VideoTripleResult
+{
+    public bool Liked { get; set; }
+    public bool Coined { get; set; }
+    public bool Favorited { get; set; }
+    /// <summary>Coin count requested by the service for this triple (normally 2).</summary>
+    public int Multiply { get; set; }
 }
 
 public sealed class VideoCollection
@@ -495,6 +517,10 @@ public sealed class FavFolder
     public long Id { get; set; }
     public string Title { get; set; } = "";
     public long Count { get; set; }
+    /// <summary>True for the account's built-in default favorite folder (API attr == 0).</summary>
+    public bool IsDefault { get; set; }
+    /// <summary>When the folder list was queried for a video: whether that video is in this folder.</summary>
+    public bool Selected { get; set; }
 }
 
 public sealed class Following

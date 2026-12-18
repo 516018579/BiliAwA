@@ -96,7 +96,7 @@
 
 /* Placeholder painted for the single frame before the player host creates its web view.
    It fills the same aspect-ratio or flex box as the real host, avoiding a fixed-height flash. */
-.ph-blank { width: 100%; height: 100%; background: #000; }
+.ph-blank { width: 100%; height: 100%; border-radius: 16px; background: radial-gradient(60% 60% at 50% 50%, #171923, #0c0d14); }
 
 
 
@@ -1000,6 +1000,98 @@
   background: transparent;
   box-shadow: none;
 }
+
+/* Expandable video description shared by the web and client layouts. */
+.vd-wrap {
+  position: relative;
+  min-width: 0;
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.vw-detail .vd-wrap { margin-top: 0; border-radius: 12px; }
+.vd-body { overflow: hidden; }
+.vd-content { padding: 11px 14px 4px; }
+.vd-text {
+  display: block;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.vd-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  min-height: 24.5px;
+}
+.vd-chunk {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+/* Web links in video descriptions open in the system browser. */
+.vd-link {
+  color: #7aa2ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.vd-link:hover { color: #a9c4ff; }
+.theme-light .vd-link { color: #2563eb; }
+.theme-light .vd-link:hover { color: #1d4ed8; }
+.vd-wrap.plain .vd-content { padding-bottom: 11px; }
+/* 11px top padding + two 24.5px lines: a clean two-line preview. */
+.vd-wrap.collapsed .vd-body { height: 62px; }
+.vd-fade {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 42px;
+  height: 30px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), var(--panel));
+}
+.vd-wrap.expanded .vd-fade,
+.vd-wrap.plain .vd-fade { opacity: 0; }
+.vd-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px 8px;
+  background: var(--panel);
+}
+.vd-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease), transform 0.12s var(--ease);
+}
+.vd-toggle:hover { color: var(--accent); border-color: var(--accent-a26); background: var(--accent-a12); }
+.vd-toggle:active { transform: scale(0.96); }
+.vd-toggle svg { flex: none; width: 14px; height: 14px; }
+.vd-chevron { display: inline-flex; align-items: center; justify-content: center; transform-origin: center; }
+.vd-wrap.expanded .vd-chevron { transform: rotate(180deg); }
 .video-side .related-card .rl-thumb,
 .vw-panel .related-card .rl-thumb {
   width: 122px;

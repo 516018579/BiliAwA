@@ -1,7 +1,10 @@
 @if (Detail is { } d)
 {
     <div class="vw-detail">
-        <text class="t-p desc">@d.Desc</text>
+        @if (!string.IsNullOrWhiteSpace(d.Desc))
+        {
+            <VideoDescription @key="@("desc-" + d.Bvid)" Text="@d.Desc" />
+        }
         @if (d.Tags.Count > 0)
         {
             <div class="tags">

@@ -2400,7 +2400,7 @@ img {
 .video-meta {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -4701,7 +4701,7 @@ img {
 .vw-meta {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -4751,6 +4751,42 @@ img {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Keep each section at its natural height so the rail scrolls instead of
+   compressing the collection or hiding the related list below it. */
+.vw-panel > * {
+  flex-shrink: 0;
+}
+
+/* The client info tab carries the uploader, title and actions together. */
+.vw-info-title {
+  flex: none;
+  display: block;
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 700;
+  letter-spacing: -0.15px;
+}
+
+.vw-info-actions {
+  flex: none;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.vw-info-actions .ve-bar {
+  width: 100%;
+  margin: 0;
+  align-self: stretch;
+}
+
+.vw-info-actions .ve-coin-tray {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
 }
 
 .vw-detail {
@@ -8511,4 +8547,130 @@ div.confirm-delete .btn.danger:hover {
   --accent-w60: rgba(211, 201, 118, 1);
   --accent-w272: rgba(202, 206, 103, 1);
   --accent-w260: rgba(211, 195, 116, 1);
+}
+
+/* ---------------------------------------------------------------------------
+   Video engagement toolbar (like / coins / favorite folders)
+   The three actions sit in the title meta row immediately before the web-open
+   icon. Folders and coin choices open as anchored trays without reflowing the
+   row or covering the native player with a modal.
+   --------------------------------------------------------------------------- */
+.ve-bar { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: none; align-self: center; }
+.vw-head .ve-bar, .video-head .ve-bar { margin: 0; }
+.ve-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ve-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transform-origin: center; transition: background .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
+.ve-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); background: var(--panel); }
+.ve-btn:active:not(:disabled) { transform: scale(.97); }
+.ve-btn:focus-visible { outline: 2px solid var(--accent-a72); outline-offset: 2px; }
+.ve-btn svg { flex: none; width: 17px; height: 17px; }
+/* Bilibili-style toolbar actions: official filled like/coin/star marks followed by the count only. */
+.ve-btn .ve-count { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: 0; }
+.ve-btn.on.like, .ve-btn.on.coin, .ve-btn.on.fav { color: var(--accent); border-color: var(--accent-a26); background: var(--accent-a12); }
+.ve-btn:disabled { opacity: .5; cursor: default; }
+.ve-btn.on:disabled { opacity: .82; }
+
+/* Icon-only web-open action shares the toolbar buttons' 34px height, radius and background;
+   it sits inside .ve-actions immediately before Like. */
+.ve-btn.ve-web-open { width: 34px; padding: 0; flex: none; }
+.ve-btn.ve-web-open svg { display: block; width: 17px; height: 17px; flex: none; }
+
+/* Long-press coin feedback: a quarter-by-quarter charge ring, springy button pulse
+   and a short radial spark burst. Only transforms and opacity are changed each tick. */
+.ve-btn.coin { position: relative; overflow: visible; }
+.ve-coin-art { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; flex: none; pointer-events: none; transform-origin: center; will-change: transform; }
+.ve-coin-art > svg { display: block; width: 17px; height: 17px; }
+.ve-hold-ring { position: absolute; left: 50%; top: 50%; width: 29px; height: 29px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--accent-a18); opacity: 0; pointer-events: none; transform: translate(-50%, -50%); will-change: transform, opacity; }
+.ve-ring-seg { position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; border: 2px solid transparent; opacity: 0; pointer-events: none; }
+.ve-ring-seg.s0 { border-top-color: var(--accent); }
+.ve-ring-seg.s1 { border-right-color: var(--accent); }
+.ve-ring-seg.s2 { border-bottom-color: var(--accent); }
+.ve-ring-seg.s3 { border-left-color: var(--accent); }
+.ve-burst { position: absolute; left: 50%; top: 50%; width: 29px; height: 29px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; pointer-events: none; transform: translate(-50%, -50%); box-shadow: 0 0 10px rgba(251, 114, 153, .28); will-change: transform, opacity; }
+.ve-burst.b2 { border-width: 1.5px; border-color: #ffca85; box-shadow: 0 0 8px rgba(255, 202, 133, .3); }
+.ve-sparks { position: absolute; left: 50%; top: 50%; display: block; width: 0; height: 0; pointer-events: none; }
+.ve-spark { position: absolute; left: 0; top: 0; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--accent); opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.ve-spark.k0, .ve-spark.k3, .ve-spark.k6, .ve-spark.k9 { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+.ve-spark.k1, .ve-spark.k4, .ve-spark.k7, .ve-spark.k10 { background: #ffd08a; }
+.ve-spark.k2, .ve-spark.k5, .ve-spark.k8, .ve-spark.k11 { background: #fff5fa; }
+
+.ve-spin { display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: ve-spin .72s linear infinite; box-sizing: border-box; }
+@keyframes ve-spin { to { transform: rotate(360deg); } }
+
+.ve-tray { position: absolute; top: calc(100% + 8px); right: 0; z-index: 45; display: flex; flex-direction: column; gap: 11px; width: min(560px, calc(100vw - 140px)); max-width: 560px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); transform-origin: top right; animation: ve-tray-in .18s ease-out; }
+.ve-coin-tray { width: min(350px, calc(100vw - 140px)); }
+@keyframes ve-tray-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.ve-tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.ve-tray-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.ve-tray-close { width: 26px; height: 26px; padding: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); background: transparent; border: none; cursor: pointer; }
+.ve-tray-close:hover:not(:disabled) { color: var(--text); background: rgba(128, 128, 144, .14); }
+.ve-tray-close svg { width: 14px; height: 14px; }
+
+.ve-coin-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ve-choice { display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: 52px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: transparent; color: var(--text-2); text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+.ve-choice:hover:not(:disabled) { background: rgba(128, 128, 144, .08); border-color: var(--line-strong); color: var(--text); }
+.ve-choice.on { border-color: var(--accent-a66); background: var(--accent-a12); color: var(--accent); }
+.ve-choice:disabled { opacity: .42; cursor: default; }
+.ve-choice-num { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 13px; font-weight: 700; color: var(--text-2); background: rgba(128, 128, 144, .14); }
+.ve-choice.on .ve-choice-num { background: var(--accent); color: var(--accent-ink); }
+.ve-choice-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.ve-choice-copy > text { font-size: 12.5px; font-weight: 600; color: inherit; }
+.ve-choice-sub { font-size: 10.5px; font-weight: 400; opacity: .64; }
+
+.ve-tray-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ve-check-btn { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; height: 28px; padding: 0 4px; border: none; background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; }
+.ve-check-btn:hover:not(:disabled) { color: var(--text); }
+.ve-checkbox { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1.5px solid var(--line-strong); background: transparent; color: transparent; box-sizing: border-box; }
+.ve-checkbox svg { width: 12px; height: 12px; display: block; }
+.ve-check-btn.on .ve-checkbox, .ve-folder.on .ve-checkbox { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ve-confirm { height: 30px; gap: 6px; }
+.ve-hint { color: var(--text-3); font-size: 11px; line-height: 1.5; }
+
+.ve-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 5px; max-height: 190px; overflow-y: auto; overscroll-behavior: contain; padding-right: 3px; }
+.ve-folder { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; text-align: left; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+.ve-folder:hover:not(:disabled) { background: rgba(128, 128, 144, .09); color: var(--text); }
+.ve-folder.on { background: var(--accent-a12); border-color: var(--accent-a26); color: var(--accent); }
+.ve-folder:disabled { opacity: .56; cursor: default; }
+.ve-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ve-folder-count { flex: none; color: var(--text-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ve-folder.on .ve-folder-count { color: var(--accent); opacity: .76; }
+.ve-folders-state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 62px; color: var(--text-3); font-size: 12px; }
+
+/* Favorite chooser: a single-column side flight docked to the right edge beside the
+   player. Its portal box covers only that narrow right strip (not inset:0): it stays
+   fully to the right of the native video rect, so AwAUI never sees the player as
+   occluded and never takes a snapshot; the video keeps rendering underneath. */
+.ve-fav-layer { position: fixed; top: 0; right: 24px; bottom: 0; z-index: 220; display: flex; align-items: center; justify-content: flex-end; width: min(316px, calc(100vw - 48px)); padding: 0; box-sizing: border-box; }
+.ve-fav-backdrop { position: absolute; inset: 0; background: transparent; }
+.ve-fav-tray { position: relative; top: auto; right: auto; z-index: 1; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: none; max-height: calc(100vh - 64px); min-height: 0; padding: 16px 16px 15px; border-radius: 18px; border: 1px solid var(--line-strong); background: #181923; box-shadow: 0 24px 68px rgba(3, 6, 16, .38), 0 4px 14px rgba(3, 6, 16, .16); transform-origin: right center; animation: ve-fav-pop .2s var(--ease) both; overflow: hidden; }
+/* Opaque surfaces: the portal paints above the page and native surface, so no underlying video/text may bleed through the chooser. */
+.theme-light .ve-fav-tray { background: #ffffff; border-color: var(--line-strong); box-shadow: 0 28px 80px rgba(20, 24, 40, .24), 0 4px 14px rgba(20, 24, 40, .12); }
+.ve-fav-head-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1; text-align: left; }
+.ve-fav-title { color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: -.15px; }
+.ve-fav-sub { color: var(--text-3); font-size: 11.5px; font-weight: 400; line-height: 1.45; }
+.ve-fav-tray .ve-tray-head { align-items: flex-start; gap: 12px; min-height: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.ve-fav-tray .ve-tray-close { flex: none; width: 28px; height: 28px; border: 1px solid transparent; }
+.ve-fav-tray .ve-folders { grid-template-columns: minmax(0, 1fr); grid-auto-rows: min-content; gap: 6px; max-height: min(620px, calc(100vh - 236px)); padding: 1px 4px 1px 1px; margin-right: -2px; }
+.ve-fav-tray .ve-folder { min-height: 38px; height: auto; padding: 0 10px; gap: 8px; border-radius: 10px; border-color: var(--line); font-size: 12.5px; }
+.ve-fav-tray .ve-folder.on, .ve-fav-tray .ve-folder.on:hover:not(:disabled) { background: var(--accent-a12); border-color: var(--accent-a26); color: var(--accent); }
+.ve-fav-tray .ve-folder.on .ve-folder-count, .ve-fav-tray .ve-folder.on:hover .ve-folder-count { color: var(--accent); opacity: .84; }
+.ve-fav-tray .ve-folders-state { min-height: 96px; }
+.ve-fav-tray .ve-tray-foot { justify-content: flex-end; gap: 8px; padding-top: 1px; }
+.ve-fav-tray .ve-tray-foot .btn.small { height: 32px; min-width: 68px; padding: 0 14px; border-radius: 9px; }
+.ve-fav-tray .ve-tray-foot .btn.primary { box-shadow: 0 8px 20px -8px var(--accent-glow); }
+/* The portal is outside the shell's theme scope, so give the enabled primary action its own solid gradient and white label. */
+.ve-fav-tray .ve-tray-foot .btn.primary:not(:disabled) { color: #fff; background: linear-gradient(120deg, #f15a8c, #fb7299); border-color: transparent; text-shadow: 0 1px 1px rgba(123, 20, 53, .22); }
+.ve-fav-tray .ve-tray-foot .btn.primary:not(:disabled):hover { color: #fff; background: linear-gradient(120deg, #ea4d82, #ff85aa); }
+.ve-fav-tray .ve-tray-foot .btn:disabled { opacity: 1; color: var(--text-3); background: rgba(128, 128, 144, .11); border-color: var(--line); box-shadow: none; text-shadow: none; }
+@keyframes ve-fav-pop { from { opacity: 0; transform: translateX(16px) scale(.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
+@media (max-width: 520px) {
+  .ve-fav-layer { right: 12px; width: min(316px, calc(100vw - 24px)); padding: 0; }
+  .ve-fav-tray { max-height: calc(100vh - 24px); padding: 15px 14px 13px; border-radius: 16px; }
+  .ve-fav-tray .ve-folders { max-height: min(620px, calc(100vh - 190px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ve-tray { animation: none; }
+  .ve-fav-tray { animation: none; }
+  .ve-spin { animation-duration: 1.6s; }
+  .ve-btn, .ve-choice, .ve-folder { transition: none; }
 }

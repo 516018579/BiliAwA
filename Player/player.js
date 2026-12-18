@@ -37,6 +37,8 @@
   }
   var CHECK_SVG = '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6.5 9.4 17.1 4 11.7"/></svg>';
+  /* Quality ids that require a Bilibili Big Membership (大会员). */
+  var VIP_QUALITIES = { 127: 1, 126: 1, 125: 1, 120: 1, 116: 1, 112: 1, 100: 1, 74: 1 };
 
   /* ---- 1. native bridge (window.awaui — optional, no-ops when absent) ---- */
 
@@ -113,8 +115,8 @@
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
 
     loaded: false, playing: false, buffering: false, error: null, switching: false,
-    viewerCount: 0,
-    teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false,
+    viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
+    teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false, startedAt: 0,
 
     volume: 0.8, muted: false, rate: 1, buffered: 0,
     theater: false, fullscreen: false, seeking: false, seekTarget: null,
@@ -129,7 +131,8 @@
     stage: $('stage'), frame: $('frame'), video: $('video'), danmaku: $('danmaku'),
     topbar: $('topbar'), title: $('title'), subtitle: $('subtitle'), viewerCount: $('viewer-count'),
     centerPlay: $('center-play'), idleHint: $('idle-hint'),
-    loading: $('loading'), loadingText: $('loading-text'),
+    loading: $('loading'), loadingText: $('loading-text'), loadingSpeed: $('loading-speed'),
+    boot: $('player-boot'), bootText: $('player-boot-text'), bootSpeed: $('boot-speed'),
     errorOverlay: $('error-overlay'), errorMsg: $('error-msg'), retryBtn: $('retry-btn'),
     skipPill: $('skip-pill'), skipLabel: $('skip-label'), toasts: $('toasts'),
 
@@ -142,19 +145,182 @@
     playBtn: $('play-btn'), curTime: $('cur-time'), durTime: $('dur-time'),
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
 
-    dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'), settingsBtn: $('settings-btn'),
+    dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
+    qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'),
     theaterBtn: $('theater-btn'), fullscreenBtn: $('fullscreen-btn'),
 
-    settingsPop: $('settings-pop'), speedList: $('speed-list'), qualityList: $('quality-list'),
-    qualityNote: $('quality-note'), qualityHint: $('quality-hint'),
+    qualityPop: $('quality-pop'), ratePop: $('rate-pop'), speedList: $('speed-list'),
+    qualityList: $('quality-list'), qualityNote: $('quality-note'),
 
     dmPop: $('dm-pop'), dmEnabled: $('dm-enabled'),
     dmOpacity: $('dm-opacity'), dmOpacityVal: $('dm-opacity-val'),
     dmSize: $('dm-size'), dmSizeVal: $('dm-size-val'),
     dmSpeed: $('dm-speed'), dmSpeedVal: $('dm-speed-val'), dmMore: $('dm-more'),
+    dmMoreLabel: $('dm-more-label'), dmAdvanced: $('dm-advanced'),
+    dmDensity: $('dm-density'), dmDensityVal: $('dm-density-val'),
+    dmArea: $('dm-area'), dmAreaVal: $('dm-area-val'),
+    dmStroke: $('dm-stroke'), dmStrokeVal: $('dm-stroke-val'),
+    dmShowScroll: $('dm-show-scroll'), dmShowTop: $('dm-show-top'), dmShowBottom: $('dm-show-bottom'),
+    dmBold: $('dm-bold'), dmMerge: $('dm-merge'),
   };
 
   var video = el.video;
+
+  /* ---- 3a. measured network throughput for the native loading surfaces --- */
+  /* DASH publishes only finished requests through its metrics facade. Each request's
+     last trace entry is its cumulative byte count, so parallel audio/video requests
+     are summed over the wall-clock span they shared rather than over per-request
+     rates. FLV reports its own sampled KB/s; HLS falls back to Resource Timing. */
+  var SpeedMeter = (function () {
+    var POLL_MS = 180, WINDOW_MS = 2000, MIN_SPAN_MS = 20;
+    var timer = 0, active = false, kind = '', dash = null;
+    var seen = { video: 0, audio: 0 }, samples = [], resourceSeen = null;
+    var flvBps = 0, flvAt = 0, shownBps = 0, shownAt = 0, caption = '';
+    var bootValue = el.bootSpeed ? el.bootSpeed.querySelector('.net-speed-text') : null;
+    var loadingValue = el.loadingSpeed ? el.loadingSpeed.querySelector('.net-speed-text') : null;
+
+    function perfNow() {
+      return (window.performance && typeof performance.now === 'function') ? performance.now() : Date.now();
+    }
+    function formatSpeed(bps) {
+      if (!isFinite(bps) || bps <= 0) return '测速中…';
+      var units = ['B/s', 'KB/s', 'MB/s', 'GB/s'], value = bps, unit = 0;
+      while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+      var digits = unit <= 1 ? String(Math.round(value)) : (value >= 100 ? value.toFixed(0) : value.toFixed(1));
+      return digits + ' ' + units[unit];
+    }
+    function hide() {
+      if (el.bootSpeed) el.bootSpeed.hidden = true;
+      if (el.loadingSpeed) el.loadingSpeed.hidden = true;
+    }
+    function render(force) {
+      var bootOpen = active && !!el.bootSpeed && !!el.boot && !el.boot.hidden;
+      var loadingOpen = active && !!el.loadingSpeed && !!el.loading && !el.loading.hidden;
+      if (el.bootSpeed) el.bootSpeed.hidden = !bootOpen;
+      if (el.loadingSpeed) el.loadingSpeed.hidden = !loadingOpen;
+      var next = active ? formatSpeed(shownBps) : '测速中…';
+      if (!force && next === caption) return;
+      caption = next;
+      if (bootValue) bootValue.textContent = next;
+      if (loadingValue) loadingValue.textContent = next;
+    }
+    function resourceKey(entry) { return entry.name + '|' + entry.startTime; }
+
+    function stop() {
+      active = false; kind = '';
+      if (timer) { clearInterval(timer); timer = 0; }
+      dash = null; seen = { video: 0, audio: 0 }; samples = []; resourceSeen = null;
+      flvBps = 0; flvAt = 0; shownBps = 0; shownAt = 0; caption = '';
+      hide();
+    }
+    function begin(nextKind) {
+      stop();
+      kind = nextKind || 'dash';
+      active = true;
+      if (kind === 'hls') {
+        resourceSeen = new Set();
+        try {
+          var existing = performance.getEntriesByType('resource') || [];
+          for (var i = 0; i < existing.length; i++) resourceSeen.add(resourceKey(existing[i]));
+        } catch (e) { /* Resource Timing not available */ }
+      }
+      timer = setInterval(tick, POLL_MS);
+      render(true);
+    }
+    function useDash(player) { if (active && kind === 'dash') dash = player; }
+    function reportFlv(kilobytesPerSecond) {
+      if (!active || kind !== 'flv') return;
+      var value = Number(kilobytesPerSecond);
+      if (!isFinite(value) || value <= 0) return;
+      var now = perfNow(), instant = value * 1024;
+      flvBps = flvAt > 0 && now - flvAt < 3200 ? flvBps * 0.5 + instant * 0.5 : instant;
+      flvAt = now;
+    }
+    function sampleDash(now) {
+      if (!dash) return false;
+      var fresh = false;
+      try {
+        var metrics = typeof dash.getDashMetrics === 'function' ? dash.getDashMetrics() : null;
+        if (!metrics || typeof metrics.getHttpRequests !== 'function') return false;
+        ['video', 'audio'].forEach(function (type) {
+          var list = metrics.getHttpRequests(type);
+          if (!list || typeof list.length !== 'number') return;
+          if (list.length < seen[type]) seen[type] = 0; // a new stream reset the metrics
+          for (var i = seen[type]; i < list.length; i++) {
+            var request = list[i], trace = request && request.trace;
+            if (!trace || !trace.length) continue;
+            var last = trace[trace.length - 1];
+            var bytes = last && last.b && last.b.length ? Number(last.b[last.b.length - 1]) : 0;
+            var duration = 0;
+            for (var j = 0; j < trace.length; j++) duration += Number(trace[j].d) || 0;
+            if (!isFinite(bytes) || bytes <= 0 || !(duration > 0)) continue;
+            samples.push({ bytes: bytes, start: now - duration, end: now });
+            fresh = true;
+          }
+          seen[type] = list.length;
+        });
+      } catch (e) { return false; /* never let measurement affect playback */ }
+      return fresh;
+    }
+    function sampleResources() {
+      var fresh = false;
+      if (!resourceSeen) return false;
+      try {
+        var entries = performance.getEntriesByType('resource') || [];
+        for (var i = 0; i < entries.length; i++) {
+          var entry = entries[i], key = resourceKey(entry);
+          if (resourceSeen.has(key)) continue;
+          resourceSeen.add(key);
+          var type = entry.initiatorType;
+          if (type !== 'xmlhttprequest' && type !== 'fetch' && type !== 'other') continue;
+          if (!/\.(m3u8|ts|m4s|mp4|flv|fmp4)(?:$|[?#])/i.test(entry.name)) continue;
+          var bytes = Number(entry.transferSize) || 0, start = Number(entry.startTime) || 0, end = Number(entry.responseEnd) || 0;
+          if (bytes <= 0 || !(end > start)) continue;
+          samples.push({ bytes: bytes, start: start, end: end });
+          fresh = true;
+        }
+      } catch (e) { return false; }
+      return fresh;
+    }
+    function aggregate() {
+      var bytes = 0, first = Infinity, last = -Infinity;
+      for (var i = 0; i < samples.length; i++) {
+        var sample = samples[i];
+        bytes += sample.bytes;
+        if (sample.start < first) first = sample.start;
+        if (sample.end > last) last = sample.end;
+      }
+      return bytes / (Math.max(last - first, MIN_SPAN_MS) / 1000);
+    }
+    function tick() {
+      if (!active) return;
+      var now = perfNow(), instant = 0, fresh = false;
+      try {
+        if (kind === 'dash') {
+          fresh = sampleDash(now);
+          while (samples.length && now - samples[0].end > WINDOW_MS) samples.shift();
+          if (samples.length) instant = aggregate();
+        } else if (kind === 'hls') {
+          fresh = sampleResources();
+          while (samples.length && now - samples[0].end > WINDOW_MS) samples.shift();
+          if (samples.length) instant = aggregate();
+        } else if (kind === 'flv') {
+          if (flvAt > 0 && now - flvAt < 3200) { instant = flvBps; fresh = true; }
+        }
+      } catch (e) { instant = 0; }
+      if (instant > 0 && fresh) {
+        if (kind === 'flv') shownBps = instant;
+        else shownBps = shownBps > 0 ? shownBps * 0.4 + instant * 0.6 : instant;
+        shownAt = now;
+      } else if (shownAt > 0 && now - shownAt > (kind === 'flv' ? 3200 : 2400)) {
+        shownBps = 0;
+      }
+      render(false);
+    }
+    /* Visibility follows the native overlays; sampling continues while playing so a
+       later rebuffering overlay already has a current reading ready to display. */
+    return { begin: begin, stop: stop, useDash: useDash, reportFlv: reportFlv, sync: function () { render(true); } };
+  })();
 
   /* ---- 3b. persistent live Super Chat dock ------------------------------ */
 
@@ -480,7 +646,7 @@
           ? rowTop(idx, span, h, 6)
           : H - 6 - (idx + span) * laneH + (span * laneH - h) / 2;
         active.push({
-          text: text, color: color, px: px, w: w, h: h, y: y, x: Math.max(4, (W - w) / 2),
+          text: text, color: color, px: px, w: w, h: h, y: y, x: Math.max(4, (W - w) / 2), fixedTop: isTop,
           born: t, hold: hold, scroll: false, vx: 0, dur: hold,
           runs: layout, sticker: sticker,
         });
@@ -679,7 +845,46 @@
       ctx.clearRect(0, 0, W, H);
       dirty = false; cleared = true;
     }
-    function refresh() { buildLanes(); active = []; widths.clear(); dirty = true; }
+    /* Settings changes update the live overlay in place. Existing comments keep their
+       position and motion; only a category the user explicitly hid stops being shown.
+       If font size or display area changes the lane grid, comments already in flight
+       temporarily reserve the new rows they overlap until they finish their own run. */
+    function refresh() {
+      active = active.filter(function (it) {
+        if (it.scroll) return cfg.showScroll !== false;
+        return it.fixedTop ? cfg.showTop !== false : cfg.showBottom !== false;
+      });
+      var nextLaneH = Math.round(clamp(cfg.fontSize, 12, 40) * 1.52) + 3;
+      var usable = Math.max(nextLaneH, H * (clamp(cfg.area, 10, 100) / 100));
+      var nextCount = Math.max(1, Math.min(40, Math.floor(usable / nextLaneH)));
+      if (!lanes.scroll.length || nextLaneH !== laneH || nextCount !== lanes.scroll.length) {
+        var kept = active.slice();
+        var now = state.isLive ? nowMs() / 1000 : lastT;
+        buildLanes();
+        for (var a = 0; a < kept.length; a++) {
+          var it = kept[a];
+          var until = it.scroll
+            ? it.born + (W + it.w + 60) / Math.max(it.vx, 0.000001)
+            : it.born + it.hold + 0.2;
+          if (!(until > now)) continue;
+          var topEdge = it.y, bottomEdge = it.y + it.h;
+          for (var i = 0; i < lanes.scroll.length; i++) {
+            var topStart = 6 + i * laneH;
+            if (topEdge < topStart + laneH && bottomEdge > topStart) {
+              lanes.scroll[i].freeAt = Math.max(lanes.scroll[i].freeAt, until);
+              lanes.scroll[i].exitAt = Math.max(lanes.scroll[i].exitAt, until);
+              lanes.top[i].freeAt = Math.max(lanes.top[i].freeAt, until);
+            }
+            var bottomStart = H - 6 - (i + 1) * laneH;
+            if (topEdge < bottomStart + laneH && bottomEdge > bottomStart) {
+              lanes.bottom[i].freeAt = Math.max(lanes.bottom[i].freeAt, until);
+            }
+          }
+        }
+      }
+      widths.clear();
+      dirty = true;
+    }
     function setEnabled(on) {
       cfg.enabled = !!on;
       if (!on) clear(); else { dirty = true; cleared = false; }
@@ -698,13 +903,85 @@
     var canvas = el.heat;
     var ctx = canvas.getContext('2d');
     var data = null;
+    // Watched ranges are added only while frames are really playing forward.
+    // They are kept separately from the playhead: seeking never colours the gap or
+    // erases a range that has already been watched.
+    var watched = [];
+    var RANGE_GAP = 0.001;
+    var lastObserved = NaN, observedAt = 0, lastObservedRate = 1;
+    var lastPaintAt = 0;
 
-    function set(h) {
+    function heatNow() {
+      return (window.performance && typeof performance.now === 'function') ? performance.now() : Date.now();
+    }
+
+    function addRange(a, b) {
+      a = Math.max(0, a); b = Math.max(0, b);
+      if (!(b > a + 0.00001)) return false;
+      var covered = false;
+      for (var i = 0; i < watched.length; i++) {
+        if (watched[i][0] <= a + RANGE_GAP && watched[i][1] >= b - RANGE_GAP) { covered = true; break; }
+      }
+      var merged = [], cur = [a, b];
+      for (var j = 0; j < watched.length; j++) {
+        var r = watched[j];
+        if (r[1] < cur[0] - RANGE_GAP) merged.push(r);
+        else if (r[0] > cur[1] + RANGE_GAP) { merged.push(cur); cur = [r[0], r[1]]; }
+        else { cur[0] = Math.min(cur[0], r[0]); cur[1] = Math.max(cur[1], r[1]); }
+      }
+      merged.push(cur);
+      watched = merged;
+      return !covered;
+    }
+
+    function resetMark() { lastObserved = NaN; }
+
+    // Called on every animation frame, including paused/seeking frames so the
+    // baseline follows the playhead without crediting skipped time.
+    function observe(t, seeking) {
+      if (state.isLive || !(t >= 0) || !isFinite(t)) { resetMark(); return; }
+      var now = heatNow();
+      var ready = !seeking && !video.seeking && !video.paused && video.readyState >= 2 && isFinite(video.duration) && video.currentTime < video.duration;
+      if (video.ended) {
+        if (!seeking && isFinite(lastObserved)) finish();
+        resetMark();
+        return;
+      }
+      if (!ready) { lastObserved = t; observedAt = now; lastObservedRate = 1; return; }
+      var rate = Math.abs(Number(video.playbackRate));
+      if (!(rate > 0) || !isFinite(rate)) rate = 1;
+      if (isFinite(lastObserved)) {
+        var dt = t - lastObserved, wall = Math.max(0, (now - observedAt) / 1000);
+        // Normal playback advances at most playbackRate * elapsed wall time.
+        // A larger forward jump is a seek, not watched video.
+        if (dt > 0 && dt <= wall * rate + 0.3) {
+          lastObservedRate = rate;
+          if (addRange(lastObserved, t) && now - lastPaintAt >= 70) { draw(); }
+        }
+      }
+      lastObserved = t; observedAt = now; lastObservedRate = rate;
+    }
+
+    // onEnded can arrive before the next frame; account for the final stretch
+    // only when it is consistent with the elapsed playback time.
+    function finish() {
+      if (state.isLive || !isFinite(lastObserved)) return;
+      var t = Number(video.currentTime);
+      if (!(t >= 0) || !isFinite(t)) { resetMark(); return; }
+      var now = heatNow(), wall = Math.max(0, (now - observedAt) / 1000);
+      if (t > lastObserved && t - lastObserved <= wall * Math.max(1, lastObservedRate) + 0.3) addRange(lastObserved, t);
+      resetMark();
+      if (data) draw();
+    }
+
+    function set(h, keepWatched) {
       data = (h && Array.isArray(h.values) && h.values.length) ? h : null;
+      if (!keepWatched) watched = [];
+      resetMark();
       draw();
     }
 
-    function draw() {
+    function draw(progressSeconds) {
       if (!canvas) return;
       var rect = canvas.getBoundingClientRect();
       var W = Math.round(rect.width), Hh = Math.round(rect.height);
@@ -714,6 +991,7 @@
       canvas.height = Math.round(Hh * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, Hh);
+      lastPaintAt = heatNow();
       if (!data || state.isLive) return;
 
       var vals = data.values;
@@ -734,34 +1012,47 @@
       }
       if (pts.length < 2) return;
 
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (var p = 1; p < pts.length; p++) {
-        var px = pts[p - 1], cx = pts[p];
-        ctx.quadraticCurveTo(px[0], px[1], (px[0] + cx[0]) / 2, (px[1] + cx[1]) / 2);
+      function paintArea(color) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (var p = 1; p < pts.length; p++) {
+          var px = pts[p - 1], cx = pts[p];
+          ctx.quadraticCurveTo(px[0], px[1], (px[0] + cx[0]) / 2, (px[1] + cx[1]) / 2);
+        }
+        ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+        ctx.lineTo(W, Hh);
+        ctx.lineTo(0, Hh);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
       }
-      ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-      ctx.strokeStyle = 'rgba(251,114,153,0.82)';
-      ctx.lineWidth = 1.4;
-      ctx.lineJoin = 'round';
-      ctx.shadowColor = 'rgba(251,114,153,0.5)';
-      ctx.shadowBlur = 6;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
 
-      ctx.lineTo(W, Hh);
-      ctx.lineTo(0, Hh);
-      ctx.closePath();
-      var grad = ctx.createLinearGradient(0, 0, 0, Hh);
-      grad.addColorStop(0, 'rgba(251,114,153,0.17)');
-      grad.addColorStop(0.6, 'rgba(251,114,153,0.05)');
-      grad.addColorStop(1, 'rgba(251,114,153,0)');
-      ctx.fillStyle = grad;
-      ctx.fill();
+      // Bilibili's energy graph is a flat, evenly translucent silhouette (not a
+      // bright outlined curve over a fading gradient). Its colours are white for
+      // the unplayed area and the theme pink for genuinely watched intervals.
+      // Keep the whole silhouette at one raised opacity; no stroke, glow or fade.
+      paintArea('rgba(255,255,255,0.44)');
+      if (watched.length) {
+        ctx.save();
+        ctx.beginPath();
+        var any = false;
+        for (var w = 0; w < watched.length; w++) {
+          var x1 = clamp(watched[w][0] / dur, 0, 1) * W;
+          var x2 = clamp(watched[w][1] / dur, 0, 1) * W;
+          if (x2 - x1 > 0.01) { ctx.rect(x1, 0, x2 - x1, Hh); any = true; }
+        }
+        if (!any) { ctx.restore(); return; }
+        ctx.clip();
+        // Replace, rather than stack on top of, the white base in watched spans.
+        // This matches the official flat pink overlay and avoids a milky cast.
+        ctx.clearRect(0, 0, W, Hh);
+        paintArea('rgba(251,114,153,0.56)');
+        ctx.restore();
+      }
     }
 
-    function clear() { data = null; draw(); }
-    return { set: set, draw: draw, clear: clear };
+    function clear() { data = null; watched = []; resetMark(); draw(); }
+    return { set: set, draw: draw, clear: clear, observe: observe, resetMark: resetMark, finish: finish };
   })();
 
   /* ---- 6. storyboard hover preview -------------------------------------- */
@@ -852,6 +1143,8 @@
   }
 
   function teardownMedia() {
+    cancelSeekWait();
+    SpeedMeter.stop();
     state.teardownAt = nowMs();
     var d = media.dash;
     media.dash = null;
@@ -876,6 +1169,7 @@
   function setupSource() {
     if (!state.url) { fail('缺少播放地址'); return; }
     setBuffering(true, '加载中…');
+    SpeedMeter.begin(state.kind);
     try {
       if (state.kind === 'flv') setupFlv();
       else if (state.kind === 'hls') setupHls();
@@ -900,10 +1194,11 @@
       });
     } catch (e) { /* older dashjs builds */ }
     p.initialize(video, null, auto);
+    SpeedMeter.useDash(p);
 
     var ev = dashjs.MediaPlayer.events;
     if (ev) {
-      if (ev.ERROR) p.on(ev.ERROR, onDashError);
+      if (ev.ERROR) p.on(ev.ERROR, function (e) { onDashError(e, p); });
       if (ev.PLAYBACK_WAITING) p.on(ev.PLAYBACK_WAITING, function () { setBuffering(true); });
       if (ev.PLAYBACK_PLAYING) p.on(ev.PLAYBACK_PLAYING, function () { setBuffering(false); clearStallWatchdog(); });
       if (ev.PLAYBACK_PAUSED) p.on(ev.PLAYBACK_PAUSED, function () { sendState(true); });
@@ -914,13 +1209,25 @@
     p.attachSource(state.url);
   }
 
-  function onDashError(e) {
+  function onDashError(e, source) {
+    /* A torn-down instance can emit a late error after the next video loaded. */
+    if (source && media.dash !== source) return;
     var err = (e && e.error) ? e.error : {};
     var msg = err.message || err.error || (typeof e.error === 'string' ? e.error : '');
     if (typeof msg !== 'string') msg = msg ? String(msg) : '';
     // Keep technical details (including signed stream URLs) in the dev console,
     // and show the viewer an actionable message instead.
     if (msg) warn('dash error:', msg, e);
+    if ((!state.loaded || state.resumeSeekPending) && state.recoveries < 2 && !state.retryScheduled) {
+      state.recoveries += 1;
+      state.retryScheduled = true;
+      toast('视频连接中断，正在重试…');
+      setTimeout(function () {
+        state.retryScheduled = false;
+        retry();
+      }, 450);
+      return;
+    }
     fail('视频加载失败，请检查网络后重试');
   }
 
@@ -949,7 +1256,9 @@
     }
     if (ev && ev.MEDIA_INFO) p.on(ev.MEDIA_INFO, function () { setBuffering(false); });
     if (ev && ev.STATISTICS_INFO) {
-      p.on(ev.STATISTICS_INFO, function (info) { if (info && info.speed > 0) clearStallWatchdog(); });
+      p.on(ev.STATISTICS_INFO, function (info) {
+        if (info && info.speed > 0) { clearStallWatchdog(); SpeedMeter.reportFlv(info.speed); }
+      });
     }
     p.load();
     maybeAutoStart();
@@ -963,6 +1272,7 @@
   }
 
   function maybeAutoStart() {
+    if (state.resumeSeekPending) return;
     if (!state.autoPlayPending) return;
     state.autoPlayPending = false;
     state.autoStarted = true;
@@ -971,9 +1281,181 @@
       p.catch(function (err) {
         log('autoplay rejected', err && err.name);
         state.autoStarted = false;
+        dismissBoot();
         if (state.loaded) showCenterPlay(true);
       });
     }
+  }
+
+  /* The native host keeps its web view hidden behind a loading gate until this
+     event. Reveal it as soon as the native entry surface has painted: from then on
+     that surface (not an opaque native overlay above AwAUI) owns every loading state. */
+  var presentTimer = 0;
+  var firstFrameCallback = 0;
+  /* Continue the AwAUI entry spinner's angle rather than starting this one at 12 o'clock.
+     Drive the native ring from the same 850 ms turn referenced to the wall clock. */
+  var bootSpinner = el.boot ? el.boot.querySelector('.spinner') : null;
+  var bootSpinShown = true;
+  function syncBootSpinner() {
+    if (!bootSpinner || !el.boot) return;
+    var visible = !el.boot.hidden;
+    if (visible) {
+      var phase = Date.now() % 850;
+      bootSpinner.style.transform = 'rotate(' + (phase * 360 / 850).toFixed(2) + 'deg)';
+    }
+    if (visible !== bootSpinShown) {
+      bootSpinShown = visible;
+      bootSpinner.style.visibility = visible ? '' : 'hidden';
+    }
+  }
+  syncBootSpinner();
+  function schedulePresent(mode, delay) {
+    if (presentTimer) clearTimeout(presentTimer);
+    var token = state.loadToken;
+    presentTimer = setTimeout(function () {
+      presentTimer = 0;
+      if (token !== state.loadToken || (mode !== 'boot' && !state.loaded) || state.error) return;
+      Bridge.send('present', { mode: mode });
+    }, delay);
+  }
+  /* Once the first real frame is on screen, the old translucent loading layer must not
+     resurface underneath it when `playing` races the frame callback or DASH emits a
+     transient wait during startup. It stays suppressed until the stream genuinely stalls. */
+  var bufferUiTimer = 0;
+  var BUFFER_UI_DELAY = 320;
+  var STARTUP_GRACE_MS = 1400;
+  var SEEK_UI_MIN_MS = 180;
+  var seekWaitToken = 0, seekWaitTimer = 0, seekFallbackTimer = 0;
+  var seekWaitActive = false, seekWaitObserved = false, seekWaitPresented = false;
+  var seekWaitShownAt = 0;
+  var seekGestureOrigin = 0;
+  /* Seek loading is tied to the user jump, not the debounced stall loader. It is
+     visible immediately, survives seeked/canplay/playing, and retires once the
+     destination frame has been presented (or the seeked fallback settles). */
+  function clearSeekWaitTimers() {
+    if (seekWaitTimer) { clearTimeout(seekWaitTimer); seekWaitTimer = 0; }
+    if (seekFallbackTimer) { clearTimeout(seekFallbackTimer); seekFallbackTimer = 0; }
+  }
+  function cancelSeekWait() {
+    seekWaitToken += 1;
+    seekWaitActive = false;
+    el.stage.classList.remove('seek-loading');
+    seekWaitObserved = false;
+    seekWaitPresented = false;
+    clearSeekWaitTimers();
+  }
+  function beginSeekWait() {
+    if (!state.loaded || state.isLive || state.error || (el.boot && !el.boot.hidden)) return 0;
+    clearSeekWaitTimers();
+    if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
+    seekWaitToken += 1;
+    seekWaitActive = true;
+    seekWaitObserved = false;
+    seekWaitPresented = false;
+    seekWaitShownAt = nowMs();
+    state.buffering = false;
+    clearStallWatchdog();
+    el.loading.classList.add('seek-loading');
+    el.stage.classList.add('seek-loading');
+    el.loadingText.textContent = '跳转中…';
+    el.loading.hidden = false;
+    SpeedMeter.sync();
+    var token = seekWaitToken;
+    // Paused or already-buffered seeks may not deliver a fresh frame callback.
+    // Keep the spinner while WebKit is still seeking, then retire it safely.
+    function seatFallback(delay) {
+      seekFallbackTimer = setTimeout(function () {
+        seekFallbackTimer = 0;
+        if (token !== seekWaitToken || !seekWaitActive) return;
+        if (video.seeking) { seatFallback(250); return; }
+        seekWaitObserved = true;
+        seekWaitPresented = true;
+        settleSeekWait(token);
+      }, delay);
+    }
+    seatFallback(900);
+    return seekWaitToken;
+  }
+  function armSeekWaitFrame(token) {
+    if (!token || token !== seekWaitToken || !seekWaitActive) return;
+    if (typeof video.requestVideoFrameCallback !== 'function') return;
+    video.requestVideoFrameCallback(function () {
+      if (token !== seekWaitToken || !seekWaitActive) return;
+      // A freshly presented destination frame supersedes the transient stall.
+      seekWaitObserved = true;
+      seekWaitPresented = true;
+      state.buffering = false;
+      clearStallWatchdog();
+      settleSeekWait(token);
+    });
+  }
+  function onSeekWaitSeeked() {
+    if (!seekWaitActive) return;
+    var token = seekWaitToken;
+    seekWaitObserved = true;
+    if (typeof video.requestVideoFrameCallback !== 'function') seekWaitPresented = true;
+    if (!seekWaitPresented && !seekFallbackTimer) {
+      // WebKit normally delivers rVFC right after seeked; do not strand the
+      // spinner if a paused/audio-only destination never produces one.
+      seekFallbackTimer = setTimeout(function () {
+        seekFallbackTimer = 0;
+        if (token !== seekWaitToken || !seekWaitActive || seekWaitPresented) return;
+        seekWaitPresented = true;
+        settleSeekWait(token);
+      }, 320);
+    }
+    settleSeekWait(token);
+  }
+  function settleSeekWait(token) {
+    if (token !== seekWaitToken || !seekWaitActive || !seekWaitObserved || !seekWaitPresented) return;
+    if (seekWaitTimer) return;
+    var remain = SEEK_UI_MIN_MS - Math.max(0, nowMs() - seekWaitShownAt);
+    if (remain > 0) {
+      seekWaitTimer = setTimeout(function () {
+        seekWaitTimer = 0;
+        finishSeekWait(token);
+      }, remain);
+      return;
+    }
+    finishSeekWait(token);
+  }
+  function finishSeekWait(token) {
+    if (token !== seekWaitToken || !seekWaitActive) return;
+    seekWaitActive = false;
+    clearSeekWaitTimers();
+    el.stage.classList.remove('seek-loading');
+    el.loading.classList.remove('seek-loading');
+    if (!state.buffering) {
+      el.loading.hidden = true;
+    }
+    SpeedMeter.sync();
+  }
+  function dismissBoot() {
+    if (el.boot) el.boot.hidden = true;
+    syncBootSpinner();
+    cancelSeekWait();
+    if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
+    el.loading.hidden = true;
+    el.loading.classList.remove('seek-loading');
+    state.buffering = false;
+    state.startedAt = nowMs();
+    clearStallWatchdog();
+    SpeedMeter.sync();
+  }
+  /* A decoded frame is not necessarily a painted one (especially across the native
+     view reveal). Wait for WebKit to hand a real frame to the compositor before
+     lifting the entry surface, so the viewer sees one direct gate -> picture swap. */
+  function armFirstFrame(token) {
+    if (typeof video.requestVideoFrameCallback !== 'function') return;
+    firstFrameCallback = video.requestVideoFrameCallback(function () {
+      firstFrameCallback = 0;
+      if (token !== state.loadToken || state.error) return;
+      if (state.settings.autoPlay && video.paused && state.loadToken === token) {
+        armFirstFrame(token);
+        return;
+      }
+      dismissBoot();
+    });
   }
 
   /* stall watchdog: nudge recovery when the buffer stops growing */
@@ -1008,11 +1490,17 @@
   function pause() { try { video.pause(); } catch (e) { /* noop */ } }
   function toggle() { if (video.paused || video.ended) play(); else pause(); }
 
-  function commitSeek(t) {
+  function commitSeek(t, forceWait) {
     var d = mediaDuration();
     if (d > 0) t = clamp(t, 0, Math.max(0, d - 0.08));
     else t = Math.max(0, t);
-    try { video.currentTime = t; } catch (e) { /* noop */ }
+    var here = isFinite(video.currentTime) ? video.currentTime : 0;
+    // Pointer seeking already wrote currentTime while dragging, so the final
+    // release must still own the loading surface when the destination changed.
+    var waitToken = (forceWait || Math.abs(here - t) > 0.05) ? beginSeekWait() : 0;
+    try { video.currentTime = t; } catch (e) { if (waitToken) cancelSeekWait(); }
+    if (waitToken) armSeekWaitFrame(waitToken);
+    Heat.resetMark();
     Danmaku.seekTo(t);
     paintProgress(t, d);
     sendState(true);
@@ -1173,12 +1661,31 @@
 
     var wasLive = state.isLive;
     var previousRoomId = state.roomId;
+    // A quality switch reloads the same video; keep what was already watched.
+    var keepHeatProgress = state.switching && !state.isLive;
     teardownMedia();
     hideError();
     hidePreview();
+    try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
+    // Every load (including another video opened from the same host) starts on the
+    // opaque boot surface, never on the legacy translucent loading overlay.
+    state.startedAt = 0;
+    state.buffering = false;
+    cancelSeekWait();
+    el.loading.hidden = true;
+    el.loading.classList.remove('seek-loading');
+    if (el.boot) el.boot.hidden = false;
+    setBuffering(true, '加载中…');
     closePops();
     state.switching = false;
     state.loaded = false;
+    state.resumeSeekPending = false;
+    state.retryScheduled = false;
+    state.loadToken += 1;
+    if (firstFrameCallback && typeof video.cancelVideoFrameCallback === 'function') {
+      video.cancelVideoFrameCallback(firstFrameCallback);
+      firstFrameCallback = 0;
+    }
     state.viewerCount = 0;
     renderViewerCount();
     state.error = null;
@@ -1214,7 +1721,7 @@
         state.qualities.push({ qn: num(q.qn, 0), desc: String(q.desc == null ? q.qn : q.desc) });
       }
     }
-    state.qn = num(p.currentQn, 0);
+    state.qn = resolveQuality(num(p.currentQn, 0), state.qualities);
     if (p.settings && typeof p.settings === 'object') applySettings(p.settings, true);
 
     el.title.textContent = state.title || '视频';
@@ -1235,7 +1742,7 @@
     Danmaku.load(state.danmakuList);
     Danmaku.setEnabled(state.settings.danmaku.enabled);
 
-    Heat.set(state.heat);
+    Heat.set(state.heat, keepHeatProgress);
     renderTicks();
     renderQualities();
     renderSpeeds();
@@ -1254,6 +1761,11 @@
     sendState(true);
 
     if (!state.url) { fail('缺少播放地址'); return; }
+    if (el.boot) {
+      el.bootText.textContent = state.isLive ? '正在连接直播间…' : '正在加载视频…';
+      schedulePresent('boot', 40);
+    }
+    armFirstFrame(state.loadToken);
     setupSource();
 
     if (DEBUG) {
@@ -1328,6 +1840,8 @@
         else if (value && typeof value === 'object') Danmaku.pushLive(value);
         break;
       case 'live-superchat': LiveSuperChat.push(value); break;
+      // Panels belong to the player surface; a press anywhere in the host shell dismisses them.
+      case 'dismiss-popovers': closePops(); return;
       // An audience refresh is passive: return before wake() so it never brings
       // back hidden controls. The chip lives in the topbar and fades with it.
       case 'viewer-count': setViewerCount(value); return;
@@ -1427,6 +1941,7 @@
       el.playedFill.style.width = pct.toFixed(3) + '%';
       el.seekThumb.style.left = pct.toFixed(3) + '%';
       el.seekArea.setAttribute('aria-valuenow', String(Math.round(pct)));
+      Heat.draw(t, d);
       lastPct = pct;
     }
     var label = fmtTime(t);
@@ -1465,13 +1980,39 @@
 
   function setBuffering(on, text) {
     state.buffering = !!on;
+    if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
     if (on) {
+      if (seekWaitActive) {
+        if (!video.paused) armStallWatchdog();
+        return;
+      }
       if (text) el.loadingText.textContent = text;
-      el.loading.hidden = false;
+      var bootVisible = !!(el.boot && !el.boot.hidden);
+      if (!bootVisible && el.loading.hidden) {
+        // Debounce ordinary waits. Right after the first frame, wait out the startup
+        // grace period first so the entry surface only ever hands over to real video.
+        var delay = BUFFER_UI_DELAY;
+        if (state.startedAt > 0) {
+          var sinceFirst = nowMs() - state.startedAt;
+          if (sinceFirst < STARTUP_GRACE_MS) delay = Math.max(delay, STARTUP_GRACE_MS - sinceFirst);
+        }
+        var token = state.loadToken;
+        bufferUiTimer = setTimeout(function () {
+          bufferUiTimer = 0;
+          if (token !== state.loadToken || !state.buffering) return;
+          if (el.boot && !el.boot.hidden) return;
+          el.loading.hidden = false;
+          SpeedMeter.sync();
+        }, delay);
+      }
       if (!video.paused) armStallWatchdog();
     } else {
-      el.loading.hidden = true;
+      if (!seekWaitActive) {
+        el.loading.hidden = true;
+        el.loading.classList.remove('seek-loading');
+      }
       clearStallWatchdog();
+      SpeedMeter.sync();
     }
   }
 
@@ -1479,7 +2020,11 @@
     var msg = message || '播放失败';
     state.error = msg;
     state.buffering = false;
+    cancelSeekWait();
+    dismissBoot();
     el.loading.hidden = true;
+    el.loading.classList.remove('seek-loading');
+    SpeedMeter.stop();
     clearStallWatchdog();
     el.errorMsg.textContent = msg;
     el.errorOverlay.hidden = false;
@@ -1493,11 +2038,13 @@
 
   function retry() {
     if (!state.url) { fail('缺少播放地址'); return; }
-    var at = isFinite(video.currentTime) ? video.currentTime : state.startTime;
+    var at = state.pendingStart > 0 ? state.pendingStart
+      : (isFinite(video.currentTime) ? video.currentTime : state.startTime);
     var wasPlaying = !video.paused;
     hideError();
     teardownMedia();
     state.loaded = false;
+    state.resumeSeekPending = false;
     state.pendingStart = Math.max(0, at);
     state.autoPlayPending = wasPlaying || !!state.settings.autoPlay;
     state.autoStarted = false;
@@ -1519,7 +2066,13 @@
     el.muteBtn.setAttribute('aria-pressed', String(muted));
   }
 
-  function updateRateUI() { el.settingsBtn.title = '播放设置 · ' + rateLabel(state.rate) + 'x'; }
+  function updateRateUI() {
+    if (!el.rateBtn) return;
+    var label = rateLabel(state.rate) + 'x';
+    el.rateBtn.textContent = label;
+    el.rateBtn.title = '播放倍速 · ' + label;
+    el.rateBtn.setAttribute('aria-label', '播放倍速 ' + label);
+  }
 
   function syncDmControls() {
     var d = state.settings.danmaku;
@@ -1527,6 +2080,11 @@
     el.dmBtn.classList.toggle('on', !!d.enabled);
     el.dmBtn.classList.toggle('off', !d.enabled);
     el.dmBtn.setAttribute('aria-pressed', String(!!d.enabled));
+    markDmToggle(el.dmShowScroll, d.showScroll !== false, 'aria-pressed');
+    markDmToggle(el.dmShowTop, d.showTop !== false, 'aria-pressed');
+    markDmToggle(el.dmShowBottom, d.showBottom !== false, 'aria-pressed');
+    markDmToggle(el.dmBold, !!d.bold, 'aria-checked');
+    markDmToggle(el.dmMerge, d.mergeSame !== false, 'aria-checked');
 
     var op = Math.round(d.opacity * 100);
     el.dmOpacity.value = String(op);
@@ -1540,6 +2098,42 @@
     el.dmSpeed.value = String(Math.round(d.speed));
     el.dmSpeed.style.setProperty('--fill', Math.round(((d.speed - 1) / 9) * 100) + '%');
     el.dmSpeedVal.textContent = String(Math.round(d.speed));
+
+    var dens = Math.round(clamp(num(d.density, 75), 0, 100));
+    el.dmDensity.value = String(dens);
+    el.dmDensity.style.setProperty('--fill', dens + '%');
+    el.dmDensityVal.textContent = dens + '%';
+
+    var area = Math.round(clamp(num(d.area, 60), 20, 100));
+    el.dmArea.value = String(area);
+    el.dmArea.style.setProperty('--fill', Math.round(((area - 20) / 80) * 100) + '%');
+    el.dmAreaVal.textContent = area + '%';
+
+    // The native settings model stores stroke as an integer.
+    var stroke = Math.round(clamp(num(d.stroke, 2), 0, 4));
+    el.dmStroke.value = String(stroke);
+    el.dmStroke.style.setProperty('--fill', Math.round((stroke / 4) * 100) + '%');
+    el.dmStrokeVal.textContent = String(stroke);
+  }
+
+  /* Advanced danmaku settings live inside this popup: no native modal or settings-page visit. */
+  function markDmToggle(btn, on, attribute) {
+    if (!btn) return;
+    btn.setAttribute(attribute, String(!!on));
+    btn.classList.toggle('on', !!on);
+  }
+
+  function setDmExpanded(open) {
+    if (!el.dmPop || !el.dmAdvanced || !el.dmMore) return;
+    var yes = !!open;
+    el.dmAdvanced.hidden = !yes;
+    el.dmPop.classList.toggle('expanded', yes);
+    el.dmMore.setAttribute('aria-expanded', String(yes));
+    if (el.dmMoreLabel) el.dmMoreLabel.textContent = yes ? '收起设置' : '更多设置';
+    if (!yes) {
+      var body = el.dmPop.querySelector('.pop-body');
+      if (body) body.scrollTop = 0;
+    }
   }
 
   function renderSpeeds() {
@@ -1553,9 +2147,26 @@
       b.className = 'opt' + (active ? ' active' : '');
       b.textContent = rateLabel(s) + 'x';
       b.setAttribute('aria-pressed', String(active));
-      b.addEventListener('click', function () { setRate(s, true); closePops(); wake(); });
+      // Choosing rerenders this list; stop the click before its detached target can
+      // look like a backdrop to the frame click-to-pause handler.
+      b.addEventListener('click', function (e) { if (e) e.stopPropagation(); setRate(s, true); closePops(); wake(); });
       el.speedList.appendChild(b);
     });
+  }
+
+  /* The server may fall back when the saved request is not offered for this video
+     (for example a higher tier on a different upload). Show the selected entry
+     that actually belongs to this quality list rather than an unmatched id. */
+  function resolveQuality(qn, list) {
+    if (!list || !list.length) return qn;
+    var i;
+    for (i = 0; i < list.length; i++) if (list[i].qn === qn) return qn;
+    var best = list[0];
+    if (!(qn > 0)) return best.qn;
+    for (i = 1; i < list.length; i++) {
+      if (Math.abs(list[i].qn - qn) < Math.abs(best.qn - qn)) best = list[i];
+    }
+    return best.qn;
   }
 
   function renderQualities() {
@@ -1571,18 +2182,29 @@
       b.type = 'button';
       b.className = 'opt' + (active ? ' active' : '');
       b.setAttribute('aria-pressed', String(active));
+      var main = document.createElement('span');
+      main.className = 'opt-main';
       var label = document.createElement('span');
-      label.textContent = q.desc || ('画质 ' + q.qn);
-      var tag = document.createElement('span');
-      tag.className = 'opt-qn';
-      tag.textContent = String(q.qn);
-      b.appendChild(label);
-      b.appendChild(tag);
+      label.className = 'opt-name';
+      label.textContent = q.desc || '画质';
+      main.appendChild(label);
+      if (Object.prototype.hasOwnProperty.call(VIP_QUALITIES, q.qn)) {
+        var vip = document.createElement('span');
+        vip.className = 'opt-vip';
+        vip.textContent = '大会员';
+        main.appendChild(vip);
+      }
+      b.appendChild(main);
       b.insertAdjacentHTML('beforeend', CHECK_SVG);
-      b.addEventListener('click', function () { requestQuality(q.qn); });
+      b.addEventListener('click', function (e) { if (e) e.stopPropagation(); requestQuality(q.qn); });
       el.qualityList.appendChild(b);
     });
-    el.qualityHint.textContent = currentDesc || '';
+    if (el.qualityBtn) {
+      var qualityLabel = currentDesc || '画质';
+      el.qualityBtn.textContent = qualityLabel;
+      el.qualityBtn.title = currentDesc ? '播放画质 · ' + currentDesc : '播放画质';
+      el.qualityBtn.setAttribute('aria-label', currentDesc ? '播放画质 ' + currentDesc : '播放画质');
+    }
   }
 
   function renderTicks() {
@@ -1691,8 +2313,9 @@
   var liveChromeRevealed = false;
 
   function anyPopoverOpen() {
-    return (el.settingsPop && el.settingsPop.classList.contains('open')) ||
-      (el.dmPop && el.dmPop.classList.contains('open'));
+    return [el.qualityPop, el.ratePop, el.dmPop].some(function (p) {
+      return !!(p && p.classList.contains('open'));
+    });
   }
 
   function wake() {
@@ -1756,27 +2379,36 @@
   }
 
   function openPop(which) {
-    if (which === 'settings' && state.isLive) return;
-    var pop = which === 'settings' ? el.settingsPop : el.dmPop;
-    var btn = which === 'settings' ? el.settingsBtn : el.dmSettingsBtn;
+    // Playback quality and speed are independent dialogs. Only one is shown at a time.
+    if (state.isLive && which !== 'dm') return;
+    var pop = which === 'rate' ? el.ratePop : (which === 'quality' ? el.qualityPop : el.dmPop);
+    var btn = which === 'rate' ? el.rateBtn : (which === 'quality' ? el.qualityBtn : el.dmSettingsBtn);
+    if (!pop || !btn) return;
     var willOpen = !pop.classList.contains('open');
     closePops();
     if (!willOpen) return;
-    if (which === 'settings') { renderSpeeds(); renderQualities(); } else syncDmControls();
+    if (which === 'rate') renderSpeeds();
+    else if (which === 'quality') renderQualities();
+    else { setDmExpanded(false); syncDmControls(); }
     pop.classList.add('open');
     pop.setAttribute('aria-hidden', 'false');
     btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('on');
     wake();
   }
 
   function closePops() {
-    [el.settingsPop, el.dmPop].forEach(function (p) {
+    [el.qualityPop, el.ratePop, el.dmPop].forEach(function (p) {
       if (!p) return;
       p.classList.remove('open');
       p.setAttribute('aria-hidden', 'true');
     });
-    if (el.settingsBtn) el.settingsBtn.setAttribute('aria-expanded', 'false');
-    if (el.dmSettingsBtn) el.dmSettingsBtn.setAttribute('aria-expanded', 'false');
+    [el.qualityBtn, el.rateBtn, el.dmSettingsBtn].forEach(function (b) {
+      if (!b) return;
+      b.setAttribute('aria-expanded', 'false');
+      b.classList.remove('on');
+    });
+    setDmExpanded(false);
   }
 
   var layoutRaf = 0;
@@ -1841,20 +2473,37 @@
     if (isFinite(video.duration) && video.duration > 0) state.duration = video.duration;
     updateDurationUI();
     renderTicks();
+    var resumeSeek = false;
     if (state.pendingStart > 0.2) {
       var d = mediaDuration();
       var target = d > 0 ? Math.min(state.pendingStart, Math.max(0, d - 0.15)) : state.pendingStart;
       try { video.currentTime = target; } catch (e) { /* noop */ }
+      Heat.resetMark();
       state.pendingStart = 0;
+      resumeSeek = true;
     }
     try { video.volume = state.settings.volume; } catch (e) { /* noop */ }
     try { video.muted = !!state.settings.muted; } catch (e) { /* noop */ }
     try { video.playbackRate = state.rate; } catch (e) { /* noop */ }
     Danmaku.resize();
-    setBuffering(false);
     updateTransportUI();
     updateVolumeUI();
-    maybeAutoStart();
+    if (resumeSeek) {
+      /* Keep the loading surface over the first frame until DASH reaches the
+         stored position, otherwise entry flashes 0:00 before jumping. */
+      state.resumeSeekPending = true;
+      setBuffering(true, '定位到上次播放位置…');
+      var seekToken = state.loadToken;
+      setTimeout(function () {
+        if (seekToken !== state.loadToken || !state.resumeSeekPending) return;
+        state.resumeSeekPending = false;
+        setBuffering(false);
+        maybeAutoStart();
+      }, 4000);
+    } else {
+      setBuffering(false);
+      maybeAutoStart();
+    }
     sendState(true);
     Heat.draw();
   }
@@ -1870,6 +2519,7 @@
 
   function onPause() {
     state.playing = false;
+    Heat.finish();
     updateTransportUI();
     updateVolumeUI();
     sendState(true);
@@ -1878,6 +2528,7 @@
 
   function onEnded() {
     state.playing = false;
+    Heat.finish();
     updateTransportUI();
     showCenterPlay(true);
     Bridge.send('ended');
@@ -1920,9 +2571,27 @@
       setBuffering(false);
       if (state.autoPlayPending) maybeAutoStart();
     });
-    video.addEventListener('playing', function () { setBuffering(false); clearStallWatchdog(); });
+    video.addEventListener('playing', function () {
+      setBuffering(false);
+      clearStallWatchdog();
+      /* Older WebKit without frame callbacks: give the visible renderer time to
+         present its first frame behind the entry surface. */
+      if (typeof video.requestVideoFrameCallback !== 'function') {
+        var token = state.loadToken;
+        setTimeout(function () { if (token === state.loadToken) dismissBoot(); }, 280);
+      }
+    });
     video.addEventListener('seeking', function () { Danmaku.seekTo(video.currentTime || 0); });
-    video.addEventListener('seeked', function () { Danmaku.seekTo(video.currentTime || 0); sendState(true); });
+    video.addEventListener('seeked', function () {
+      if (state.resumeSeekPending) {
+        state.resumeSeekPending = false;
+        setBuffering(false);
+        maybeAutoStart();
+      }
+      onSeekWaitSeeked();
+      Danmaku.seekTo(video.currentTime || 0);
+      sendState(true);
+    });
     video.addEventListener('volumechange', function () {
       state.volume = video.volume;
       state.muted = video.muted;
@@ -1935,7 +2604,12 @@
       sendState();
     });
     video.addEventListener('resize', scheduleLayout);
-    video.addEventListener('loadeddata', function () { setBuffering(false); });
+    video.addEventListener('loadeddata', function () {
+      setBuffering(false);
+      // With autoplay off no frame callback is expected. Lift the entry gate
+      // after giving the native paused poster a moment to render.
+      if (!state.settings.autoPlay && state.loaded) dismissBoot();
+    });
   }
 
   /* ---- 13. controls ------------------------------------------------------ */
@@ -1952,6 +2626,8 @@
     if (state.isLive || !state.loaded) return;
     if (typeof e.button === 'number' && e.button !== 0) return;
     state.seeking = true;
+    seekGestureOrigin = isFinite(video.currentTime) ? video.currentTime : 0;
+    Heat.resetMark();
     el.stage.classList.add('seeking');
     try { el.seekArea.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     onSeekMove(e);
@@ -1983,7 +2659,7 @@
     try { el.seekArea.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
     var t = state.seekTarget;
     state.seekTarget = null;
-    if (isFinite(t)) commitSeek(t);
+    if (isFinite(t)) commitSeek(t, Math.abs(t - seekGestureOrigin) > 0.05);
     hidePreview();
     sendState(true);
     wake();
@@ -2021,7 +2697,8 @@
       wake();
     });
     el.dmSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('dm'); });
-    el.settingsBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('settings'); });
+    el.qualityBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('quality'); });
+    el.rateBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('rate'); });
 
     el.theaterBtn.addEventListener('click', function () { setTheater(); });
     el.fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); });
@@ -2067,14 +2744,66 @@
     });
 
     el.dmMore.addEventListener('click', function () {
-      Bridge.send('open-danmaku-settings');
-      closePops();
+      var opening = !el.dmPop.classList.contains('expanded');
+      setDmExpanded(opening);
+      if (opening) syncDmControls();
+      wake();
     });
 
+    el.dmDensity.addEventListener('input', function () {
+      var v = Math.round(clamp(num(el.dmDensity.value, 75), 0, 100));
+      state.settings.danmaku.density = v;
+      el.dmDensity.style.setProperty('--fill', v + '%');
+      el.dmDensityVal.textContent = v + '%';
+      Danmaku.refresh();
+      queueDanmakuSettings();
+    });
+    el.dmArea.addEventListener('input', function () {
+      var v = Math.round(clamp(num(el.dmArea.value, 60), 20, 100));
+      state.settings.danmaku.area = v;
+      el.dmArea.style.setProperty('--fill', Math.round(((v - 20) / 80) * 100) + '%');
+      el.dmAreaVal.textContent = v + '%';
+      Danmaku.refresh();
+      queueDanmakuSettings();
+    });
+    el.dmStroke.addEventListener('input', function () {
+      var v = Math.round(clamp(num(el.dmStroke.value, 2), 0, 4));
+      state.settings.danmaku.stroke = v;
+      el.dmStroke.style.setProperty('--fill', Math.round((v / 4) * 100) + '%');
+      el.dmStrokeVal.textContent = String(v);
+      Danmaku.refresh();
+      queueDanmakuSettings();
+    });
+
+    function toggleDmChoice(btn, key) {
+      if (!btn) return;
+      var d = state.settings.danmaku;
+      d[key] = !d[key];
+      markDmToggle(btn, d[key], btn.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed');
+      Danmaku.refresh();
+      queueDanmakuSettings();
+      wake();
+    }
+    [
+      [el.dmShowScroll, 'showScroll'], [el.dmShowTop, 'showTop'], [el.dmShowBottom, 'showBottom'],
+      [el.dmBold, 'bold'], [el.dmMerge, 'mergeSame'],
+    ].forEach(function (pair) {
+      if (pair[0]) pair[0].addEventListener('click', function () { toggleDmChoice(pair[0], pair[1]); });
+    });
+
+    var suppressFrameClickAt = 0;
     el.frame.addEventListener('click', function (e) {
-      var t = e.target;
-      if (t && t.closest && t.closest('.controls, .popover, .center-play, .skip-pill, .error-overlay, .loading')) return;
+      // composedPath is captured at dispatch and still contains a panel whose
+      // option button was replaced during its own click handler.
+      var path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+      for (var pi = 0; pi < path.length; pi++) {
+        var node = path[pi];
+        if (node && node.classList && (node.classList.contains('controls') || node.classList.contains('popover')
+          || node.classList.contains('center-play') || node.classList.contains('skip-pill')
+          || node.classList.contains('error-overlay') || node.classList.contains('loading'))) return;
+      }
       if (anyPopoverOpen()) { closePops(); return; }
+      if (suppressFrameClickAt && nowMs() - suppressFrameClickAt < 450) { suppressFrameClickAt = 0; return; }
       if (!state.loaded) return;
       toggle();
       wake();
@@ -2083,8 +2812,13 @@
     document.addEventListener('pointerdown', function (e) {
       if (!anyPopoverOpen()) return;
       var t = e.target;
-      if (t && t.closest && (t.closest('.popover') || t.closest('#settings-btn') || t.closest('#dm-settings-btn'))) return;
+      if (t && t.closest && (t.closest('.popover') || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn'))) return;
       closePops();
+      // The press that dismissed a panel over the video must only dismiss it,
+      // not fall through as a click-to-pause on the player surface.
+      if (!(t && t.closest && t.closest('.controls, .center-play, .skip-pill, .error-overlay, .loading'))) {
+        suppressFrameClickAt = nowMs();
+      }
     }, true);
 
     el.frame.addEventListener('pointermove', function (e) {
@@ -2143,10 +2877,14 @@
 
   function loop() {
     rafId = requestAnimationFrame(loop);
+    syncBootSpinner();
     var t = video.currentTime || 0;
     if (!state.loaded) { Danmaku.tick(t, false); return; }
     var d = mediaDuration();
-    if (!state.isLive && d > 0 && !state.seeking) paintProgress(t, d);
+    if (!state.isLive && d > 0) {
+      Heat.observe(t, state.seeking);
+      if (!state.seeking) paintProgress(t, d);
+    }
     var n = nowMs();
     if (n - assistTickAt > 200) { assistTickAt = n; updateAssist(t); }
     Danmaku.tick(t, !video.paused && !state.seeking);
@@ -2155,6 +2893,9 @@
 
   function destroy() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (presentTimer) { clearTimeout(presentTimer); presentTimer = 0; }
+    if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
+    cancelSeekWait();
     clearStallWatchdog();
     teardownMedia();
     Danmaku.clear();
@@ -2164,6 +2905,7 @@
     state.viewerCount = 0;
     renderViewerCount();
     el.loading.hidden = true;
+    el.loading.classList.remove('seek-loading');
     showCenterPlay(false);
     hidePreview();
     closePops();
@@ -2184,6 +2926,10 @@
     window.addEventListener('resize', function () { scheduleLayout(); sendState(); });
 
     document.addEventListener('visibilitychange', function () { if (document.hidden) sendState(true); });
+
+    /* The host uses this to retract the expanded title-bar search box. Capture
+       phase so a control that stops propagation still reports the outside click. */
+    document.addEventListener('pointerdown', function () { Bridge.send('search-dismiss'); }, true);
 
     window.addEventListener('beforeunload', function () { Bridge.send('state', snapshotState()); });
   }
@@ -2218,6 +2964,9 @@
     rafId = requestAnimationFrame(loop);
     wake();
     Bridge.send('ready');
+    /* Native boot is the single animated entry indicator and stays in place
+       until dismissBoot() retires it on the first real video frame. */
+    schedulePresent('boot', 40);
     if (DEBUG) log('ready (bridge=' + Bridge.available + ')');
   }
 

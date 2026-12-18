@@ -29,6 +29,27 @@ public partial class BiliClient
             "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Last watched position (seconds) Bilibili stored for this exact part, or 0 when
+    /// there is none. The player API reports milliseconds and uses -1 for finished;
+    /// last_play_cid guards multi-part videos against resuming another part.
+    /// </summary>
+    public async Task<double> LastPlayTimeAsync(string bvid, long aid, long cid, CancellationToken ct = default)
+    {
+        if (aid <= 0 || cid <= 0) return 0;
+        var query = new Dictionary<string, string>
+        {
+            ["aid"] = aid.ToString(),
+            ["cid"] = cid.ToString(),
+        };
+        var data = await GetAsync("https://api.bilibili.com/x/player/v2", query,
+            "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
+        var lastCid = data.Long("last_play_cid");
+        if (lastCid > 0 && lastCid != cid) return 0;
+        var milliseconds = data.Long("last_play_time");
+        return milliseconds > 0 ? milliseconds / 1000.0 : 0;
+    }
+
     // -----------------------------------------------------------------------
     // playurl
     // -----------------------------------------------------------------------
@@ -194,6 +215,7 @@ public partial class BiliClient
                 View = data.Prop("stat").Long("view"),
                 Danmaku = data.Prop("stat").Long("danmaku"),
                 Like = data.Prop("stat").Long("like"),
+                Coin = data.Prop("stat").Long("coin"),
                 Reply = data.Prop("stat").Long("reply"),
                 Fav = data.Prop("stat").Long("favorite"),
             },
@@ -312,6 +334,140 @@ public partial class BiliClient
         await PostFormAsync("https://api.bilibili.com/x/v3/fav/season/" + endpoint, form, RefererMain, ct)
             .ConfigureAwait(false);
     }
+
+    // -----------------------------------------------------------------------
+    // Archive engagement: the signed-in account's like, coins and favorites.
+    // These are account actions, not the public statistics returned by view.
+    // -----------------------------------------------------------------------
+
+    public async Task<VideoEngagement> VideoEngagementAsync(long aid, string bvid, CancellationToken ct = default)
+    {
+        if (CookieValue("SESSDATA").Length == 0) throw new BiliException(-101, "账号未登录");
+        var query = new Dictionary<string, string>();
+        if (aid > 0) query["aid"] = aid.ToString();
+        else if (!string.IsNullOrWhiteSpace(bvid)) query["bvid"] = bvid.Trim();
+        else throw new BiliException(-400, "视频标识无效");
+        var referer = string.IsNullOrWhiteSpace(bvid) ? RefererMain : "https://www.bilibili.com/video/" + bvid.Trim();
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/archive/relation", query, referer, ct)
+            .ConfigureAwait(false);
+        // A public view returns zero/default fields. Do not mistake that for a signed-out account.
+        var liked = data.Prop("like");
+        var favorited = data.Prop("favorite");
+        if (liked is null || favorited is null || liked.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BiliException(0, "未能读取点赞收藏状态");
+        return new VideoEngagement
+        {
+            Liked = liked.Value.GetBoolean(),
+            Coined = (int)Math.Clamp(data.Long("coin"), 0, 2),
+            Favorited = favorited.Value.GetBoolean(),
+        };
+    }
+
+    /// <summary>Like (true) or cancel the like (false).</summary>
+    public async Task LikeVideoAsync(long aid, string bvid, bool liked, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (aid <= 0) throw new BiliException(-400, "视频标识无效");
+        var form = new Dictionary<string, string>
+        {
+            ["aid"] = aid.ToString(), ["like"] = liked ? "1" : "2", ["csrf"] = csrf,
+        };
+        await PostFormAsync("https://api.bilibili.com/x/web-interface/archive/like", form, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Give one or two coins to an archive. Coins cannot be refunded by the API.</summary>
+    public async Task CoinVideoAsync(long aid, string bvid, int count, bool alsoLike, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (aid <= 0) throw new BiliException(-400, "视频标识无效");
+        if (count is < 1 or > 2) throw new BiliException(-400, "投币数量只能为 1 或 2");
+        var form = new Dictionary<string, string>
+        {
+            ["aid"] = aid.ToString(), ["multiply"] = count.ToString(),
+            ["selectLike"] = alsoLike ? "1" : "0", ["csrf"] = csrf,
+        };
+        await PostFormAsync("https://api.bilibili.com/x/web-interface/coin/add", form, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>One request to Bilibili's own web triple action: like, give the video up to two coins,
+    /// and save it in the default favorite folder. The service may report partial per-action results;
+    /// callers must apply only the flags that came back true. A request can spend coins irreversibly.</summary>
+    public async Task<VideoTripleResult> TripleVideoAsync(long aid, string bvid, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (CookieValue("SESSDATA").Length == 0 || csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (aid <= 0 && string.IsNullOrWhiteSpace(bvid)) throw new BiliException(-400, "视频标识无效");
+        var form = new Dictionary<string, string> { ["csrf"] = csrf };
+        if (aid > 0) form["aid"] = aid.ToString();
+        else form["bvid"] = bvid.Trim();
+        var data = await PostFormAsync("https://api.bilibili.com/x/web-interface/archive/like/triple", form, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+        return new VideoTripleResult
+        {
+            Liked = TripleFlag(data, "like"),
+            Coined = TripleFlag(data, "coin"),
+            Favorited = TripleFlag(data, "fav"),
+            Multiply = (int)Math.Clamp(data.Long("multiply"), 0, 2),
+        };
+    }
+
+    private static bool TripleFlag(JsonElement data, string name)
+    {
+        var value = data.Prop(name);
+        if (value is null || value.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BiliException(0, "一键三连返回结果异常，请刷新后确认互动状态");
+        return value.Value.GetBoolean();
+    }
+
+    /// <summary>The signed-in account's favorite folders, marked with membership of this video.</summary>
+    public async Task<List<FavFolder>> FavoriteFoldersAsync(long aid, string bvid, CancellationToken ct = default)
+    {
+        var mid = CookieValue("DedeUserID");
+        if (CookieValue("SESSDATA").Length == 0 || mid.Length == 0) throw new BiliException(-101, "账号未登录");
+        var query = new Dictionary<string, string> { ["up_mid"] = mid, ["type"] = "2" };
+        if (aid > 0) query["rid"] = aid.ToString();
+        var data = await GetAsync("https://api.bilibili.com/x/v3/fav/folder/created/list-all", query, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+        var folders = new List<FavFolder>();
+        foreach (var row in data.Arr("list"))
+        {
+            var f = (JsonElement?)row;
+            var id = f.Long("id");
+            if (id <= 0) continue;
+            folders.Add(new FavFolder
+            {
+                Id = id, Title = f.Str("title"), Count = f.Long("media_count"), Selected = f.Long("fav_state") != 0,
+                IsDefault = f.Long("attr") == 0,
+            });
+        }
+        return folders;
+    }
+
+    /// <summary>Add this archive to and/or remove it from the named favorite folders in one request.</summary>
+    public async Task SetFavoriteFoldersAsync(long aid, string bvid, IEnumerable<long> addIds, IEnumerable<long> delIds,
+        CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (aid <= 0) throw new BiliException(-400, "视频标识无效");
+        var add = addIds.Where(id => id > 0).Distinct().ToList();
+        var del = delIds.Where(id => id > 0).Distinct().ToList();
+        if (add.Count == 0 && del.Count == 0) return;
+        var form = new Dictionary<string, string>
+        {
+            ["rid"] = aid.ToString(), ["type"] = "2",
+            ["add_media_ids"] = string.Join(",", add), ["del_media_ids"] = string.Join(",", del), ["csrf"] = csrf,
+        };
+        await PostFormAsync("https://api.bilibili.com/x/v3/fav/resource/deal", form, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+    }
+
+    private static string RefererFor(string? bvid) =>
+        string.IsNullOrWhiteSpace(bvid) ? RefererMain : "https://www.bilibili.com/video/" + bvid.Trim();
 
     // -----------------------------------------------------------------------
     // Live audience figure shown by the VOD player while its controls are up

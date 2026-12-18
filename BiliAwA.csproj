@@ -28,19 +28,19 @@
     <ProjectReference Include="Core/BiliCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.2.22" />
-    <PackageReference Include="AwAUI.Desktop" Version="0.2.22" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.22" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.2.22" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
-    <PackageReference Include="AwAUI.Markup" Version="0.2.22" PrivateAssets="all" />
-    <PackageReference Include="AwAUI.Shadcn" Version="0.2.22" />
-    <PackageReference Include="AwAUI.Tailwind" Version="0.2.22" />
-    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.2.22" />
-    <PackageReference Include="AwAUI.WebView" Version="0.2.22" />
-    <PackageReference Include="AwAUI.Charts" Version="0.2.22" />
-    <PackageReference Include="AwAUI.DevTools" Version="0.2.22" />
-    <PackageReference Include="AwAUI.WebView.Win32" Version="0.2.22" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.2.22" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI" Version="0.2.26" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.2.26" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.26" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.2.26" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI.Markup" Version="0.2.26" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Shadcn" Version="0.2.26" />
+    <PackageReference Include="AwAUI.Tailwind" Version="0.2.26" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.2.26" />
+    <PackageReference Include="AwAUI.WebView" Version="0.2.26" />
+    <PackageReference Include="AwAUI.Charts" Version="0.2.26" />
+    <PackageReference Include="AwAUI.DevTools" Version="0.2.26" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.2.26" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.2.26" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
   </ItemGroup>
   <ItemGroup>
     <AwAUIGlobalStylesheet Include="Styles/app.css" />

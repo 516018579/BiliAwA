@@ -1,4 +1,4 @@
-<div class="@TitleBarClass" @onpointerdown="DragDown">
+<div class="@TitleBarClass" @onpointerdown="OnTitlePointerDown">
   @if (!UseWindowsChrome)
   {
     <div class="@("window-lights" + (_windowActive.Value ? "" : " inactive"))">
@@ -47,7 +47,7 @@
     </div>
   </div>
 
-  <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()">
+  <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()" @onpointerdown="@(e => e.StopPropagation())">
     <div class="@(_searching.Value ? "search-pill sp-big" : "search-pill")" style="@SearchPillStyle()">
       <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
         <Icon Document="@Icons.Get("Search")" Size="14px" />
@@ -57,7 +57,7 @@
              @onkeydown="OnSearchKey" />
     </div>
 
-    @if (_open.Value)
+    @if (_open.Value && !SearchPopSuppressed)
     {
       <!-- The player is a native WKWebView above the AwAUI canvas. Mount the dropdown
            in the overlay root so it stays above that native surface. -->
@@ -129,6 +129,13 @@
       <div class="search-veil" @onclick="@(() => CloseSearch())"></div>
     }
   </div>
+
+  @if (_searching.Value && SearchPopSuppressed)
+  {
+    <!-- Playback pages suppress the dropdown, so this page-sized layer replaces
+         its veil: clicking anywhere outside the search box retracts it. -->
+    <div class="search-dismiss" @onpointerdown="DismissSearchLayer"></div>
+  }
 
   @if (UseWindowsChrome)
   {
@@ -227,6 +234,17 @@
         .ToArray();
     private string HomeTab => Router.Current.Value.Get("tab") ?? "recommend";
 
+    // Playback pages keep the search box usable but skip the history/hot dropdown:
+    // it would cover the native player and force a snapshot handoff.
+    private static bool SearchPopSuppressed
+    {
+        get
+        {
+            var route = Router.Current.Value;
+            return route.Name == "video" || (route.Name == "live" && route.Part(1) is not null);
+        }
+    }
+
     protected override void OnMount()
     {
         base.OnMount();
@@ -246,6 +264,7 @@
             }
         }
         Router.Changed += OnRouteChanged;
+        AppState.SearchDismissRequested += OnSearchDismissRequested;
         Root.Input.PreviewKeyDown += OnPreviewKey;
     }
 
@@ -263,6 +282,7 @@
             _captionWindow = null;
         }
         Router.Changed -= OnRouteChanged;
+        AppState.SearchDismissRequested -= OnSearchDismissRequested;
         Root.Input.PreviewKeyDown -= OnPreviewKey;
         CancelSearchSettle();
         ReleasePlayerFreeze();
@@ -288,16 +308,16 @@
 
     private void OpenSearch()
     {
-        LoadHot();
+        if (!SearchPopSuppressed) LoadHot();
         if (_searching.Value)
         {
             // Interrupted on the way back: glide forward again from where it is.
             if (_searchAnimating && !_searchTargetOpen)
             {
-                BeginPlayerFreezeForSearch();
+                if (!SearchPopSuppressed) BeginPlayerFreezeForSearch();
                 RetargetSearchMotion(true);
             }
-            else if (!_searchAnimating && _playerFreezeReady) _open.Value = true;
+            else if (!_searchAnimating && _playerFreezeReady && !SearchPopSuppressed) _open.Value = true;
             return;
         }
 
@@ -307,15 +327,18 @@
             _searching.Value = true;
             _searchExpanded.Value = true;
             _searchAnimating = false;
-            BeginPlayerFreezeForSearch();
-            if (_playerFreezeReady) _open.Value = true;
+            if (!SearchPopSuppressed)
+            {
+                BeginPlayerFreezeForSearch();
+                if (_playerFreezeReady) _open.Value = true;
+            }
             return;
         }
 
         _searching.Value = true;
         _searchExpanded.Value = true;
         _searchAnimating = true;
-        BeginPlayerFreezeForSearch();
+        if (!SearchPopSuppressed) BeginPlayerFreezeForSearch();
         ScheduleSearchSettle();
     }
 
@@ -356,7 +379,7 @@
         }
         _playerFreezeReady = true;
         _playerFrozenForSearch = frozen;
-        if (_searching.Value && _searchTargetOpen && !_searchAnimating)
+        if (_searching.Value && _searchTargetOpen && !_searchAnimating && !SearchPopSuppressed)
             _open.Value = true;
     }
 
@@ -470,7 +493,7 @@
         if (open)
         {
             // A player snapshot may finish after the glide; its completion opens the portal.
-            if (_playerFreezeReady) _open.Value = true;
+            if (_playerFreezeReady && !SearchPopSuppressed) _open.Value = true;
             return;
         }
         FinishSearchClosed();
@@ -603,6 +626,27 @@
 
     // Native move: AppKit owns the drag loop, so there is no round trip through
     // window-local pointer coordinates while the window itself is moving.
+    private void OnTitlePointerDown(PointerEvent e)
+    {
+        if (_searching.Value)
+        {
+            CloseSearch();
+            return;
+        }
+        DragDown(e);
+    }
+
+    private void DismissSearchLayer(PointerEvent e)
+    {
+        e.StopPropagation();
+        CloseSearch();
+    }
+
+    private void OnSearchDismissRequested()
+    {
+        if (_searching.Value) CloseSearch();
+    }
+
     private void DragDown(PointerEvent e)
     {
         if (!e.IsPrimary || HostWindow is null)

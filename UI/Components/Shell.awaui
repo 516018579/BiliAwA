@@ -1,4 +1,4 @@
-<div class="@AppState.ShellClass" style="@AppState.ShellVars">
+<div class="@AppState.ShellClass" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels">
   <div class="backdrop"></div>
 
   <!-- Borderless resize grips: the window has no native frame, so the shell owns
@@ -166,6 +166,13 @@
     {
         _scroll[_lastKey] = e.Offset.Y;
         if (e.Controller is { } ctl) AppState.NotifyMainScrolled(e.Offset.Y, ctl.MaxOffset.Y);
+    }
+
+    // A press on the AwAUI shell outside the native video dismisses panels opened inside it.
+    private static void DismissPlayerPanels()
+    {
+        PlayerHost.DismissPlayerPanels();
+        AppState.RequestFloatingPanelsDismiss();
     }
 
     // window resize grips ---------------------------------------------------

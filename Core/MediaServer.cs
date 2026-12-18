@@ -29,7 +29,11 @@ public sealed class MediaServer : IDisposable
     private readonly Dictionary<string, string> _hlss = new();
     private readonly List<string> _order = new();
     private const int MaxProxyUrls = 4096;
+    // Give each range request enough time to notice a dead mirror, but do not retry forever.
+    private static readonly TimeSpan ProxyResponseTimeout = TimeSpan.FromSeconds(8);
     private readonly Dictionary<string, string> _proxyUrls = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _proxyCandidates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _proxyPreferred = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _proxyIds = new(StringComparer.Ordinal);
     private readonly Queue<string> _proxyOrder = new();
 
@@ -163,7 +167,8 @@ public sealed class MediaServer : IDisposable
     // URL helpers
     // -----------------------------------------------------------------------
 
-    public string Proxy(string raw)
+    /// <summary>Registers a media URL and its CDN backup URLs behind one loopback address.</summary>
+    public string Proxy(string raw, IEnumerable<string>? backups = null)
     {
         if (string.IsNullOrEmpty(raw)) return "";
         // Bilibili's signed CDN URLs can exceed 1000 characters. Embedding them
@@ -171,17 +176,39 @@ public sealed class MediaServer : IDisposable
         // accepts, so keep the upstream URL server-side behind a short opaque id.
         lock (_mu)
         {
-            if (_proxyIds.TryGetValue(raw, out var existing)) return Base + "/m/" + existing;
+            if (_proxyIds.TryGetValue(raw, out var existing))
+            {
+                if (backups is not null && _proxyCandidates.TryGetValue(existing, out var known))
+                    AddProxyBackups(known, backups);
+                return Base + "/m/" + existing;
+            }
             var id = Guid.NewGuid().ToString("N");
             _proxyUrls[id] = raw;
+            var candidates = new List<string> { raw };
+            if (backups is not null) AddProxyBackups(candidates, backups);
+            _proxyCandidates[id] = candidates;
+            _proxyPreferred[id] = 0;
             _proxyIds[raw] = id;
             _proxyOrder.Enqueue(id);
             while (_proxyOrder.Count > MaxProxyUrls)
             {
                 var oldest = _proxyOrder.Dequeue();
                 if (_proxyUrls.Remove(oldest, out var stale)) _proxyIds.Remove(stale);
+                _proxyCandidates.Remove(oldest);
+                _proxyPreferred.Remove(oldest);
             }
             return Base + "/m/" + id;
+        }
+    }
+
+    private static void AddProxyBackups(List<string> candidates, IEnumerable<string> backups)
+    {
+        foreach (var backup in backups)
+        {
+            if (candidates.Count >= 16) break;
+            if (string.IsNullOrWhiteSpace(backup) || candidates.Contains(backup, StringComparer.Ordinal)) continue;
+            if (!Uri.TryCreate(backup, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) continue;
+            candidates.Add(backup);
         }
     }
 
@@ -385,33 +412,74 @@ public sealed class MediaServer : IDisposable
         }
 
         var id = StripPrefix(ctx.Request.Url!.AbsolutePath, "/m/");
-        string? rawUrl;
-        lock (_mu) _proxyUrls.TryGetValue(id, out rawUrl);
-        if (string.IsNullOrEmpty(rawUrl))
+        string[] candidates;
+        int preferred;
+        lock (_mu)
+        {
+            if (!_proxyUrls.ContainsKey(id))
+            {
+                candidates = Array.Empty<string>();
+                preferred = 0;
+            }
+            else
+            {
+                candidates = _proxyCandidates.TryGetValue(id, out var known) ? known.ToArray() : new[] { _proxyUrls[id] };
+                preferred = _proxyPreferred.GetValueOrDefault(id, 0);
+            }
+        }
+        if (candidates.Length == 0)
         {
             Simple(ctx, 404, "not found");
             return;
         }
+        if (preferred < 0 || preferred >= candidates.Length) preferred = 0;
 
         var method = ctx.Request.HttpMethod == "HEAD" ? HttpMethod.Head : HttpMethod.Get;
-        using var req = new HttpRequestMessage(method, rawUrl);
-        req.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
-        req.Headers.TryAddWithoutValidation("Referer", RefererFor(rawUrl));
-        req.Headers.TryAddWithoutValidation("Origin", "https://www.bilibili.com");
         var range = ctx.Request.Headers["Range"];
-        if (!string.IsNullOrEmpty(range)) req.Headers.TryAddWithoutValidation("Range", range);
         var ifRange = ctx.Request.Headers["If-Range"];
-        if (!string.IsNullOrEmpty(ifRange)) req.Headers.TryAddWithoutValidation("If-Range", ifRange);
 
-        HttpResponseMessage resp;
-        try
+        // A signed response can list PCDN nodes or mirrors that are unreachable from this
+        // network. Keep the range request identical and fail over to the next CDN candidate
+        // before sending any bytes to the player. Remember the working mirror for later ranges.
+        HttpResponseMessage? resp = null;
+        var chosenIndex = preferred;
+        for (var attempt = 0; attempt < candidates.Length; attempt++)
         {
-            resp = await _stream.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            var index = (preferred + attempt) % candidates.Length;
+            var rawUrl = candidates[index];
+            using var req = new HttpRequestMessage(method, rawUrl);
+            req.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
+            req.Headers.TryAddWithoutValidation("Referer", RefererFor(rawUrl));
+            req.Headers.TryAddWithoutValidation("Origin", "https://www.bilibili.com");
+            if (!string.IsNullOrEmpty(range)) req.Headers.TryAddWithoutValidation("Range", range);
+            if (!string.IsNullOrEmpty(ifRange)) req.Headers.TryAddWithoutValidation("If-Range", ifRange);
+            using var headerTimeout = new CancellationTokenSource(ProxyResponseTimeout);
+            try
+            {
+                var attemptResp = await _stream.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token).ConfigureAwait(false);
+                if (ShouldTryBackup(attemptResp.StatusCode))
+                {
+                    attemptResp.Dispose();
+                    AdvanceProxyPreference(id, index);
+                    continue;
+                }
+                resp = attemptResp;
+                chosenIndex = index;
+                break;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                AdvanceProxyPreference(id, index);
+            }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        if (resp is null)
         {
             Simple(ctx, 502, "upstream error");
             return;
+        }
+        lock (_mu)
+        {
+            if (_proxyUrls.ContainsKey(id)) _proxyPreferred[id] = chosenIndex;
         }
 
         using (resp)
@@ -447,6 +515,7 @@ public sealed class MediaServer : IDisposable
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException)
                 {
+                    AdvanceProxyPreference(id, chosenIndex);
                     return;
                 }
                 if (n <= 0) break;
@@ -461,6 +530,22 @@ public sealed class MediaServer : IDisposable
                 }
             }
             ctx.Response.OutputStream.Close();
+        }
+    }
+
+    private static bool ShouldTryBackup(HttpStatusCode status)
+    {
+        var code = (int)status;
+        return code is 403 or 404 or 408 or 425 or 429 || code >= 500;
+    }
+
+    private void AdvanceProxyPreference(string id, int failedIndex)
+    {
+        lock (_mu)
+        {
+            if (_proxyCandidates.TryGetValue(id, out var candidates) && candidates.Count > 1
+                && _proxyPreferred.TryGetValue(id, out var current) && current == failedIndex)
+                _proxyPreferred[id] = (failedIndex + 1) % candidates.Count;
         }
     }
 

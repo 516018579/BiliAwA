@@ -3,7 +3,7 @@
   {
     <div class="sk hero"></div>
   }
-  <div class="grid">
+  <div class="grid" @ref="_grid">
     @for (var i = 0; i < Count; i++)
     {
       <div class="sk-card">
@@ -18,4 +18,28 @@
 @code {
     public bool Hero { get; set; } = true;
     public int Count { get; set; } = 8;
+    /// <summary>Raised once the skeleton grid has real layout bounds.</summary>
+    public Action<Element>? OnGridReady { get; set; }
+
+    private readonly Ref<Element> _grid = new();
+    private bool _left;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        Root?.RequestAfterLayout(NotifyReady);
+    }
+
+    protected override void OnUnmount()
+    {
+        _left = true;
+        base.OnUnmount();
+    }
+
+    private void NotifyReady()
+    {
+        if (_left || !IsMounted || _grid.Current is not { } grid) return;
+        if (!grid.IsAttached || !grid.IsRendered) return;
+        OnGridReady?.Invoke(grid);
+    }
 }

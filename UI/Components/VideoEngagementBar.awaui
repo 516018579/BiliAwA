@@ -1,0 +1,734 @@
+@using System.Diagnostics
+@using System.Globalization
+<div class="ve-bar" role="toolbar" aria-label="视频互动">
+  <div class="ve-actions">
+    <AwAUI.UI.Button class="btn-el ve-btn ve-web-open" title="在网页中打开" aria-label="在网页中打开" @onclick="@(() => OnOpenWeb?.Invoke())">
+      <Icon Document="@Icons.Get("ExternalLink")" Size="17px" />
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button @ref="_likeBtnRef" class="@LikeClass" title="@LikeTitle" aria-label="@LikeTitle" aria-pressed="@BoolText(_liked.Value)" Disabled="@(_busy.Value.Length > 0 || _relationLoading.Value)" @onclick="@(() => _ = ToggleLikeAsync())">
+      @if (_busy.Value == "like") { <span class="ve-spin" aria-hidden="true"></span> } else { <Icon Document="@Icons.Get("BiliLike")" Size="17px" /> }
+      <span class="ve-count">@Fmt.Count(Math.Max(0, Stat.Like + _likeDelta.Value))</span>
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button @ref="_coinBtnRef" class="@CoinClass" title="@CoinTitle" aria-label="@CoinTitle" aria-expanded="@BoolText(_panel.Value == "coin")" Disabled="@(_busy.Value.Length > 0 || _relationLoading.Value || IsTripleDone)" @onclick="OpenCoin" @onpointerdown="CoinPointerDown" @onpointerup="CoinPointerUp" @onpointercancel="CoinPointerCancel" @onpointerleave="CoinPointerLeave">
+      @if (_busy.Value == "coin") { <span class="ve-spin" aria-hidden="true"></span> } else {
+        <span @ref="_coinArtRef" class="ve-coin-art">
+          <Icon Document="@Icons.Get("BiliCoin")" Size="17px" />
+          <span @ref="_coinRingRef" class="ve-hold-ring" aria-hidden="true">
+            <span @ref="_coinSeg0" class="ve-ring-seg s0"></span><span @ref="_coinSeg1" class="ve-ring-seg s1"></span><span @ref="_coinSeg2" class="ve-ring-seg s2"></span><span @ref="_coinSeg3" class="ve-ring-seg s3"></span>
+          </span>
+          <span @ref="_burstRef" class="ve-burst b1" aria-hidden="true"></span>
+          <span @ref="_burst2Ref" class="ve-burst b2" aria-hidden="true"></span>
+          <span @ref="_sparksRef" class="ve-sparks" aria-hidden="true">@for (var i = 0; i < 12; i++) { <span @key="i" class="ve-spark k@i"></span> }</span>
+        </span>
+      }
+      <span class="ve-count">@Fmt.Count(Math.Max(0, Stat.Coin + _coinDelta.Value))</span>
+    </AwAUI.UI.Button>
+    <AwAUI.UI.Button @ref="_favBtnRef" class="@FavClass" title="@FavTitle" aria-label="@FavTitle" aria-expanded="@BoolText(_panel.Value == "fav")" Disabled="@(_busy.Value.Length > 0 || _relationLoading.Value)" @onclick="OpenFavorites">
+      @if (_busy.Value == "fav") { <span class="ve-spin" aria-hidden="true"></span> } else { <Icon Document="@Icons.Get("BiliFav")" Size="17px" /> }
+      <span class="ve-count">@Fmt.Count(Math.Max(0, Stat.Fav + _favDelta.Value))</span>
+    </AwAUI.UI.Button>
+  </div>
+  @if (_panel.Value == "coin")
+  {
+    <div class="ve-tray ve-coin-tray" role="region" aria-label="投币设置">
+      <div class="ve-tray-head">
+        <text class="ve-tray-title">给这个视频投币</text>
+        <AwAUI.UI.Button class="btn-el ve-tray-close" title="关闭投币设置" aria-label="关闭投币设置" Disabled="@(_busy.Value.Length > 0)" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+      </div>
+      <div class="ve-coin-row" role="group" aria-label="投币数量">
+        @foreach (var amount in new[] { 1, 2 })
+        {
+          var n = amount;
+          var available = _coined.Value + n <= 2;
+          <AwAUI.UI.Button class="@(available && _coinChoice.Value == n ? "btn-el ve-choice on" : "btn-el ve-choice")" aria-pressed="@BoolText(_coinChoice.Value == n)" title="@(available ? "投 " + n + " 枚硬币" : "已投 " + _coined.Value + " 枚，不能超过 2 枚")" Disabled="@(!available || _busy.Value.Length > 0)" @onclick="@(() => { _coinChoice.Value = n; })">
+            <span class="ve-choice-num">@n</span>
+            <span class="ve-choice-copy"><text>@(n == 1 ? "投 1 枚" : "投 2 枚")</text><span class="ve-choice-sub">@(n == 1 ? "略表心意" : "大力支持")</span></span>
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="ve-tray-foot">
+        <AwAUI.UI.Button class="@(_coinAlsoLike.Value ? "btn-el ve-check-btn on" : "btn-el ve-check-btn")" aria-pressed="@BoolText(_coinAlsoLike.Value)" Disabled="@(_busy.Value.Length > 0)" @onclick="@(() => { _coinAlsoLike.Value = !_coinAlsoLike.Value; })">
+          <span class="ve-checkbox" aria-hidden="true">@if (_coinAlsoLike.Value) { <Icon Document="@Icons.Get("Check")" Size="12px" /> }</span>
+          <text>同时点赞</text>
+        </AwAUI.UI.Button>
+        <div class="grow"></div>
+        <AwAUI.UI.Button class="btn-el btn primary small ve-confirm" Disabled="@(_busy.Value.Length > 0 || _coined.Value + _coinChoice.Value > 2)" @onclick="@(() => _ = ConfirmCoinAsync())">
+          @if (_busy.Value == "coin") { <span class="ve-spin" aria-hidden="true"></span><text>投币中…</text> } else { <text>确认投 @_coinChoice.Value 枚</text> }
+        </AwAUI.UI.Button>
+      </div>
+      <text class="ve-hint">@(_coined.Value > 0 ? "已为这个视频投过 " + _coined.Value + " 枚，还可投 " + (2 - _coined.Value) + " 枚。硬币投出后无法退回。" : "每个视频最多投 2 枚硬币，投出后无法退回。")</text>
+    </div>
+  }
+  @if (_panel.Value == "fav")
+  {
+    <!-- A narrow side flight rendered in the overlay root, flush with the right edge
+         beside the player. Keeping its box entirely to the right of the native player
+         (instead of an inset:0 veil) means it never intersects the player surface, so
+         the host neither snapshots nor freezes the video while the chooser is open. -->
+    <AwAUI.UI.Portal>
+      <div class="@("ve-fav-layer " + AppState.AccentClass)" role="presentation">
+        <div class="ve-fav-backdrop" @onclick="ClosePanel"></div>
+        <div class="ve-tray ve-fav-tray" role="dialog" aria-modal="true" aria-label="收藏到收藏夹">
+      <div class="ve-tray-head">
+        <div class="ve-fav-head-copy">
+          <text class="ve-fav-title">收藏到收藏夹</text>
+          <text class="ve-fav-sub">选择要保存的收藏夹，可同时选择多个</text>
+        </div>
+        <AwAUI.UI.Button class="btn-el ve-tray-close" title="关闭收藏夹" aria-label="关闭收藏夹" Disabled="@(_busy.Value.Length > 0)" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+      </div>
+      @if (_foldersLoading.Value)
+      {
+        <div class="ve-folders-state"><span class="ve-spin" aria-hidden="true"></span><text>正在加载收藏夹…</text></div>
+      }
+      else if (_folders.Count == 0)
+      {
+        <div class="ve-folders-state"><text>没有可用的收藏夹，请先在网页端创建收藏夹。</text></div>
+      }
+      else
+      {
+        <div class="ve-folders" role="group" aria-label="选择收藏夹，可多选" aria-multiselectable="true">
+          @foreach (var f in _folders)
+          {
+            <AwAUI.UI.Button class="@(IsFolderSelected(f.Id) ? "btn-el ve-folder on" : "btn-el ve-folder")" aria-pressed="@BoolText(IsFolderSelected(f.Id))" title="@(f.Title + " · " + f.Count + " 个视频")" Disabled="@(_busy.Value.Length > 0)" @onclick="@(() => ToggleFolder(f.Id))">
+              <span class="ve-checkbox" aria-hidden="true">@if (IsFolderSelected(f.Id)) { <Icon Document="@Icons.Get("Check")" Size="12px" /> }</span>
+              <span class="ve-folder-name">@f.Title</span>
+              <span class="ve-folder-count">@Fmt.Count(Math.Max(0, f.Count + FolderDelta(f)))</span>
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <div class="ve-tray-foot">
+          <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@(_busy.Value.Length > 0)" @onclick="ClosePanel"><text>取消</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn primary small ve-confirm" Disabled="@(_busy.Value.Length > 0 || !HasFolderChanges())" @onclick="@(() => _ = ConfirmFavoritesAsync())">
+            @if (_busy.Value == "fav") { <span class="ve-spin" aria-hidden="true"></span><text>保存中…</text> } else { <text>确认收藏</text> }
+          </AwAUI.UI.Button>
+        </div>
+      }
+        </div>
+      </div>
+    </AwAUI.UI.Portal>
+  }
+</div>
+
+@code {
+    public long Aid { get; set; }
+    public string Bvid { get; set; } = "";
+    public Stat Stat { get; set; } = new();
+    /// <summary>Opens the video on bilibili.com (toolbar action placed before Like).</summary>
+    public Action? OnOpenWeb { get; set; }
+
+    private readonly State<bool> _liked = new(false);
+    private readonly State<int> _coined = new(0);
+    private readonly State<bool> _favorited = new(false);
+    private readonly State<long> _likeDelta = new(0);
+    private readonly State<long> _coinDelta = new(0);
+    private readonly State<long> _favDelta = new(0);
+    private readonly State<bool> _relationLoading = new(false);
+    private readonly State<string> _busy = new("");
+    private readonly State<string> _panel = new("");
+    private readonly State<int> _coinChoice = new(1);
+    private readonly State<bool> _coinAlsoLike = new(true);
+    private readonly State<bool> _foldersLoading = new(false);
+    private readonly State<int> _folderRev = new(0);
+    private readonly Ref<Element> _likeBtnRef = new();
+    private readonly Ref<Element> _coinBtnRef = new();
+    private readonly Ref<Element> _favBtnRef = new();
+    private readonly Ref<Element> _coinArtRef = new();
+    private readonly Ref<Element> _coinRingRef = new();
+    private readonly Ref<Element> _coinSeg0 = new();
+    private readonly Ref<Element> _coinSeg1 = new();
+    private readonly Ref<Element> _coinSeg2 = new();
+    private readonly Ref<Element> _coinSeg3 = new();
+    private readonly Ref<Element> _burstRef = new();
+    private readonly Ref<Element> _burst2Ref = new();
+    private readonly Ref<Element> _sparksRef = new();
+    private const double HoldMs = 560;
+    private const double BurstTotalMs = 720;
+    private IDisposable? _holdTimer;
+    private IDisposable? _fxTimer;
+    private Stopwatch? _fxWatch;
+    private long _holdStart;
+    private bool _holdActive;
+    private bool _holdFired;
+    private List<BiliAwA.Core.FavFolder> _folders = new();
+    private readonly Dictionary<long, bool> _folderDesired = new();
+    private CancellationTokenSource? _cts;
+    private int _readVersion;
+    private long _dismissedAtMs;
+
+    private bool LoggedIn => AppState.Auth.Value.LoggedIn;
+    private string LikeClass => _liked.Value ? "btn-el ve-btn on like" : "btn-el ve-btn like";
+    private string CoinClass => _coined.Value > 0 || _panel.Value == "coin" ? "btn-el ve-btn coin on" : "btn-el ve-btn coin";
+    private string FavClass => _favorited.Value ? "btn-el ve-btn on fav" : "btn-el ve-btn fav";
+    private bool IsTripleDone => _liked.Value && _coined.Value > 0 && _favorited.Value;
+    private string LikeTitle => _liked.Value ? "取消点赞" : "点赞这个视频";
+    private string CoinTitle => IsTripleDone ? "已一键三连：点赞、投币并收藏" : _coined.Value >= 2 ? "已投满 2 枚 · 长按投币一键三连补齐" : "投币（长按一键三连）";
+    private string FavTitle => _favorited.Value ? "取消收藏" : "收藏这个视频";
+    private static string BoolText(bool value) => value ? "true" : "false";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _cts = new CancellationTokenSource();
+        AppState.AuthChanged += OnAuthChanged;
+        AppState.FloatingPanelsDismissRequested += OnFloatingPanelsDismissRequested;
+        _ = RefreshAsync();
+    }
+
+    protected override void OnUnmount()
+    {
+        StopEngagementMotion();
+        AppState.AuthChanged -= OnAuthChanged;
+        AppState.FloatingPanelsDismissRequested -= OnFloatingPanelsDismissRequested;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!IsMounted) return;
+        StopEngagementMotion();
+        _readVersion++;
+        _liked.Value = false;
+        _coined.Value = 0;
+        _favorited.Value = false;
+        _likeDelta.Value = 0;
+        _coinDelta.Value = 0;
+        _favDelta.Value = 0;
+        _busy.Value = "";
+        _panel.Value = "";
+        _folders = new();
+        _folderDesired.Clear();
+        _ = RefreshAsync();
+    }
+
+    // Holding the coin icon is the single entry point for the triple action, just like the
+    // official client: a ring charges around the coin, then the three actions pop in sequence.
+    // Animations style the live elements directly so no virtual-tree layout runs per frame.
+    private void CoinPointerDown(PointerEvent e)
+    {
+        _holdFired = false;
+        if (_holdActive) CancelHold();
+        if (_fxWatch is not null) FinishBurstVisual();
+        if (!e.IsPrimary || _busy.Value.Length > 0 || _relationLoading.Value || IsTripleDone) return;
+        if (e.PointerType == AwAUI.Platform.PointerType.Mouse && e.Button != AwAUI.Platform.PointerButtons.Left) return;
+        if (!LoggedIn || Aid <= 0 || Root?.Clock is null) return;
+        CancelHoldTimer();
+        _holdStart = Stopwatch.GetTimestamp();
+        _holdActive = true;
+        ApplyHoldVisual(0);
+        _holdTimer = Root.Clock.Schedule(TimeSpan.FromMilliseconds(15), TickHold);
+    }
+
+    private void CoinPointerUp(PointerEvent e)
+    {
+        if (_holdActive) CancelHold();
+    }
+
+    private void CoinPointerCancel(PointerEvent e)
+    {
+        if (_holdActive) CancelHold();
+    }
+
+    private void CoinPointerLeave(PointerEvent e)
+    {
+        if (_holdActive) CancelHold();
+    }
+
+    private void TickHold()
+    {
+        _holdTimer = null;
+        if (!IsMounted || !_holdActive) return;
+        var elapsed = (Stopwatch.GetTimestamp() - _holdStart) * 1000.0 / Stopwatch.Frequency;
+        var progress = Math.Clamp(elapsed / HoldMs, 0, 1);
+        ApplyHoldVisual(progress);
+        if (progress >= 1)
+        {
+            _holdActive = false;
+            StartTripleBurst();
+            _ = TripleAsync();
+            return;
+        }
+        _holdTimer = Root?.Clock?.Schedule(TimeSpan.FromMilliseconds(15), TickHold);
+    }
+
+    private void CancelHold()
+    {
+        _holdActive = false;
+        CancelHoldTimer();
+        ClearHoldOverrides();
+    }
+
+    private void CancelHoldTimer()
+    {
+        _holdTimer?.Dispose();
+        _holdTimer = null;
+    }
+
+    private void ApplyHoldVisual(double p)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var motion = AppState.Settings.Value.Motion;
+        if (_coinArtRef.Current is { IsAttached: true } art)
+        {
+            var shake = motion ? Math.Sin(p * Math.PI * 8) * 2.1 * p : 0;
+            art.SetStyleOverride("color", "var(--accent)");
+            art.SetStyleOverride("transform", "scale(" + (1 - 0.13 * p).ToString("0.###", inv) + ") rotate(" + shake.ToString("0.##", inv) + "deg)");
+        }
+        if (_coinRingRef.Current is { IsAttached: true } ring)
+        {
+            ring.SetStyleOverride("opacity", (0.5 + 0.5 * p).ToString("0.###", inv));
+            ring.SetStyleOverride("transform", "translate(-50%, -50%) scale(" + (0.86 + 0.14 * p).ToString("0.###", inv) + ")");
+            ring.SetStyleOverride("box-shadow", "0 0 " + (3 + 8 * p).ToString("0.#", inv) + "px rgba(251, 114, 153, " + (0.12 + 0.26 * p).ToString("0.###", inv) + ")");
+        }
+        SetSegmentOpacity(_coinSeg0, p, 0, inv);
+        SetSegmentOpacity(_coinSeg1, p, 0.25, inv);
+        SetSegmentOpacity(_coinSeg2, p, 0.5, inv);
+        SetSegmentOpacity(_coinSeg3, p, 0.75, inv);
+    }
+
+    private static void SetSegmentOpacity(Ref<Element> reference, double p, double start, CultureInfo inv)
+    {
+        var amount = Math.Clamp((p - start) / 0.075, 0, 1);
+        reference.Current?.SetStyleOverride("opacity", amount.ToString("0.###", inv));
+    }
+
+    private void ClearHoldOverrides()
+    {
+        if (_coinArtRef.Current is { } art)
+        {
+            art.SetStyleOverride("transform", null);
+            art.SetStyleOverride("color", null);
+        }
+        if (_coinRingRef.Current is { } ring)
+        {
+            ring.SetStyleOverride("opacity", "0");
+            ring.SetStyleOverride("transform", null);
+            ring.SetStyleOverride("box-shadow", null);
+        }
+        foreach (var seg in new[] { _coinSeg0, _coinSeg1, _coinSeg2, _coinSeg3 }) seg.Current?.SetStyleOverride("opacity", null);
+    }
+
+    private void StartTripleBurst()
+    {
+        CancelHoldTimer();
+        _holdActive = false;
+        _holdFired = true;
+        _fxTimer?.Dispose();
+        _fxTimer = null;
+        ClearHoldOverrides();
+        if (!AppState.Settings.Value.Motion || !IsMounted) return;
+        _fxWatch = Stopwatch.StartNew();
+        ApplyBurstVisual(0);
+        _fxTimer = Root?.Clock?.Schedule(TimeSpan.FromMilliseconds(15), TickBurst);
+    }
+
+    private static double Spring(double ms, double delay, double duration)
+    {
+        var u = (ms - delay) / duration;
+        if (u <= 0 || u >= 1) return 0;
+        return Math.Exp(-5 * u) * Math.Sin(12 * u) / 0.566;
+    }
+
+    private void ApplyBurstVisual(double ms)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var ringOut = Math.Clamp(ms / 310, 0, 1);
+        if (_coinRingRef.Current is { IsAttached: true } ring)
+        {
+            var fade = (1 - ringOut) * (1 - ringOut);
+            ring.SetStyleOverride("opacity", (0.95 * fade).ToString("0.###", inv));
+            ring.SetStyleOverride("transform", "translate(-50%, -50%) scale(" + (1 + ringOut * 1.15).ToString("0.###", inv) + ")");
+            ring.SetStyleOverride("box-shadow", "0 0 " + (10 + 16 * ringOut).ToString("0.#", inv) + "px rgba(251, 114, 153, " + (0.34 * fade).ToString("0.###", inv) + ")");
+        }
+        if (_coinArtRef.Current is { IsAttached: true } art) art.SetStyleOverride("color", "var(--accent)");
+        SetSegmentOpacity(_coinSeg0, 1, 0, inv);
+        SetSegmentOpacity(_coinSeg1, 1, 0.25, inv);
+        SetSegmentOpacity(_coinSeg2, 1, 0.5, inv);
+        SetSegmentOpacity(_coinSeg3, 1, 0.75, inv);
+        SetPulse(_coinBtnRef, Spring(ms, 0, 520), 0.27, 5, inv);
+        SetPulse(_likeBtnRef, Spring(ms, 95, 500), 0.21, -6, inv);
+        SetPulse(_favBtnRef, Spring(ms, 175, 500), 0.22, 6, inv);
+        ApplyBurstRing(_burstRef, ms, 0, 390, 0.62, 2.45, 0.82, inv);
+        ApplyBurstRing(_burst2Ref, ms, 70, 380, 0.5, 2.1, 0.66, inv);
+        if (_sparksRef.Current is { Children: var sparks })
+        {
+            var count = Math.Min(12, sparks.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var u = (ms - (i % 4) * 14) / 510;
+                var opacity = 0.0;
+                var dx = 0.0;
+                var dy = 0.0;
+                var scale = 0.35;
+                if (u > 0 && u < 1)
+                {
+                    var eased = 1 - Math.Pow(1 - u, 3);
+                    var angle = (-90 + i * 30) * Math.PI / 180;
+                    var distance = i % 3 == 0 ? 57.0 : i % 3 == 1 ? 43.0 : 50.0;
+                    dx = Math.Cos(angle) * distance * eased;
+                    dy = Math.Sin(angle) * distance * eased + 9 * u * u;
+                    scale = 0.35 + 0.65 * Math.Min(1, u * 7);
+                    opacity = Math.Min(1, u * 10) * Math.Pow(1 - u, 1.25);
+                }
+                sparks[i].SetStyleOverride("opacity", opacity.ToString("0.###", inv));
+                sparks[i].SetStyleOverride("transform", "translate(" + dx.ToString("0.##", inv) + "px, " + dy.ToString("0.##", inv) + "px) scale(" + scale.ToString("0.##", inv) + ")");
+            }
+        }
+    }
+
+    private static void SetPulse(Ref<Element> button, double spring, double amplitude, double tilt, CultureInfo inv)
+    {
+        if (button.Current is not { } el) return;
+        if (Math.Abs(spring) < 0.0005)
+        {
+            el.SetStyleOverride("transform", null);
+            return;
+        }
+        el.SetStyleOverride("transform", "translateY(" + (-2.3 * spring).ToString("0.##", inv) + "px) scale(" + (1 + amplitude * spring).ToString("0.###", inv) + ") rotate(" + (tilt * spring).ToString("0.##", inv) + "deg)");
+    }
+
+    private static void ApplyBurstRing(Ref<Element> reference, double ms, double delay, double duration, double from, double to, double alpha, CultureInfo inv)
+    {
+        if (reference.Current is not { } el) return;
+        var u = Math.Clamp((ms - delay) / duration, 0, 1);
+        var fade = (1 - u) * (1 - u);
+        var active = ms >= delay && u < 1;
+        el.SetStyleOverride("opacity", active ? (alpha * fade).ToString("0.###", inv) : "0");
+        el.SetStyleOverride("transform", "translate(-50%, -50%) scale(" + (from + (to - from) * u).ToString("0.###", inv) + ")");
+    }
+
+    private void TickBurst()
+    {
+        _fxTimer = null;
+        if (!IsMounted || _fxWatch is null) return;
+        var ms = _fxWatch.Elapsed.TotalMilliseconds;
+        if (ms >= BurstTotalMs || !AppState.Settings.Value.Motion)
+        {
+            FinishBurstVisual();
+            return;
+        }
+        ApplyBurstVisual(ms);
+        _fxTimer = Root?.Clock?.Schedule(TimeSpan.FromMilliseconds(15), TickBurst);
+    }
+
+    private void FinishBurstVisual()
+    {
+        _fxTimer?.Dispose();
+        _fxTimer = null;
+        _fxWatch = null;
+        if (!IsMounted) return;
+        ClearBurstOverrides();
+    }
+
+    private void ClearBurstOverrides()
+    {
+        foreach (var btn in new[] { _likeBtnRef, _coinBtnRef, _favBtnRef }) btn.Current?.SetStyleOverride("transform", null);
+        if (_coinArtRef.Current is { } art)
+        {
+            art.SetStyleOverride("transform", null);
+            art.SetStyleOverride("color", null);
+        }
+        if (_coinRingRef.Current is { } ring)
+        {
+            ring.SetStyleOverride("opacity", null);
+            ring.SetStyleOverride("transform", null);
+            ring.SetStyleOverride("box-shadow", null);
+        }
+        foreach (var seg in new[] { _coinSeg0, _coinSeg1, _coinSeg2, _coinSeg3 }) seg.Current?.SetStyleOverride("opacity", null);
+        foreach (var burst in new[] { _burstRef, _burst2Ref })
+        {
+            burst.Current?.SetStyleOverride("opacity", null);
+            burst.Current?.SetStyleOverride("transform", null);
+        }
+        if (_sparksRef.Current is { Children: var sparks })
+        {
+            foreach (var spark in sparks)
+            {
+                spark.SetStyleOverride("opacity", null);
+                spark.SetStyleOverride("transform", null);
+            }
+        }
+    }
+
+    private void StopEngagementMotion()
+    {
+        _holdActive = false;
+        _holdFired = false;
+        _fxTimer?.Dispose();
+        _fxTimer = null;
+        _fxWatch = null;
+        CancelHoldTimer();
+        if (!IsMounted) return;
+        ClearHoldOverrides();
+        ClearBurstOverrides();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var version = ++_readVersion;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (!LoggedIn || Aid <= 0 || token.IsCancellationRequested) return;
+        _relationLoading.Value = true;
+        try
+        {
+            var relation = await BiliAwA.Core.AppServices.Bili.VideoEngagement(Aid, Bvid, token);
+            if (!IsMounted || token.IsCancellationRequested || version != _readVersion) return;
+            _liked.Value = relation.Liked;
+            _coined.Value = relation.Coined;
+            _favorited.Value = relation.Favorited;
+            _likeDelta.Value = 0;
+            _coinDelta.Value = 0;
+            _favDelta.Value = 0;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch { /* Keep controls usable; a mutation re-reads the confirmed values. */ }
+        finally
+        {
+            if (IsMounted && token.IsCancellationRequested == false && version == _readVersion) _relationLoading.Value = false;
+        }
+    }
+
+    private async Task ToggleLikeAsync()
+    {
+        if (_busy.Value.Length > 0 || _relationLoading.Value) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested || Aid <= 0) return;
+        var next = !_liked.Value;
+        _busy.Value = "like";
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.LikeVideo(Aid, Bvid, next, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            _liked.Value = next;
+            _likeDelta.Value += next ? 1 : -1;
+            AppState.Toast(next ? "已点赞" : "已取消点赞");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("点赞操作失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("点赞操作失败，请检查网络后重试"); }
+        finally { if (IsMounted && !token.IsCancellationRequested) _busy.Value = ""; }
+    }
+
+    private void ClosePanel() { if (_busy.Value.Length == 0) _panel.Value = ""; }
+
+    // Closing the chooser from a pointer-down elsewhere must not let the following click
+    // on the favorite trigger immediately reopen the panel (or toggle the favorite off).
+    private void OnFloatingPanelsDismissRequested()
+    {
+        if (!IsMounted || _panel.Value.Length == 0 || _busy.Value.Length > 0) return;
+        _panel.Value = "";
+        _dismissedAtMs = Environment.TickCount64;
+    }
+
+    private void OpenCoin()
+    {
+        if (_holdFired) { _holdFired = false; return; }
+        if (_busy.Value.Length > 0 || _relationLoading.Value) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        if (_coined.Value >= 2) { AppState.Toast("已经为这个视频投满 2 枚硬币"); return; }
+        if (_panel.Value == "coin") { _panel.Value = ""; return; }
+        _coinChoice.Value = _coined.Value == 1 ? 1 : 1;
+        _coinAlsoLike.Value = !_liked.Value;
+        _panel.Value = "coin";
+    }
+
+    private async Task ConfirmCoinAsync()
+    {
+        var count = _coinChoice.Value;
+        if (_busy.Value.Length > 0 || _coined.Value + count > 2 || Aid <= 0) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        var alsoLike = _coinAlsoLike.Value;
+        _busy.Value = "coin";
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.CoinVideo(Aid, Bvid, count, alsoLike, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            _coined.Value = Math.Min(2, _coined.Value + count);
+            _coinDelta.Value += count;
+            if (alsoLike && !_liked.Value)
+            {
+                _liked.Value = true;
+                _likeDelta.Value += 1;
+            }
+            _panel.Value = "";
+            _busy.Value = "";
+            AppState.Toast(alsoLike && _liked.Value ? "已投 " + count + " 枚硬币并点赞" : "已投 " + count + " 枚硬币");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("投币失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("投币失败，请检查网络后重试"); }
+        finally { if (IsMounted && !token.IsCancellationRequested) _busy.Value = ""; }
+    }
+
+    // One request to Bilibili's native web triple action. It performs like + two coins (up to
+    // the per-video limit) + save to the default favorite folder. Only confirmed flags are shown;
+    // a partial result keeps the actions that succeeded without retrying the irreversible coin.
+    private async Task TripleAsync()
+    {
+        if (_busy.Value.Length > 0 || _relationLoading.Value || IsTripleDone) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested || (Aid <= 0 && string.IsNullOrWhiteSpace(Bvid))) return;
+        _panel.Value = "";
+        _busy.Value = "triple";
+        try
+        {
+            var result = await BiliAwA.Core.AppServices.Bili.TripleVideo(Aid, Bvid, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            if (result.Liked && !_liked.Value)
+            {
+                _liked.Value = true;
+                _likeDelta.Value += 1;
+            }
+            if (result.Coined && _coined.Value < 2)
+            {
+                var added = result.Multiply > 0 ? Math.Min(result.Multiply, 2 - _coined.Value) : 1;
+                _coined.Value += added;
+                _coinDelta.Value += added;
+            }
+            if (result.Favorited && !_favorited.Value)
+            {
+                _favorited.Value = true;
+                _favDelta.Value += 1;
+            }
+            if (IsTripleDone)
+            {
+                AppState.Toast("一键三连成功：已点赞、投币并收藏");
+            }
+            else
+            {
+                var missing = new List<string>();
+                if (!_liked.Value) missing.Add("点赞");
+                if (_coined.Value <= 0) missing.Add("投币");
+                if (!_favorited.Value) missing.Add("收藏");
+                AppState.Toast(missing.Count == 0
+                    ? "一键三连已完成"
+                    : "一键三连未全部成功，未完成：" + string.Join("、", missing) + "（可能硬币不足或已达上限）");
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("一键三连失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("一键三连失败，请检查网络后重试"); }
+        finally { if (IsMounted && !token.IsCancellationRequested) _busy.Value = ""; }
+    }
+
+    private void OpenFavorites()
+    {
+        if (_busy.Value.Length > 0 || _relationLoading.Value) return;
+        if (_dismissedAtMs != 0 && unchecked(Environment.TickCount64 - _dismissedAtMs) is >= 0 and < 350) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        if (_favorited.Value) { _ = RemoveFavoriteAsync(); return; }
+        if (_panel.Value == "fav") { _panel.Value = ""; return; }
+        _panel.Value = "fav";
+        _ = LoadFoldersAsync();
+    }
+
+    // A second click on an already-favorited video removes it from every folder that holds it.
+    // Read the folders first: the favorite may have been added on another device or via 三连.
+    private async Task RemoveFavoriteAsync()
+    {
+        if (_busy.Value.Length > 0 || _relationLoading.Value || Aid <= 0) return;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        _panel.Value = "";
+        _busy.Value = "fav";
+        try
+        {
+            var rows = await BiliAwA.Core.AppServices.Bili.FavoriteFolders(Aid, Bvid, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            var remove = rows.Where(f => f.Selected).Select(f => f.Id).ToList();
+            if (remove.Count == 0)
+            {
+                AppState.Toast("未找到该视频所在的收藏夹，请稍后重试");
+                return;
+            }
+            await BiliAwA.Core.AppServices.Bili.SetFavoriteFolders(Aid, Bvid, Array.Empty<long>(), remove, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            _folders = rows;
+            _folderDesired.Clear();
+            foreach (var f in rows) { f.Selected = false; _folderDesired[f.Id] = false; }
+            _folderRev.Value++;
+            _favorited.Value = false;
+            _favDelta.Value -= 1;
+            AppState.Toast("已取消收藏");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("取消收藏失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("取消收藏失败，请检查网络后重试"); }
+        finally { if (IsMounted && !token.IsCancellationRequested) _busy.Value = ""; }
+    }
+
+    private async Task LoadFoldersAsync()
+    {
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested || Aid <= 0) return;
+        _foldersLoading.Value = true;
+        _folders = new();
+        _folderDesired.Clear();
+        _folderRev.Value++;
+        try
+        {
+            var rows = await BiliAwA.Core.AppServices.Bili.FavoriteFolders(Aid, Bvid, token);
+            if (!IsMounted || token.IsCancellationRequested || _panel.Value != "fav") return;
+            _folders = rows;
+            // Opening the chooser for an unfavorited video starts with the built-in default folder checked;
+            // the user can still uncheck it or add other folders before confirming.
+            var defaultFolder = rows.FirstOrDefault(f => f.IsDefault) ?? rows.FirstOrDefault(f => f.Title == "默认收藏夹") ?? rows.FirstOrDefault();
+            foreach (var f in rows) _folderDesired[f.Id] = f.Selected || ReferenceEquals(f, defaultFolder);
+            _folderRev.Value++;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) { _panel.Value = ""; AppState.Toast("收藏夹加载失败：" + ex.Message); } }
+        catch { if (IsMounted) { _panel.Value = ""; AppState.Toast("收藏夹加载失败，请检查网络后重试"); } }
+        finally
+        {
+            if (IsMounted && !token.IsCancellationRequested)
+            {
+                _foldersLoading.Value = false;
+            }
+        }
+    }
+
+    private bool IsFolderSelected(long id) { _ = _folderRev.Value; return _folderDesired.TryGetValue(id, out var selected) && selected; }
+    private void ToggleFolder(long id)
+    {
+        if (_busy.Value.Length > 0 || _foldersLoading.Value) return;
+        _folderDesired[id] = !IsFolderSelected(id);
+        _folderRev.Value++;
+    }
+    private long FolderDelta(BiliAwA.Core.FavFolder f) { _ = _folderRev.Value; return _folderDesired.TryGetValue(f.Id, out var want) && want == f.Selected ? 0 : (want ? 1 : -1); }
+    private bool HasFolderChanges() => _folders.Any(f => IsFolderSelected(f.Id) != f.Selected);
+
+    private async Task ConfirmFavoritesAsync()
+    {
+        if (_busy.Value.Length > 0 || _foldersLoading.Value || !HasFolderChanges() || Aid <= 0) return;
+        if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        var add = _folders.Where(f => IsFolderSelected(f.Id) && !f.Selected).Select(f => f.Id).ToList();
+        var del = _folders.Where(f => !IsFolderSelected(f.Id) && f.Selected).Select(f => f.Id).ToList();
+        _busy.Value = "fav";
+        try
+        {
+            await BiliAwA.Core.AppServices.Bili.SetFavoriteFolders(Aid, Bvid, add, del, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            var old = _favorited.Value;
+            var now = _folderDesired.Values.Any(v => v);
+            foreach (var f in _folders) f.Selected = IsFolderSelected(f.Id);
+            _favorited.Value = now;
+            if (old != now) _favDelta.Value += now ? 1 : -1;
+            _panel.Value = "";
+            _busy.Value = "";
+            AppState.Toast(now ? (old ? "收藏夹已更新" : "已收藏") : "已取消收藏");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("收藏操作失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("收藏操作失败，请检查网络后重试"); }
+        finally { if (IsMounted && !token.IsCancellationRequested) _busy.Value = ""; }
+    }
+}

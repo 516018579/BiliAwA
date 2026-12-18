@@ -7,8 +7,19 @@
 }
 else
 {
-    <div class="ph-live-host" @ref="_liveHost">
+    <div class="@(_revealed ? "ph-live-host" : "ph-live-host ph-waiting")" @ref="_liveHost">
         <WebView Controller="@Ctl" Width="@_w" Height="@_h" Style="@ViewStyle" />
+    </div>
+}
+
+@* Dark entry surface shown until the native page paints its matching boot surface.
+   Both spinners follow the same 850 ms wall-clock rotation, so the handoff to the
+   native view continues the current turn instead of restarting the indicator. *@
+@if (_ctl is null || !_revealed)
+{
+    <div class="ph-gate" role="status" aria-live="polite">
+        <span class="ph-gate-spinner" aria-hidden="true" style="@GateSpinnerPhase"></span>
+        <span>@(LiveRoom ? "正在连接直播间…" : "正在加载视频…")</span>
     </div>
 }
 
@@ -32,6 +43,11 @@ else
     private static bool s_pendingRail = true;
 
     private bool _ready;
+    private bool _revealed;
+
+    // Keep the CSS spinner's rotation keyed to the same wall clock in AwAUI and WebKit.
+    private string GateSpinnerPhase =>
+        "-" + (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 850).ToString(System.Globalization.CultureInfo.InvariantCulture) + "ms";
     private string _sentLoad = "";
     private string _sentViewer = "";
     private string _sentSettings = "";
@@ -359,17 +375,47 @@ else
         s_live?.Pump();
     }
 
+    /// <summary>Closes any open quality, speed or danmaku panel on the player page.</summary>
+    public static void DismissPlayerPanels() =>
+        s_live?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
+
     private void OnNativeMessage(WebMessageReceivedEventArgs e) => Handle(e.Message);
 
     private void Handle(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return;
+        if (raw.Contains("search-dismiss", StringComparison.Ordinal))
+        {
+            AppState.RequestSearchDismiss();
+            AppState.RequestFloatingPanelsDismiss();
+            return;
+        }
         if (!_ready && raw.Contains("\"ready\"", StringComparison.Ordinal))
         {
             _ready = true;
             Pump();
         }
+        if (!_revealed && (IsPlayerEvent(raw, "present") || IsPlayerEvent(raw, "error")))
+        {
+            _revealed = true;
+            Invalidate();
+        }
         Message?.Invoke(raw);
+    }
+
+    private static bool IsPlayerEvent(string raw, string type)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("type", out var value)
+                && value.GetString() == type;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Sends a command envelope to the page (play/pause/seek/danmaku…).</summary>

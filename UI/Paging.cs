@@ -15,7 +15,10 @@ public sealed class Pager<T>
 {
     private readonly Action _invalidate;
     private Func<long, Task<PageResult<T>>>? _load;
+    private Func<T, string?>? _keyOf;
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private long _page;
+    private int _initialPages = 1;
     private bool _busy;
     private int _generation;
 
@@ -29,9 +32,17 @@ public sealed class Pager<T>
     public long Page => _page;
     public bool Empty => Initial && !Loading && Error.Length == 0 && Items.Count == 0;
 
-    public void Reset(Func<long, Task<PageResult<T>>> load)
+    /// <summary>
+    /// Start a fresh feed. An initial page count above one fetches that many pages
+    /// concurrently and commits them together; later pages stay one at a time.
+    /// keyOf lets concurrently fetched pages be merged without duplicate cards.
+    /// </summary>
+    public void Reset(Func<long, Task<PageResult<T>>> load, int initialPages = 1, Func<T, string?>? keyOf = null)
     {
         _load = load;
+        _keyOf = keyOf;
+        _initialPages = Math.Max(1, initialPages);
+        _seen.Clear();
         _generation++;
         _page = 0;
         _busy = false;
@@ -41,7 +52,7 @@ public sealed class Pager<T>
         Loading = true;
         Initial = true;
         _invalidate();
-        _ = FetchAsync(_generation);
+        _ = FetchAsync(_generation, _initialPages);
     }
 
     public void Retry()
@@ -50,34 +61,63 @@ public sealed class Pager<T>
         HasMore = true;
         Error = "";
         _invalidate();
-        _ = FetchAsync(_generation);
+        _ = FetchAsync(_generation, _page == 0 ? _initialPages : 1);
     }
 
     public void More()
     {
         if (_busy || !HasMore || _load == null) return;
-        _ = FetchAsync(_generation);
+        _ = FetchAsync(_generation, 1);
     }
 
     public void AppendLocal(T item)
     {
+        if (_keyOf?.Invoke(item) is { Length: > 0 } key && !_seen.Add(key)) return;
         Items.Insert(0, item);
         _invalidate();
     }
 
-    private async Task FetchAsync(int generation)
+    private async Task FetchAsync(int generation, int pages)
     {
         if (_busy || !HasMore || _load == null) return;
+        pages = Math.Max(1, pages);
         _busy = true;
         Loading = true;
         _invalidate();
         try
         {
-            var res = await _load(_page + 1).ConfigureAwait(false);
+            var firstPage = _page + 1;
+            PageResult<T>[] results;
+            if (pages == 1)
+            {
+                results = new[] { await _load(firstPage).ConfigureAwait(false) };
+            }
+            else
+            {
+                var tasks = new Task<PageResult<T>>[pages];
+                for (var i = 0; i < pages; i++) tasks[i] = _load(firstPage + i);
+                results = await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
             if (generation != _generation) return;
-            _page++;
-            HasMore = res.HasMore && res.Items.Count > 0;
-            Items.AddRange(res.Items);
+            // Only commit after every requested page has succeeded: an initial batch
+            // either appears all at once or leaves the previous state untouched.
+            var merged = new List<T>();
+            foreach (var res in results)
+            {
+                foreach (var item in res.Items)
+                {
+                    if (_keyOf != null)
+                    {
+                        var key = _keyOf(item);
+                        if (!string.IsNullOrEmpty(key) && !_seen.Add(key)) continue;
+                    }
+                    merged.Add(item);
+                }
+            }
+            _page = firstPage + pages - 1;
+            var tail = results[^1];
+            HasMore = tail.HasMore && tail.Items.Count > 0;
+            Items.AddRange(merged);
             Error = "";
         }
         catch (Exception ex)

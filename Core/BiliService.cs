@@ -230,6 +230,10 @@ public sealed class BiliService
     // Video
     // -----------------------------------------------------------------------
 
+    /// <summary>Last watched position (seconds) stored by Bilibili for this part, or 0.</summary>
+    public Task<double> LastPlayTime(string bvid, long aid, long cid, CancellationToken ct = default)
+        => _bili.LastPlayTimeAsync(bvid, aid, cid, ct);
+
     public async Task Heartbeat(string bvid, long aid, long cid, long played, CancellationToken ct = default)
     {
         // Anonymous heartbeats are rejected upstream; skip them like BiliGo does.
@@ -245,6 +249,19 @@ public sealed class BiliService
     }
 
     public Task<VideoDetail> Detail(string bvid, CancellationToken ct = default) => _bili.DetailAsync(bvid, ct);
+
+    public Task<VideoEngagement> VideoEngagement(long aid, string bvid, CancellationToken ct = default)
+        => _bili.VideoEngagementAsync(aid, bvid, ct);
+    public Task LikeVideo(long aid, string bvid, bool liked, CancellationToken ct = default)
+        => _bili.LikeVideoAsync(aid, bvid, liked, ct);
+    public Task CoinVideo(long aid, string bvid, int count, bool alsoLike, CancellationToken ct = default)
+        => _bili.CoinVideoAsync(aid, bvid, count, alsoLike, ct);
+    public Task<VideoTripleResult> TripleVideo(long aid, string bvid, CancellationToken ct = default)
+        => _bili.TripleVideoAsync(aid, bvid, ct);
+    public Task<List<FavFolder>> FavoriteFolders(long aid, string bvid, CancellationToken ct = default)
+        => _bili.FavoriteFoldersAsync(aid, bvid, ct);
+    public Task SetFavoriteFolders(long aid, string bvid, IEnumerable<long> addIds, IEnumerable<long> delIds, CancellationToken ct = default)
+        => _bili.SetFavoriteFoldersAsync(aid, bvid, addIds, delIds, ct);
 
     /// <summary>
     /// Resolves a playback session: picks the requested quality, pins the
@@ -283,11 +300,16 @@ public sealed class BiliService
 
         video.BaseUrl = Rewrite(video.BaseUrl, cfg.Cdn);
         if (audio.BaseUrl.Length > 0) audio.BaseUrl = Rewrite(audio.BaseUrl, cfg.Cdn);
+        // Keep every signed backup mirror available to the proxy so one dead CDN node does
+        // not abort playback while the other candidates can still serve the same byte ranges.
+        for (var i = 0; i < video.BackupUrl.Count; i++) video.BackupUrl[i] = Rewrite(video.BackupUrl[i], cfg.Cdn);
+        for (var i = 0; i < audio.BackupUrl.Count; i++) audio.BackupUrl[i] = Rewrite(audio.BackupUrl[i], cfg.Cdn);
 
         res.Kind = "dash";
         res.Cdn = cfg.Cdn.Node;
         res.Url = _media.BuildMpd(data, video, audio);
-        res.AudioUrl = _media.Proxy(audio.BaseUrl);
+        _media.Proxy(video.BaseUrl, video.BackupUrl);
+        res.AudioUrl = audio.BaseUrl.Length > 0 ? _media.Proxy(audio.BaseUrl, audio.BackupUrl) : "";
         if (data.Qn > 0) res.Qn = video.Id;
         return res;
     }

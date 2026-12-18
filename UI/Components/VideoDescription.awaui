@@ -1,0 +1,224 @@
+@if (!string.IsNullOrWhiteSpace(Text))
+{
+    <div class="@WrapClass">
+        <div @ref="_clipRef" class="vd-body">
+            <div @ref="_contentRef" class="vd-content">
+                <div @ref="_textRef" class="vd-text">
+                    @foreach (var line in BuildLines(Text))
+                    {
+                        <div class="vd-line">
+                            @foreach (var piece in line)
+                            {
+                                if (piece.Href is { Length: > 0 } href)
+                                {
+                                    <text class="vd-chunk vd-link" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@piece.Text</text>
+                                }
+                                else
+                                {
+                                    <text class="vd-chunk">@SpaceEdges(piece.Text)</text>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        @if (Collapsible)
+        {
+            <div @ref="_fadeRef" class="vd-fade" aria-hidden="true"></div>
+            <div class="vd-foot">
+                <AwAUI.UI.Button class="btn-el vd-toggle" title="@ToggleTitle" aria-label="@ToggleTitle" aria-expanded="@(_expanded.Value ? "true" : "false")" @onclick="Toggle">
+                    <text>@ToggleLabel</text>
+                    <span @ref="_chevronRef" class="vd-chevron" aria-hidden="true"><Icon Document="@Icons.Get("ChevronDown")" Size="14px" /></span>
+                </AwAUI.UI.Button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    public string Text { get; set; } = "";
+
+    private readonly State<bool> _expanded = new(false);
+    private readonly State<bool> _overflow = new(false);
+    private readonly Ref<Element> _clipRef = new();
+    private readonly Ref<Element> _contentRef = new();
+    private readonly Ref<Element> _textRef = new();
+    private readonly Ref<Element> _fadeRef = new();
+    private readonly Ref<Element> _chevronRef = new();
+    // The clip and content stay mounted so both directions interpolate the real
+    // wrapped height. Frames only touch inline geometry; the text is never rebuilt.
+    private const double CollapsedHeight = 62;
+    private const double ContentTopPadding = 11;
+    private const int ExpandMs = 320;
+    private const int CollapseMs = 240;
+    private const int FrameMs = 15;
+    private double _progress;
+    private int _generation;
+    private bool _unmounted;
+    private bool _measured;
+    private UIRoot? _layoutRoot;
+    // Text length is not a reliable proxy for wrapping. Only show the control once
+    // the laid-out text is taller than the two-line preview, and hide it again if
+    // a wider layout or a different description fits completely.
+    private bool Collapsible => _overflow.Value;
+    private string WrapClass => "vd-wrap" + (Collapsible ? (_expanded.Value ? " expanded" : " collapsed") : " plain");
+    private string ToggleLabel => _expanded.Value ? "收起" : "展开";
+    private string ToggleTitle => _expanded.Value ? "收起视频简介" : "展开完整视频简介";
+
+    private void Toggle()
+    {
+        if (!Collapsible) return;
+        var expanding = !_expanded.Value;
+        _expanded.Value = expanding;
+        AnimateReveal(expanding);
+    }
+
+    private void OnLayoutCompleted(UIRoot _)
+    {
+        if (!_unmounted) SyncOverflow();
+    }
+
+    private void SyncOverflow()
+    {
+        if (_unmounted || _textRef.Current is not { } text || !text.IsAttached || !text.IsRendered) return;
+        var textHeight = text.BoundingRect.Height;
+        if (textHeight <= 0.5) return;
+        var overflow = ContentTopPadding + textHeight > CollapsedHeight + 0.5;
+        if (!_measured)
+        {
+            _measured = true;
+            _progress = 0;
+            if (overflow) _overflow.Value = true;
+            return;
+        }
+        if (_overflow.Value == overflow) return;
+        _generation++;
+        _progress = 0;
+        ClearMotionOverrides();
+        if (!overflow)
+        {
+            // A currently expanded description is already fully visible; dropping
+            // to plain removes the control and geometry overrides in one render.
+            _overflow.Value = false;
+            _expanded.Value = false;
+            return;
+        }
+        _expanded.Value = false;
+        _overflow.Value = true;
+    }
+
+    private void AnimateReveal(bool expanding)
+    {
+        var target = expanding ? 1d : 0d;
+        var reveal = _clipRef.Current;
+        double fullHeight = _contentRef.Current?.BoundingRect.Height ?? 0;
+        if (fullHeight <= CollapsedHeight + 0.5) fullHeight = CollapsedHeight;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || reveal is null
+            || fullHeight <= CollapsedHeight + 0.5 || Math.Abs(target - _progress) < 0.0001)
+        {
+            _generation++;
+            _progress = target;
+            ClearMotionOverrides();
+            return;
+        }
+        var from = _progress;
+        var generation = ++_generation;
+        var started = clock.Now;
+        var durationMs = Math.Max(90d, (expanding ? ExpandMs : CollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            // A later toggle, fallback render or unmount supersedes queued callbacks.
+            if (_unmounted || generation != _generation || _clipRef.Current is not { } clip) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _progress = raw >= 1 ? target : progress;
+            ApplyMotion(progress, fullHeight, raw >= 1);
+            if (raw < 1) _ = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Frame);
+        }
+        Frame();
+    }
+
+    private void ApplyMotion(double progress, double fullHeight, bool finished)
+    {
+        if (finished)
+        {
+            ClearMotionOverrides();
+            return;
+        }
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (_clipRef.Current is { } clip)
+        {
+            if (fullHeight <= CollapsedHeight + 0.5)
+                clip.SetStyleOverride("height", null);
+            else
+                clip.SetStyleOverride("height", (CollapsedHeight + (fullHeight - CollapsedHeight) * progress).ToString("0.###", inv) + "px");
+        }
+        if (_fadeRef.Current is { } fade)
+        {
+            fade.SetStyleOverride("opacity", (1 - progress).ToString("0.###", inv));
+        }
+        if (_chevronRef.Current is { } chevron)
+        {
+            chevron.SetStyleOverride("transform", "rotate(" + (180 * progress).ToString("0.##", inv) + "deg)");
+        }
+    }
+
+    private void ClearMotionOverrides()
+    {
+        _clipRef.Current?.SetStyleOverride("height", null);
+        _fadeRef.Current?.SetStyleOverride("opacity", null);
+        _chevronRef.Current?.SetStyleOverride("transform", null);
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _unmounted = false;
+        _measured = false;
+        _progress = 0;
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        _layoutRoot?.RequestAfterLayout(SyncOverflow);
+    }
+
+    protected override void OnUnmount()
+    {
+        _unmounted = true;
+        _generation++;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        base.OnUnmount();
+    }
+
+    private void OpenUrl(string url) => BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+
+    // Keep author spacing at chunk boundaries; the native text engine trims edge spaces.
+    private static string SpaceEdges(string text)
+    {
+        var first = 0;
+        while (first < text.Length && text[first] == ' ') first++;
+        if (first == text.Length) return new string('\u00a0', text.Length);
+        var last = text.Length;
+        while (last > first && text[last - 1] == ' ') last--;
+        if (first == 0 && last == text.Length) return text;
+        return new string('\u00a0', first) + text[first..last] + new string('\u00a0', text.Length - last);
+    }
+
+    private static List<List<MessageLinks.Segment>> BuildLines(string text)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        var source = normalized.Split('\n');
+        // API descriptions often end with blank lines. They are not visible
+        // content, so they must not force the preview into overflow mode.
+        var start = 0;
+        var end = source.Length;
+        while (start < end && string.IsNullOrWhiteSpace(source[start])) start++;
+        while (end > start && string.IsNullOrWhiteSpace(source[end - 1])) end--;
+        var lines = new List<List<MessageLinks.Segment>>(end - start);
+        for (var i = start; i < end; i++) lines.Add(MessageLinks.Split(source[i]));
+        return lines;
+    }
+}

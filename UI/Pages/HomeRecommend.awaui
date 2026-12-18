@@ -1,6 +1,6 @@
 @if (Feed.Initial)
 {
-  <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" />
+  <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" OnGridReady="OnSkeletonReady" />
 }
 else if (Feed.Error.Length > 0)
 {
@@ -46,22 +46,27 @@ else
     private HomeGridMotion GridMotion => _gridMotion ??= new(_grid);
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
-    private string _cursor = "";
+    private const int CardsPerPage = 12;
+    // Loaded landscape cards are 250px tall with a 20px row gap (skeleton rows are shorter).
+    private const double LoadedRowPitch = 270;
+    private Element? _skeletonGrid;
+    private int _lastPages = 1;
+    private bool _initialRequested;
 
     private SettingsModel Settings => AppState.Settings.Value;
+    private int LeadingCards => Settings.Recommend.HideHero ? 0 : 5;
 
     protected override void OnMount()
     {
         base.OnMount();
         GridMotion.Attach(Root);
-        HomeRefresh.Bumped += Load;
-        Load();
+        HomeRefresh.Bumped += OnRefresh;
     }
 
     protected override void OnUnmount()
     {
         _gridMotion?.Detach();
-        HomeRefresh.Bumped -= Load;
+        HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
     }
 
@@ -70,16 +75,48 @@ else
         if (IsMounted) Invalidate();
     }
 
+    private void OnRefresh() => Load();
+
+    private void OnSkeletonReady(Element grid)
+    {
+        _skeletonGrid = grid;
+        _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch);
+        // The first render waits for the real skeleton layout, then commits every page
+        // needed to cover the window as one batch. Later refreshes reuse the measurement.
+        if (_initialRequested || !IsMounted || Feed.Loading || !Feed.Initial) return;
+        _initialRequested = true;
+        BeginLoad(_lastPages);
+    }
+
     private void Load()
     {
-        _cursor = "";
+        _initialRequested = true;
+        var pages = _lastPages;
+        if (!Feed.Initial && _grid.Current is { IsAttached: true, IsRendered: true } loadedGrid)
+        {
+            pages = HomeFeedBatch.PagesForGrid(loadedGrid, LeadingCards, CardsPerPage, LoadedRowPitch);
+            _lastPages = pages;
+        }
+        else if (_skeletonGrid is { IsAttached: true, IsRendered: true } skeleton)
+        {
+            pages = HomeFeedBatch.PagesForGrid(skeleton, LeadingCards, CardsPerPage, LoadedRowPitch);
+            _lastPages = pages;
+        }
+        BeginLoad(pages);
+    }
+
+    private void BeginLoad(int pages)
+    {
         Feed.Reset(async page =>
         {
-            var res = await AppServices.Bili.Recommend(page == 1 ? "" : _cursor, page == 1);
-            _cursor = res.Cursor;
+            // Independent page requests: the API's numeric cursor is just the 1-based
+            // page index, so parallel requests must not share a mutable cursor field.
+            var res = await AppServices.Bili.Recommend(page <= 1 ? "" : page.ToString(System.Globalization.CultureInfo.InvariantCulture), page <= 1);
             return new PageResult<VideoCard>(FeedFilter.Visible(res.Items, Settings), res.HasMore);
-        });
+        }, pages, KeyOf);
     }
+
+    private static string? KeyOf(VideoCard card) => !string.IsNullOrEmpty(card.Bvid) ? "bv:" + card.Bvid : card.Aid > 0 ? "av:" + card.Aid : null;
 
     private void LoadMore() => Feed.More();
 }

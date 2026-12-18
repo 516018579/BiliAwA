@@ -34,6 +34,15 @@ public static class AppState
     /// <summary>Raised on the UI thread after the shell scrolls (legacy video page layout).</summary>
     public static event Action<double, double>? MainScrolled;
     public static void NotifyMainScrolled(double offset, double maxOffset) => MainScrolled?.Invoke(offset, maxOffset);
+    /// <summary>Asks the title bar to retract an expanded search box after a click elsewhere.</summary>
+    public static event Action? SearchDismissRequested;
+    public static void RequestSearchDismiss() => SearchDismissRequested?.Invoke();
+    /// <summary>
+    /// A pointer landed outside the floating page panels (favorite chooser etc.).
+    /// Raised both for AwAUI clicks (the shell) and clicks inside the native player page.
+    /// </summary>
+    public static event Action? FloatingPanelsDismissRequested;
+    public static void RequestFloatingPanelsDismiss() => FloatingPanelsDismissRequested?.Invoke();
     public static Route Route => Router.Current.Value;
 
     /// <summary>Conversations that were opened in this process; used to damp the unread badge.</summary>

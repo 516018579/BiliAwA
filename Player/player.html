@@ -51,6 +51,14 @@
     <div class="loading" id="loading" hidden>
       <span class="spinner" aria-hidden="true"></span>
       <span class="loading-text" id="loading-text">加载中…</span>
+      <span class="net-speed" id="loading-speed" aria-live="off" hidden><span class="net-speed-arrow" aria-hidden="true">↓</span><span class="net-speed-text">测速中…</span></span>
+    </div>
+
+    <!-- Entry surface: visible from the first DOM paint, above the native player chrome. -->
+    <div class="player-boot" id="player-boot" role="status" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <span class="boot-text" id="player-boot-text">正在加载视频…</span>
+      <span class="net-speed" id="boot-speed" aria-live="off" hidden><span class="net-speed-arrow" aria-hidden="true">↓</span><span class="net-speed-text">测速中…</span></span>
     </div>
 
     <div class="error-overlay" id="error-overlay" hidden>
@@ -152,12 +160,9 @@
           </svg>
         </button>
 
-        <button type="button" class="icon-btn" id="settings-btn" aria-label="播放设置" aria-haspopup="dialog" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3.1"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
+        <button type="button" class="icon-btn text-btn quality-trigger" id="quality-btn" aria-label="播放画质" aria-haspopup="dialog" aria-expanded="false" title="播放画质">画质</button>
+
+        <button type="button" class="icon-btn text-btn rate-trigger" id="rate-btn" aria-label="播放倍速" aria-haspopup="dialog" aria-expanded="false" title="播放倍速">1.0x</button>
 
         <button type="button" class="icon-btn" id="theater-btn" aria-label="剧场模式" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -183,22 +188,20 @@
       </div>
     </div>
 
-    <!-- ------------------------------------------------ playback settings -->
-    <div class="popover" id="settings-pop" role="dialog" aria-label="播放设置" aria-hidden="true">
-      <div class="pop-head">
-        <span>播放设置</span>
-        <span class="pop-hint" id="quality-hint"></span>
-      </div>
+    <!-- ------------------------------------------------ quality settings -->
+    <div class="popover popover-quality" id="quality-pop" role="dialog" aria-label="播放画质" aria-hidden="true">
+      <div class="pop-head"><span>播放画质</span></div>
       <div class="pop-body">
-        <div class="pop-section">
-          <div class="pop-label">倍速</div>
-          <div class="opt-grid" id="speed-list"></div>
-        </div>
-        <div class="pop-section">
-          <div class="pop-label">画质</div>
-          <div class="opt-list" id="quality-list"></div>
-          <div class="pop-note" id="quality-note" hidden>暂无画质信息</div>
-        </div>
+        <div class="opt-list" id="quality-list"></div>
+        <div class="pop-note" id="quality-note" hidden>暂无画质信息</div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ speed settings -->
+    <div class="popover popover-rate" id="rate-pop" role="dialog" aria-label="播放倍速" aria-hidden="true">
+      <div class="pop-head"><span>播放倍速</span></div>
+      <div class="pop-body">
+        <div class="opt-grid" id="speed-list"></div>
       </div>
     </div>
 
@@ -224,7 +227,43 @@
           <input id="dm-speed" type="range" min="1" max="10" step="1" value="6">
           <span class="val" id="dm-speed-val">6</span>
         </label>
-        <button type="button" class="pop-action" id="dm-more">更多设置</button>
+        <div class="dm-advanced" id="dm-advanced" hidden>
+          <div class="dm-adv-head">显示与样式</div>
+          <label class="slider-row">
+            <span>密度</span>
+            <input id="dm-density" type="range" min="0" max="100" step="1" value="75">
+            <span class="val" id="dm-density-val">75%</span>
+          </label>
+          <label class="slider-row">
+            <span>显示区域</span>
+            <input id="dm-area" type="range" min="20" max="100" step="1" value="60">
+            <span class="val" id="dm-area-val">60%</span>
+          </label>
+          <div class="dm-switch-row">
+            <span class="dm-row-label">显示类型</span>
+            <div class="dm-chips" role="group" aria-label="弹幕显示类型">
+              <button type="button" class="dm-chip on" id="dm-show-scroll" aria-pressed="true">滚动</button>
+              <button type="button" class="dm-chip on" id="dm-show-top" aria-pressed="true">顶部</button>
+              <button type="button" class="dm-chip on" id="dm-show-bottom" aria-pressed="true">底部</button>
+            </div>
+          </div>
+          <label class="slider-row">
+            <span>描边</span>
+            <input id="dm-stroke" type="range" min="0" max="4" step="1" value="2">
+            <span class="val" id="dm-stroke-val">2</span>
+          </label>
+          <div class="dm-switch-row">
+            <span class="dm-row-label">样式</span>
+            <div class="dm-chips dm-effect-chips">
+              <button type="button" class="dm-toggle" id="dm-bold" role="switch" aria-checked="false"><span class="dm-toggle-dot" aria-hidden="true"></span>加粗</button>
+              <button type="button" class="dm-toggle" id="dm-merge" role="switch" aria-checked="true"><span class="dm-toggle-dot" aria-hidden="true"></span>合并重复</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="pop-action dm-more" id="dm-more" aria-expanded="false" aria-controls="dm-advanced">
+          <span id="dm-more-label">更多设置</span>
+          <svg class="dm-more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
       </div>
     </div>
 

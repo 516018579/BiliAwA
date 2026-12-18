@@ -510,11 +510,70 @@ body {
   animation: spin 0.85s linear infinite;
 }
 
+/* Jumping the timeline is a real fetch/decode wait: use the same spinner as a stall. */
+.loading.seek-loading {
+  /* Stay above the timeline hover preview (z-index 12) so the jump spinner is
+     actually visible when the pointer still rests on the progress track. */
+  z-index: 13;
+  background: radial-gradient(60% 60% at 50% 50%, rgba(6, 6, 10, 0.4), rgba(4, 4, 8, 0.68));
+}
+
+/* While a paused seek is still fetching, the spinner speaks alone instead of
+   competing with the large centre play button showing through the veil. */
+.stage.seek-loading .center-layer { opacity: 0; visibility: hidden; }
+
 .loading-text {
   font-size: 13.5px;
   letter-spacing: 0.04em;
   color: var(--ink-dim);
 }
+
+/* The entry surface lives in the native page itself, so revealing the web view never
+   exposes an unpainted video or its controls. It shares the AwAUI gate geometry and
+   colours; it is removed once the compositor has presented a real video frame. */
+.player-boot {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: radial-gradient(60% 60% at 50% 50%, #171923, #0c0d14);
+}
+
+/* The entry ring is advanced each frame from the same wall clock as the AwAUI gate. */
+.player-boot > .spinner { animation: none; will-change: transform; }
+
+.boot-text {
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+/* Live throughput sits beneath the loading caption, on the same dark surface.
+   Keep the digits on one line so the spinner and caption never shift. */
+.net-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  margin-top: -4px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.net-speed-arrow { color: #ff8fab; font-size: 12px; font-weight: 700; }
+.net-speed-text { min-width: 46px; text-align: left; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -690,7 +749,7 @@ body {
   height: 20px;
   z-index: 0;
   pointer-events: none;
-  opacity: 0.72;
+  opacity: 1;
   transition: opacity 150ms var(--ease);
 }
 
@@ -862,6 +921,30 @@ body {
 .icon-btn.on { color: var(--accent); }
 .icon-btn.on:hover { background: rgba(251, 114, 153, 0.16); }
 
+/* Quality and speed are separate controls with their own labelled popovers. */
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.text-btn.quality-trigger { width: 86px; }
+.text-btn.rate-trigger { width: 48px; }
+.text-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.text-btn.on { color: var(--accent); background: rgba(251, 114, 153, 0.15); }
+
 #play-btn { width: 34px; height: 34px; }
 #play-btn svg { width: 22px; height: 22px; }
 #play-btn[data-state="play"] #icon-pause { display: none; }
@@ -917,7 +1000,8 @@ body {
 
 .stage.is-live .live-flag { display: inline-flex; }
 /* Playback speed is a VOD control; a live stream cannot be sped up or slowed. */
-.stage.is-live #settings-btn { display: none; }
+.stage.is-live .quality-trigger,
+.stage.is-live .rate-trigger { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
 
@@ -1056,7 +1140,17 @@ input[type="range"]::-moz-range-thumb {
   transform: none;
 }
 
-.popover-dm { right: 74px; width: 244px; }
+.popover-dm { right: 176px; width: 244px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
+/* The advanced controls expand in place instead of replacing this popover with a page. */
+.popover-dm.expanded { width: 292px; max-height: calc(100% - 94px); display: flex; flex-direction: column; overflow: hidden; }
+.popover-dm.expanded .pop-body { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.popover-dm.expanded .pop-body::-webkit-scrollbar { width: 5px; }
+.popover-dm.expanded .pop-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 99px; }
+.popover-dm.expanded .pop-body::-webkit-scrollbar-track { background: transparent; }
+.popover-dm.expanded .pop-head { flex: none; }
+.popover-dm.expanded .slider-row { padding-top: 6px; padding-bottom: 6px; }
+.popover-quality { width: 204px; }
+.popover-rate { width: 232px; }
 
 .pop-head {
   display: flex;
@@ -1150,10 +1244,39 @@ input[type="range"]::-moz-range-thumb {
 
 .opt.active .check { opacity: 1; }
 
-.opt-qn {
-  font-size: 12px;
-  color: var(--ink-faint);
-  font-variant-numeric: tabular-nums;
+.opt-main {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Membership-exclusive tiers carry a compact Big Member badge instead of a quality id. */
+.opt-vip {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(251, 114, 153, 0.42);
+  background: linear-gradient(135deg, rgba(251, 114, 153, 0.22), rgba(255, 163, 193, 0.1));
+  color: #ffb3cc;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .pop-note {
@@ -1180,6 +1303,24 @@ input[type="range"]::-moz-range-thumb {
   background: rgba(251, 114, 153, 0.14);
   border-color: var(--accent-line);
 }
+
+.dm-advanced { display: flex; flex-direction: column; min-width: 0; }
+.dm-advanced[hidden] { display: none; }
+.dm-adv-head { margin: 3px 11px 1px; padding-top: 8px; border-top: 1px solid var(--stroke-soft); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--ink-faint); }
+.dm-switch-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 10px; padding: 5px 11px; font-size: 12.5px; color: var(--ink-dim); }
+.dm-chips { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.dm-chip, .dm-toggle { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--stroke-soft); background: rgba(255, 255, 255, 0.035); font: inherit; font-size: 11.5px; font-weight: 500; white-space: nowrap; color: var(--ink-faint); cursor: pointer; transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease); }
+.dm-chip:hover, .dm-toggle:hover { background: rgba(255, 255, 255, 0.075); color: var(--ink); }
+.dm-chip.on { color: var(--accent); background: rgba(251, 114, 153, 0.14); border-color: rgba(251, 114, 153, 0.32); }
+.dm-chip.on:hover { background: rgba(251, 114, 153, 0.2); color: var(--accent); }
+.dm-toggle-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.24); transition: background 140ms var(--ease), box-shadow 140ms var(--ease); }
+.dm-toggle.on { color: var(--ink); background: rgba(251, 114, 153, 0.1); border-color: rgba(251, 114, 153, 0.26); }
+.dm-toggle.on:hover { background: rgba(251, 114, 153, 0.16); color: var(--ink); }
+.dm-toggle.on .dm-toggle-dot { background: var(--accent); box-shadow: 0 0 0 2px rgba(251, 114, 153, 0.2); }
+.dm-more { display: flex; align-items: center; justify-content: center; gap: 5px; height: 32px; margin-top: 7px; padding: 0; font-size: 12.5px; color: var(--ink-dim); }
+.dm-more:hover { color: var(--ink); }
+.dm-more-icon { flex: none; width: 14px; height: 14px; transition: transform 180ms var(--ease); }
+.popover-dm.expanded .dm-more-icon { transform: rotate(180deg); }
 
 /* switch */
 .switch {
@@ -1318,6 +1459,8 @@ body.theater .frame-ring { box-shadow: none; }
   .center-play { width: 62px; height: 62px; }
   .center-play svg { width: 42px; height: 42px; }
   .popover, .popover-dm { right: 8px; width: 218px; }
+  .popover-quality { width: 200px; }
+  .popover-dm.expanded { right: 8px; width: min(292px, calc(100vw - 16px)); }
   .skip-pill { bottom: 88px; right: 12px; }
 }
 
@@ -1330,6 +1473,10 @@ body.theater .frame-ring { box-shadow: none; }
   .toast,
   .seek-thumb,
   .track,
+  .dm-chip,
+  .dm-toggle,
+  .dm-toggle-dot,
+  .dm-more-icon,
   .vol { transition-duration: 1ms; }
   .live-dot { animation: none; }
 }
