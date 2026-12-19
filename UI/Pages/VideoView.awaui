@@ -20,37 +20,47 @@
                         }
                     </div>
                 </div>
-                @if (_detail.Value is { } d && d.Pages.Count > 1)
-                {
-                    <div class="vw-head">
-                        <div class="parts">
-                            @foreach (var p in d.Pages)
-                            {
-                                <AwAUI.UI.Button class="@(p.Cid == _cid ? "btn-el part on" : "btn-el part")" @onclick="@(() => SwitchPart(p.Cid))">
-                                    <text>P@p.Page @p.Part</text>
-                                    <span><text>@Fmt.Duration(p.Duration)</text></span>
-                                </AwAUI.UI.Button>
-                            }
-                        </div>
-                    </div>
-                }
             </div>
             <div class="vw-side">
                 <div class="vw-tabs">
                     <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "info")"><text>简介</text></AwAUI.UI.Button>
                     <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")"><text>评论</text></AwAUI.UI.Button>
                 </div>
-                <div class="vw-panel" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
+                @* Padding lives on the outer panel while the inner element scrolls, so
+                   the card's inset stays visible instead of letting rows slide under it. *@
+                <div class="vw-panel">
+                <div class="vw-panel-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
                     @if (_sideTab.Value == "info")
                     {
                         @if (_detail.Value is { } info)
                         {
-                            <VideoOwnerCard @key="@info.Owner.Mid" Owner="@info.Owner" Pubdate="@info.Pubdate" />
-                            <text class="t-h1 vw-info-title">@info.Title</text>
+                            <VideoOwnerCard @key="@info.Owner.Mid" Owner="@info.Owner" Pubdate="@info.Pubdate" ShowFollower="@true" />
+                            <ClientVideoHead @key="@("cvh-" + info.Bvid)" Title="@info.Title" Desc="@info.Desc" />
+                            <div class="vw-info-meta">
+                                <span class="vw-info-stat">
+                                    <Icon Document="@Icons.Get("RailView")" Size="15px" />
+                                    <text>@Fmt.Count(info.Stat.View)</text>
+                                </span>
+                                <span class="vw-info-stat">
+                                    <Icon Document="@Icons.Get("RailDanmaku")" Size="15px" />
+                                    <text>@Fmt.Count(info.Stat.Danmaku)</text>
+                                </span>
+                                @if (info.Pubdate > 0)
+                                {
+                                    <span class="vw-info-stat">
+                                        <Icon Document="@Icons.Get("Clock")" Size="15px" />
+                                        <text>@Fmt.FullDateTime(info.Pubdate)</text>
+                                    </span>
+                                }
+                            </div>
                             <div class="vw-info-actions">
                                 <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" />
                             </div>
-                            <VideoInfo Detail="@_detail.Value" />
+                            <VideoInfo Detail="@_detail.Value" HideDescription="@true" HideStats="@true" />
+                            @if (info.Pages.Count > 1)
+                            {
+                                <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" Title="@info.Title" OnSelect="@SwitchPart" />
+                            }
                             @if (info.Collection is { } collection)
                             {
                                 <VideoCollectionPanel Collection="@collection" Current="@info.Bvid" CurrentAid="@info.Aid" />
@@ -93,6 +103,7 @@
                         }
                     }
                 </div>
+                </div>
             </div>
         </div>
     </div>
@@ -126,18 +137,6 @@ else
                         <div class="grow"></div>
                         <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" />
                     </div>
-                    @if (d.Pages.Count > 1)
-                    {
-                        <div class="parts">
-                            @foreach (var p in d.Pages)
-                            {
-                                <AwAUI.UI.Button class="@(p.Cid == _cid ? "btn-el part on" : "btn-el part")" @onclick="@(() => SwitchPart(p.Cid))">
-                                    <text>P@p.Page @p.Part</text>
-                                    <span><text>@Fmt.Duration(p.Duration)</text></span>
-                                </AwAUI.UI.Button>
-                            }
-                        </div>
-                    }
                     @if (d.Tags.Count > 0)
                     {
                         <div class="tags">
@@ -165,6 +164,10 @@ else
             @if (_detail.Value is { } railOwner)
             {
                 <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" />
+            }
+            @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
+            {
+                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" Title="@partsDetail.Title" OnSelect="@SwitchPart" />
             }
             @if (_detail.Value is { } c4 && c4.Collection is { } collection)
             {
@@ -212,7 +215,9 @@ else
 @code {
     private string _bvid = "";
     private long _aid;
-    private long _cid;
+    // State-backed so the right-rail parts panel re-renders when a part is switched.
+    private readonly State<long> _cidState = new(0);
+    private long _cid { get => _cidState.Value; set => _cidState.Value = value; }
     private long _qn = 80;
     private string _loadJson = "";
     private double _seekTo;
@@ -607,8 +612,18 @@ else
 
             if (!Current()) return;
             var detail = _detail.Value;
+            var pageNo = 1;
+            if (detail is { Pages.Count: > 0 })
+            {
+                for (var i = 0; i < detail.Pages.Count; i++)
+                {
+                    if (detail.Pages[i].Cid != _cid) continue;
+                    pageNo = i + 1;
+                    break;
+                }
+            }
             var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard, subtitles,
-                detail?.Title ?? "", detail, seekTo, qn, Settings);
+                detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo);
 
             // _loadedKey is the mark that this exact stream reached the player. Publish it only
             // after a successful resolve: committing it before an await let a cancelled request
@@ -853,6 +868,21 @@ else
                 case "open-danmaku-settings":
                     Router.Navigate("/settings?tab=danmaku");
                     break;
+                case "open-cdn-settings":
+                    Router.Navigate("/settings?tab=cdn");
+                    break;
+                case "cdn-test":
+                    if (root.TryGetProperty("region", out var regionEl) && regionEl.ValueKind == JsonValueKind.String)
+                    {
+                        _ = TestCdnForPlayerAsync(regionEl.GetString() ?? "domestic");
+                    }
+                    break;
+                case "copy-text":
+                    if (root.TryGetProperty("text", out var copyEl) && copyEl.ValueKind == JsonValueKind.String)
+                    {
+                        _ = CopyTextAsync(copyEl.GetString() ?? "");
+                    }
+                    break;
                 case "toast":
                 case "error":
                     if (root.TryGetProperty("message", out var mEl))
@@ -864,6 +894,46 @@ else
             }
         }
         catch { /* malformed bridge message */ }
+    }
+
+    private async Task CopyTextAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            if (Root?.Input.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(text);
+            }
+        }
+        catch { /* clipboard unavailable */ }
+    }
+
+    private async Task TestCdnForPlayerAsync(string region)
+    {
+        try
+        {
+            var list = await AppServices.Bili.TestCdnRegion(region, "", 0, CancellationToken.None);
+            var results = new List<object>();
+            var bestKey = "";
+            var bestLabel = "";
+            var bestSpeed = -1d;
+            foreach (var r in list)
+            {
+                results.Add(new { key = r.Key, ok = r.Ok, speed = r.Speed, latency = r.Latency, error = r.Error });
+                if (r.Ok && r.Speed > bestSpeed)
+                {
+                    bestSpeed = r.Speed;
+                    bestKey = r.Key;
+                    bestLabel = BiliClient.NodeByKey(r.Key)?.Label ?? r.Key;
+                }
+            }
+            PlayerHost.PushCdnResults(JsonSerializer.Serialize(new { region, results, bestKey, bestLabel }));
+        }
+        catch (Exception ex)
+        {
+            PlayerHost.PushCdnResults(JsonSerializer.Serialize(new { region, results = new List<object>(), error = ex.Message }));
+        }
     }
 
     /// <summary>Persists a panel change and re-resolves the stream when the codec strategy changed.</summary>

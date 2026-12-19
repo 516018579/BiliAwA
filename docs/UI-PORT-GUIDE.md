@@ -90,3 +90,15 @@ Always sync before building (your edits live in the real checkout; the copy is t
 5. **Layout constants live in CSS, text lives in the markup.** Because measurement of a text
    node uses its own line height, a title box taller than its content will paint the text
    over whatever sits beside it; give the box a fixed height and `overflow:hidden`.
+
+## UI motion convention (always apply)
+
+- **Every expand/collapse interaction must animate** (comment long text, pinned comments,
+  descriptions, collections, settings sections and any future expandable UI). Do not toggle
+  instantly and do not wait for the user to ask.
+- Reuse the project's existing recipe: keep the content mounted inside an `overflow:hidden`
+  clip, animate the clip height from `Root.Clock.Schedule` with `SetStyleOverride("height", ...)`
+  (about 220–280 ms, ease-out cubic, ~15 ms per frame). Do not drive frames through `State`
+  or rebuild content. Respect `AppState.Settings.Value.Motion` and jump directly when disabled.
+- Reference implementations: `UI/Components/VideoDescription.awaui` and the pinned-comment
+  `AnimatePin` in `UI/Components/CommentList.awaui`.

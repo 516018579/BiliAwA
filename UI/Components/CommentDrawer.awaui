@@ -51,6 +51,22 @@
                   {
                     <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
                   }
+                  else if (piece.Href is { Length: > 0 } href)
+                  {
+                    var jump = JumpFor(r, href);
+                    if (jump is not null)
+                    {
+                      @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                      {
+                        <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                      }
+                      <span class="cm-chunk cm-link cm-link-label" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
+                    }
+                    else
+                    {
+                      <span class="cm-chunk cm-link" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@piece.Text</span>
+                    }
+                  }
                   else
                   {
                     <span class="cm-chunk">@piece.Text</span>
@@ -111,11 +127,27 @@
                             @if (!string.IsNullOrEmpty(c.Text))
                             {
                               <div class="cm-text">
-                              @foreach (var piece in RichPieces(r))
+                              @foreach (var piece in RichPieces(c))
                               {
                                 if (piece.Emote is { } em)
                                 {
                                   <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                                }
+                                else if (piece.Href is { Length: > 0 } href)
+                                {
+                                  var jump = JumpFor(c, href);
+                                  if (jump is not null)
+                                  {
+                                    @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                                    {
+                                      <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                                    }
+                                    <span class="cm-chunk cm-link cm-link-label" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
+                                  }
+                                  else
+                                  {
+                                    <span class="cm-chunk cm-link" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@piece.Text</span>
+                                  }
                                 }
                                 else
                                 {
@@ -164,11 +196,27 @@
                           @if (!string.IsNullOrEmpty(c.Text))
                           {
                             <div class="cm-text">
-                            @foreach (var piece in RichPieces(r))
+                            @foreach (var piece in RichPieces(c))
                             {
                               if (piece.Emote is { } em)
                               {
                                 <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                              }
+                              else if (piece.Href is { Length: > 0 } href)
+                              {
+                                var jump = JumpFor(c, href);
+                                if (jump is not null)
+                                {
+                                  @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                                  {
+                                    <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                                  }
+                                  <span class="cm-chunk cm-link cm-link-label" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
+                                }
+                                else
+                                {
+                                  <span class="cm-chunk cm-link" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@piece.Text</span>
+                                }
                               }
                               else
                               {
@@ -348,7 +396,18 @@
 
     private CancellationTokenSource? _cts;
 
-    private sealed record CommentPiece(string Text, MessageEmote? Emote = null);
+    private sealed record CommentPiece(string Text, MessageEmote? Emote = null, string? Href = null);
+
+    private static void AddTextPieces(List<CommentPiece> pieces, string chunk)
+    {
+        if (chunk.Length == 0) return;
+        foreach (var seg in MessageLinks.Split(chunk))
+        {
+            pieces.Add(seg.Href is { Length: > 0 } href
+                ? new CommentPiece(seg.Text, null, href)
+                : new CommentPiece(seg.Text));
+        }
+    }
 
     /// <summary>Splits reply text around the stickers supplied by the API, leaving unknown tokens readable.</summary>
     private static List<CommentPiece> RichPieces(DynamicReply reply)
@@ -377,13 +436,18 @@
                 hitEmote = kv.Value;
             }
             if (hit is null || hitEmote is null) break;
-            if (at > pos) pieces.Add(new CommentPiece(text[pos..at]));
+            if (at > pos) AddTextPieces(pieces, text[pos..at]);
             pieces.Add(new CommentPiece(hit, hitEmote));
             pos = at + hit.Length;
         }
-        if (pos < text.Length) pieces.Add(new CommentPiece(text[pos..]));
+        if (pos < text.Length) AddTextPieces(pieces, text[pos..]);
         return pieces;
     }
+
+    private void OpenUrl(string url) => BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+
+    private static CommentJumpLink? JumpFor(DynamicReply reply, string href)
+        => reply.JumpLinks.TryGetValue(href, out var jump) ? jump : null;
     private string TotalText =>
         _total.Value > 0 ? $"{Fmt.Count(_total.Value)} 条" : "";
 

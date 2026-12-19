@@ -91,7 +91,7 @@
 
   function defaultSettings() {
     return {
-      volume: 0.8, muted: false, speed: 1, autoPlay: true, skipOpEd: true, rememberTime: true, roundedCorners: true,
+      volume: 0.8, muted: false, speed: 1, autoPlay: true, skipOpEd: true, rememberTime: true, roundedCorners: true, motion: true,
       mirror: false, loopSingle: false, loopList: false, playMode: 'pause', aspectRatio: 'auto',
       playStrategy: 'default', volumeBalance: 'standard',
       danmaku: {
@@ -116,7 +116,8 @@
 
   var state = {
     settings: defaultSettings(),
-    kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '',
+    kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '', cdnNode: '自动选择', bvid: '', aid: 0, page: 1,
+    cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
     duration: 0, qualities: [], qn: 0, chapters: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
 
@@ -161,6 +162,11 @@
     setAutoplay: $('set-autoplay'), setMirror: $('set-mirror'), setLoopSingle: $('set-loop-single'),
     setLoopList: $('set-loop-list'), setRounded: $('set-rounded'),
     playAdvanced: $('play-advanced'), playMoreSettings: $('play-more-settings'), playMoreLabel: $('play-more-label'),
+    playCdnNode: $('play-cdn-node'), playCdnNodeLabel: $('play-cdn-node-label'),
+    playCdnPanel: $('play-cdn-panel'), playCdnCurrent: $('play-cdn-current'),
+    playCdnList: $('play-cdn-list'), playCdnNote: $('play-cdn-note'),
+    playCdnBack: $('play-cdn-back'),
+    playCdnTestDomestic: $('play-cdn-test-domestic'), playCdnTestOverseas: $('play-cdn-test-overseas'),
     qualityList: $('quality-list'), qualityNote: $('quality-note'),
 
     dmPop: $('dm-pop'), dmEnabled: $('dm-enabled'),
@@ -2207,6 +2213,8 @@
     if (el.boot) el.boot.hidden = false;
     setBuffering(true, '加载中…');
     closePops();
+    hideCtxMenu();
+    closeToolPanels();
     state.switching = false;
     state.loaded = false;
     state.resumeSeekPending = false;
@@ -2226,6 +2234,9 @@
     state.assist.skipped = {};
     state.isLive = !!p.isLive;
     state.roomId = p.roomId == null ? null : num(p.roomId, null);
+    state.bvid = (typeof p.bvid === 'string') ? p.bvid : '';
+    state.aid = Math.max(0, num(p.aid, 0));
+    state.page = Math.max(1, Math.round(num(p.page, 1)));
     // A reconnect of the same live room keeps its pinned SC history; every other
     // load (another room or back to VOD) starts with an empty dock.
     if (!(state.isLive && wasLive && state.roomId === previousRoomId)) LiveSuperChat.clear();
@@ -2234,6 +2245,7 @@
     state.url = (typeof p.url === 'string') ? p.url : '';
     state.audioUrl = (typeof p.audioUrl === 'string' && p.audioUrl) ? p.audioUrl : null;
     state.title = (typeof p.title === 'string') ? p.title : '';
+    applyCdnPayload(p);
     state.subtitle = (typeof p.subtitle === 'string') ? p.subtitle : '';
     state.poster = (typeof p.poster === 'string') ? p.poster : '';
     state.duration = Math.max(0, num(p.duration, 0));
@@ -2382,6 +2394,7 @@
       case 'subtitles':
         Subtitles.setTracks(Array.isArray(value) ? value : (value && Array.isArray(value.tracks) ? value.tracks : []));
         break;
+      case 'cdn-results': handleCdnResults(value); break;
       case 'fullscreen':
         if (value === false) exitFullscreen();
         else if (value === true) enterFullscreen();
@@ -2442,6 +2455,7 @@
     if (s.skipOpEd !== undefined) st.skipOpEd = !!s.skipOpEd;
     if (s.rememberTime !== undefined) st.rememberTime = !!s.rememberTime;
     if (s.roundedCorners !== undefined) st.roundedCorners = !!s.roundedCorners;
+    if (s.motion !== undefined) st.motion = !!s.motion;
     if (s.mirror !== undefined) st.mirror = !!s.mirror;
     if (s.loopSingle !== undefined) st.loopSingle = !!s.loopSingle;
     if (s.loopList !== undefined) st.loopList = !!s.loopList;
@@ -2474,6 +2488,7 @@
     state.volume = st.volume;
     state.rate = state.isLive ? 1 : st.speed;
     el.stage.classList.toggle('no-round', !st.roundedCorners);
+    document.documentElement.classList.toggle('motion-off', !st.motion);
     applyPlaybackPresentation();
 
     try { video.volume = st.volume; } catch (e) { /* noop */ }
@@ -2685,6 +2700,7 @@
   function setPlayExpanded(open) {
     if (!el.playSettingsPop || !el.playAdvanced || !el.playMoreSettings) return;
     var yes = !!open;
+    if (yes && el.playSettingsPop.classList.contains('cdn-open')) setCdnOpen(false);
     el.playAdvanced.hidden = !yes;
     el.playSettingsPop.classList.toggle('expanded', yes);
     el.playMoreSettings.setAttribute('aria-expanded', String(yes));
@@ -2693,6 +2709,296 @@
       var body = el.playSettingsPop.querySelector('.pop-body');
       if (body) body.scrollTop = 0;
     }
+  }
+
+  /* ---- CDN test panel (in-place inside the playback settings popover) ---- */
+
+  var CDN_GROUP_LABELS = { domestic: '国内节点', overseas: '海外节点' };
+
+  function sanitizeCdnResults(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || typeof r.key !== 'string' || !r.key) continue;
+      out.push({
+        key: r.key,
+        ok: !!r.ok,
+        speed: Math.max(0, num(r.speed, 0)),
+        latency: Math.max(0, num(r.latency, 0)),
+        error: typeof r.error === 'string' ? r.error : '',
+      });
+    }
+    return out;
+  }
+
+  function cdnLabelForKey(key, nodes) {
+    if (!key || key === 'auto') return '自动选择';
+    var list = nodes || state.cdn.nodes;
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i].label;
+    return key;
+  }
+
+  function syncCdnLabels() {
+    var label = state.cdn.currentLabel || state.cdnNode || '自动选择';
+    if (el.playCdnNodeLabel) el.playCdnNodeLabel.textContent = label;
+    if (el.playCdnCurrent) el.playCdnCurrent.textContent = label;
+  }
+
+  function applyCdnPayload(p) {
+    var next = { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false };
+    if (p && p.cdn && typeof p.cdn === 'object') {
+      var c = p.cdn;
+      if (typeof c.currentKey === 'string' && c.currentKey) next.currentKey = c.currentKey;
+      if (Array.isArray(c.nodes)) {
+        for (var i = 0; i < c.nodes.length; i++) {
+          var n = c.nodes[i];
+          if (!n || typeof n.key !== 'string' || !n.key) continue;
+          next.nodes.push({
+            key: n.key,
+            label: typeof n.label === 'string' && n.label ? n.label : n.key,
+            provider: typeof n.provider === 'string' ? n.provider : '',
+            host: typeof n.host === 'string' ? n.host : '',
+            region: typeof n.region === 'string' && n.region ? n.region : 'domestic',
+          });
+        }
+      }
+      if (Array.isArray(c.results)) next.results = sanitizeCdnResults(c.results);
+      next.currentLabel = cdnLabelForKey(next.currentKey, next.nodes);
+    }
+    if (typeof p.cdnNode === 'string' && p.cdnNode) next.currentLabel = p.cdnNode;
+    state.cdn = next;
+    state.cdnNode = next.currentLabel;
+    syncCdnLabels();
+  }
+
+  function formatCdnSpeed(result) {
+    return (result.speed / 1024).toFixed(2) + ' MB/s · ' + Math.round(result.latency) + ' ms';
+  }
+
+  function renderCdnPanel() {
+    if (!el.playSettingsPop || !el.playCdnPanel) return;
+    syncCdnLabels();
+    var c = state.cdn;
+    var testing = c.testing || '';
+    if (el.playCdnTestDomestic) {
+      el.playCdnTestDomestic.disabled = !!testing;
+      el.playCdnTestDomestic.classList.toggle('busy', testing === 'domestic');
+      el.playCdnTestDomestic.textContent = testing === 'domestic' ? '测速中…' : '测速国内';
+    }
+    if (el.playCdnTestOverseas) {
+      el.playCdnTestOverseas.disabled = !!testing;
+      el.playCdnTestOverseas.classList.toggle('busy', testing === 'overseas');
+      el.playCdnTestOverseas.textContent = testing === 'overseas' ? '测速中…' : '测速海外';
+    }
+    if (el.playCdnNote) {
+      var note = '按实测速度排序，测速完成后自动切换到最快节点';
+      var isError = false;
+      if (testing) note = '正在测速' + (testing === 'overseas' ? '海外' : '国内') + '节点，请稍候…';
+      else if (c.error) { note = '测速失败：' + c.error; isError = true; }
+      else if (c.status) note = c.status;
+      el.playCdnNote.textContent = note;
+      el.playCdnNote.classList.toggle('error', isError);
+    }
+    if (!el.playCdnList) return;
+    while (el.playCdnList.firstChild) el.playCdnList.removeChild(el.playCdnList.firstChild);
+    if (!c.nodes.length) {
+      var empty = document.createElement('div');
+      empty.className = 'play-cdn-empty';
+      empty.textContent = '暂无节点数据';
+      el.playCdnList.appendChild(empty);
+      return;
+    }
+    var byKey = {};
+    for (var i = 0; i < c.results.length; i++) byKey[c.results[i].key] = c.results[i];
+    var maxSpeed = 0;
+    for (var m = 0; m < c.results.length; m++) {
+      if (c.results[m].ok && c.results[m].speed > maxSpeed) maxSpeed = c.results[m].speed;
+    }
+    var regions = ['domestic', 'overseas'];
+    for (var g = 0; g < regions.length; g++) {
+      var region = regions[g];
+      var okNodes = [], pendingNodes = [], failedNodes = [];
+      for (var j = 0; j < c.nodes.length; j++) {
+        var node = c.nodes[j];
+        if (node.region !== region) continue;
+        var r = byKey[node.key];
+        if (!r) pendingNodes.push(node);
+        else if (r.ok) okNodes.push(node);
+        else failedNodes.push(node);
+      }
+      okNodes.sort(function (a, b) { return byKey[b.key].speed - byKey[a.key].speed; });
+      var ordered = okNodes.concat(pendingNodes, failedNodes);
+      if (!ordered.length) continue;
+      var target = el.playCdnList;
+      var overseasClip = null;
+      if (region === 'overseas') {
+        var wrap = document.createElement('div');
+        wrap.className = 'play-cdn-group-wrap';
+        wrap.setAttribute('data-group', 'overseas');
+        var toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'play-cdn-group play-cdn-group-toggle';
+        toggle.setAttribute('aria-expanded', String(!!c.overseasOpen));
+        var label = document.createElement('span');
+        label.textContent = CDN_GROUP_LABELS[region] || region;
+        var count = document.createElement('span');
+        count.className = 'play-cdn-group-count';
+        count.textContent = String(ordered.length);
+        var chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        chevron.setAttribute('viewBox', '0 0 24 24');
+        chevron.setAttribute('fill', 'none');
+        chevron.setAttribute('stroke', 'currentColor');
+        chevron.setAttribute('stroke-width', '2');
+        chevron.setAttribute('stroke-linecap', 'round');
+        chevron.setAttribute('stroke-linejoin', 'round');
+        chevron.setAttribute('aria-hidden', 'true');
+        var chevPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        chevPath.setAttribute('d', 'm6 9 6 6 6-6');
+        chevron.appendChild(chevPath);
+        toggle.appendChild(label);
+        toggle.appendChild(count);
+        toggle.appendChild(chevron);
+        toggle.addEventListener('click', function (e) { e.stopPropagation(); toggleCdnOverseas(); });
+        wrap.appendChild(toggle);
+        overseasClip = document.createElement('div');
+        overseasClip.className = 'play-cdn-group-clip';
+        var groupBody = document.createElement('div');
+        groupBody.className = 'play-cdn-group-body';
+        overseasClip.appendChild(groupBody);
+        wrap.appendChild(overseasClip);
+        el.playCdnList.appendChild(wrap);
+        target = groupBody;
+      } else {
+        var group = document.createElement('div');
+        group.className = 'play-cdn-group';
+        group.textContent = CDN_GROUP_LABELS[region] || region;
+        el.playCdnList.appendChild(group);
+      }
+      for (var k = 0; k < ordered.length; k++) {
+        var nd = ordered[k];
+        var res = byKey[nd.key] || null;
+        var row = document.createElement('div');
+        row.className = 'play-cdn-row'
+          + (nd.key === c.currentKey ? ' current' : '')
+          + (res ? (res.ok ? ' ok' : ' fail') : ' pending');
+        row.setAttribute('data-key', nd.key);
+        row.title = nd.host ? (nd.label + ' · ' + nd.host) : nd.label;
+        var fillPct = (res && res.ok && res.speed > 0 && maxSpeed > 0)
+          ? Math.max(0, Math.min(100, res.speed / maxSpeed * 100)) : 0;
+        row.style.setProperty('--cdn-fill', fillPct.toFixed(1) + '%');
+        var main = document.createElement('div');
+        main.className = 'play-cdn-row-main';
+        var name = document.createElement('span');
+        name.className = 'play-cdn-row-name';
+        name.textContent = nd.label;
+        var host = document.createElement('span');
+        host.className = 'play-cdn-row-host';
+        host.textContent = nd.host;
+        main.appendChild(name);
+        main.appendChild(host);
+        row.appendChild(main);
+        var result = document.createElement('span');
+        result.className = 'play-cdn-row-result';
+        result.textContent = res ? (res.ok ? formatCdnSpeed(res) : (res.error || '不可用')) : '未测速';
+        result.title = result.textContent;
+        row.appendChild(result);
+        if (nd.key === c.currentKey) {
+          var tag = document.createElement('span');
+          tag.className = 'play-cdn-row-tag';
+          tag.textContent = '当前';
+          row.appendChild(tag);
+        }
+        target.appendChild(row);
+      }
+      if (overseasClip) overseasClip.style.height = c.overseasOpen ? 'auto' : '0px';
+    }
+  }
+
+  function toggleCdnOverseas() {
+    if (!el.playCdnList) return;
+    var wrap = el.playCdnList.querySelector('.play-cdn-group-wrap[data-group="overseas"]');
+    if (!wrap) return;
+    var clip = wrap.querySelector('.play-cdn-group-clip');
+    var body = wrap.querySelector('.play-cdn-group-body');
+    var toggle = wrap.querySelector('.play-cdn-group-toggle');
+    if (!clip || !body || !toggle) return;
+    var open = !state.cdn.overseasOpen;
+    state.cdn.overseasOpen = open;
+    toggle.setAttribute('aria-expanded', String(open));
+    wrap.classList.toggle('open', open);
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (state.settings.motion === false || reduce) {
+      clip.style.height = open ? 'auto' : '0px';
+      return;
+    }
+    if (wrap.__cdnOverseasTimer) clearTimeout(wrap.__cdnOverseasTimer);
+    var startH = clip.getBoundingClientRect().height;
+    var endH = open ? body.scrollHeight : 0;
+    if (clip.style.height === 'auto') {
+      clip.style.height = startH + 'px';
+      void clip.offsetHeight;
+    }
+    requestAnimationFrame(function () {
+      clip.style.height = endH + 'px';
+    });
+    wrap.__cdnOverseasTimer = setTimeout(function () {
+      wrap.__cdnOverseasTimer = 0;
+      clip.style.height = open ? 'auto' : '0px';
+    }, 260);
+  }
+
+  function setCdnOpen(open) {
+    if (!el.playSettingsPop || !el.playCdnPanel) return;
+    var yes = !!open;
+    if (yes) {
+      setPlayExpanded(false);
+      renderCdnPanel();
+    }
+    el.playCdnPanel.hidden = !yes;
+    el.playSettingsPop.classList.toggle('cdn-open', yes);
+    if (!yes) state.cdn.overseasOpen = false;
+    if (!yes) {
+      var body = el.playSettingsPop.querySelector('.pop-body');
+      if (body) body.scrollTop = 0;
+    }
+  }
+
+  function handleCdnResults(value) {
+    if (!value || typeof value !== 'object') return;
+    var c = state.cdn;
+    c.testing = '';
+    if (typeof value.error === 'string' && value.error) {
+      c.error = value.error;
+      c.status = '';
+      renderCdnPanel();
+      return;
+    }
+    c.error = '';
+    var fresh = sanitizeCdnResults(Array.isArray(value.results) ? value.results : []);
+    if (fresh.length) {
+      var freshMap = {};
+      for (var i = 0; i < fresh.length; i++) freshMap[fresh[i].key] = fresh[i];
+      var merged = [];
+      for (var j = 0; j < c.results.length; j++) {
+        if (!freshMap[c.results[j].key]) merged.push(c.results[j]);
+      }
+      for (var k = 0; k < fresh.length; k++) merged.push(fresh[k]);
+      c.results = merged;
+    }
+    if (typeof value.bestKey === 'string' && value.bestKey) {
+      c.currentKey = value.bestKey;
+      c.currentLabel = (typeof value.bestLabel === 'string' && value.bestLabel)
+        ? value.bestLabel : cdnLabelForKey(value.bestKey, c.nodes);
+      state.cdnNode = c.currentLabel;
+      c.status = '测速完成，已自动切换到 ' + c.currentLabel;
+    } else {
+      var anyOk = false;
+      for (var n = 0; n < fresh.length; n++) if (fresh[n].ok) { anyOk = true; break; }
+      c.status = (!anyOk && fresh.length)
+        ? ((value.region === 'overseas' ? '海外' : '国内') + '节点均不可用')
+        : '';
+    }
+    renderCdnPanel();
   }
 
   function sendPlaySettings(patch) {
@@ -2748,6 +3054,7 @@
   /* 音量均衡: 标准 / 高动态 route the element through a DynamicsCompressor; 关闭 hands
      the element straight back to the output. Web Audio is only created for the two
      levelling modes so turning it off never touches the native audio path. */
+  var audioFx = { gain: 100 };
   var audioGraph = { ctx: null, source: null, compressor: null, gain: null, failed: false };
 
   function ensureAudioGraph() {
@@ -2783,7 +3090,8 @@
 
   function applyVolumeBalance(live) {
     var mode = live ? 'off' : (state.settings.volumeBalance || 'standard');
-    if (mode !== 'standard' && mode !== 'high') {
+    var boost = clamp(num(audioFx.gain, 100), 100, 300) / 100;
+    if (mode !== 'standard' && mode !== 'high' && boost <= 1.001) {
       var off = audioGraph.ctx && audioGraph.source;
       if (off) {
         try {
@@ -2805,11 +3113,15 @@
     if (mode === 'high') {
       // 高动态: gently rein in peaks only, keeping the quiet/loud contrast.
       c.threshold.value = -12; c.knee.value = 24; c.ratio.value = 2; c.attack.value = 0.01; c.release.value = 0.35;
-      g.gain.gain.value = 1;
-    } else {
+      g.gain.gain.value = boost;
+    } else if (mode === 'standard') {
       // 标准: firmer levelling for dialogue and quiet passages.
       c.threshold.value = -24; c.knee.value = 18; c.ratio.value = 6; c.attack.value = 0.005; c.release.value = 0.25;
-      g.gain.gain.value = 1.3;
+      g.gain.gain.value = 1.3 * boost;
+    } else {
+      // 关闭均衡但开启了音量增益：保持音频图透明，只施加增益。
+      c.threshold.value = 0; c.knee.value = 0; c.ratio.value = 1; c.attack.value = 0.003; c.release.value = 0.1;
+      g.gain.gain.value = boost;
     }
     resumeAudioGraph();
   }
@@ -3334,6 +3646,9 @@
   var popHoverBtn = { quality: false, rate: false, dm: false, play: false, cc: false };
   var popHoverMenu = { quality: false, rate: false, dm: false, play: false, cc: false };
   var popCloseTimers = { quality: 0, rate: 0, dm: 0, play: 0, cc: 0 };
+  /* The play popover collapses under a stationary pointer after "back", which fires
+     pointerleave; ignore that synthetic leave so the default settings stay visible. */
+  var popLayoutChangeAt = 0;
 
   function popParts(which) {
     if (which === 'rate') return { pop: el.ratePop, btn: el.rateBtn };
@@ -3366,7 +3681,7 @@
     closePops();
     if (which === 'rate') renderSpeeds();
     else if (which === 'quality') renderQualities();
-    else if (which === 'play') { syncPlaySettingsUI(); setPlayExpanded(false); }
+    else if (which === 'play') { syncPlaySettingsUI(); setPlayExpanded(false); setCdnOpen(false); }
     else if (which === 'cc') { Subtitles.renderLists(); Subtitles.syncControls(); setCcExpanded(false); }
     else { setDmExpanded(false); syncDmControls(); }
     pop.classList.add('open');
@@ -3397,6 +3712,7 @@
       });
       pop.addEventListener('pointerleave', function () {
         popHoverMenu[which] = false;
+        if (which === 'play' && Date.now() - popLayoutChangeAt < 450) return;
         if (!popHoverBtn[which]) schedulePopClose(which);
       });
     }
@@ -3431,6 +3747,7 @@
     });
     setDmExpanded(false);
     setPlayExpanded(false);
+    setCdnOpen(false);
     setCcExpanded(false);
   }
 
@@ -3808,6 +4125,39 @@
       el.playSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('play'); });
       bindHoverPop('play', el.playSettingsBtn, el.playSettingsPop);
     }
+    if (el.playCdnNode) el.playCdnNode.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setCdnOpen(true);
+      wake();
+    });
+    if (el.playCdnBack) el.playCdnBack.addEventListener('click', function (e) {
+      e.stopPropagation();
+      popLayoutChangeAt = Date.now();
+      setCdnOpen(false);
+      wake();
+    });
+    function startCdnTest(region) {
+      if (!region || state.cdn.testing) return;
+      var openOverseas = region === 'overseas' && !state.cdn.overseasOpen;
+      state.cdn.testing = region;
+      state.cdn.error = '';
+      state.cdn.status = '';
+      renderCdnPanel();
+      if (openOverseas) toggleCdnOverseas();
+      if (!Bridge.send('cdn-test', { region: region })) {
+        state.cdn.testing = '';
+        state.cdn.error = '当前环境无法连接测速服务';
+        renderCdnPanel();
+      }
+      wake();
+    }
+    [el.playCdnTestDomestic, el.playCdnTestOverseas].forEach(function (btn) {
+      if (!btn) return;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        startCdnTest(btn.getAttribute('data-region'));
+      });
+    });
     if (el.ccBtn) {
       el.ccBtn.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -4047,13 +4397,252 @@
         case '[': stepRate(1); break;   /* SPEEDS is descending: +1 = slower */
         case ']': stepRate(-1); break;  /* faster */
         case 'Escape':
-          if (anyPopoverOpen()) closePops();
+          if (!$('ctx-menu').hidden) hideCtxMenu();
+          else if (anyPopoverOpen()) closePops();
+          else if (anyToolPanelOpen()) closeToolPanels();
           else if (isFullscreen()) exitFullscreen();
           break;
         default: handled = false;
       }
       if (handled) { e.preventDefault(); wake(); }
     });
+  }
+
+  /* ---- 14b. right-click menu & tool panels ------------------------------ */
+
+  var colorFx = { brightness: 100, contrast: 100, saturation: 100, hue: 0 };
+  var statsTimer = 0;
+  var statsPrev = { frames: 0, at: 0, fps: 0 };
+  var toolPanelIds = ['color-panel', 'audio-panel', 'shortcuts-panel', 'stats-panel'];
+
+  function applyColorFx() {
+    var parts = [];
+    if (colorFx.brightness !== 100) parts.push('brightness(' + (colorFx.brightness / 100).toFixed(3) + ')');
+    if (colorFx.contrast !== 100) parts.push('contrast(' + (colorFx.contrast / 100).toFixed(3) + ')');
+    if (colorFx.saturation !== 100) parts.push('saturate(' + (colorFx.saturation / 100).toFixed(3) + ')');
+    if (colorFx.hue !== 0) parts.push('hue-rotate(' + colorFx.hue + 'deg)');
+    try { video.style.filter = parts.join(' '); } catch (e) { /* noop */ }
+  }
+
+  function syncColorPanel() {
+    var map = [
+      ['color-brightness', 'color-brightness-val', 'brightness', '%'],
+      ['color-contrast', 'color-contrast-val', 'contrast', '%'],
+      ['color-saturation', 'color-saturation-val', 'saturation', '%'],
+      ['color-hue', 'color-hue-val', 'hue', '°']
+    ];
+    map.forEach(function (m) {
+      var input = $(m[0]), out = $(m[1]);
+      if (input) input.value = String(colorFx[m[2]]);
+      if (out) out.textContent = colorFx[m[2]] + m[3];
+    });
+  }
+
+  function setColorValue(key, raw) {
+    if (!(key in colorFx)) return;
+    colorFx[key] = Math.round(num(raw, colorFx[key]));
+    syncColorPanel();
+    applyColorFx();
+  }
+
+  function resetColorFx() {
+    colorFx = { brightness: 100, contrast: 100, saturation: 100, hue: 0 };
+    syncColorPanel();
+    applyColorFx();
+    toast('已恢复默认色彩');
+  }
+
+  function syncAudioPanel() {
+    var input = $('audio-gain'), out = $('audio-gain-val');
+    if (input) input.value = String(Math.round(audioFx.gain));
+    if (out) out.textContent = Math.round(audioFx.gain) + '%';
+  }
+
+  function setAudioGain(raw) {
+    audioFx.gain = clamp(Math.round(num(raw, 100)), 100, 300);
+    syncAudioPanel();
+    applyVolumeBalance(!!state.isLive);
+    if (audioGraph.failed) toast('当前环境不支持音效增益');
+  }
+
+  function resetAudioFx() {
+    audioFx.gain = 100;
+    syncAudioPanel();
+    applyVolumeBalance(!!state.isLive);
+    toast('已恢复默认音效');
+  }
+
+  function stopStatsTimer() {
+    if (statsTimer) { clearInterval(statsTimer); statsTimer = 0; }
+    statsPrev = { frames: 0, at: 0, fps: 0 };
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  function updateStatsPanel() {
+    var body = $('stats-body');
+    if (!body) return;
+    var w = video.videoWidth || 0, h = video.videoHeight || 0;
+    var q = (typeof video.getVideoPlaybackQuality === 'function') ? video.getVideoPlaybackQuality() : null;
+    var frames = q ? num(q.totalVideoFrames, 0) : 0;
+    var dropped = q ? num(q.droppedVideoFrames, 0) : 0;
+    var now = nowMs();
+    if (statsPrev.at > 0 && now > statsPrev.at && frames >= statsPrev.frames) {
+      var inst = (frames - statsPrev.frames) * 1000 / (now - statsPrev.at);
+      statsPrev.fps = statsPrev.fps > 0 ? statsPrev.fps * 0.6 + inst * 0.4 : inst;
+    }
+    statsPrev.frames = frames; statsPrev.at = now;
+    var media = state.qualities.filter(function (q2) { return q2.qn === state.qn; })[0];
+    var quality = media ? media.desc : (state.qn ? String(state.qn) : '—');
+    var buffered = 0;
+    try { if (video.buffered && video.buffered.length) buffered = Math.max(0, video.buffered.end(video.buffered.length - 1) - (video.currentTime || 0)); } catch (e) { /* noop */ }
+    var d = mediaDuration();
+    var idText = (state.bvid || (state.aid ? 'av' + state.aid : '—')) + (state.page > 1 ? ' · P' + state.page : '');
+    var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? 'HLS (原生)' : state.kind));
+    var rows = [
+      ['标题', state.title || '—'],
+      ['BV / av', idText],
+      ['播放内核', kernel],
+      ['分辨率', w && h ? w + ' × ' + h : (state.isLive ? '直播流' : '—')],
+      ['实时帧率', statsPrev.fps > 0 ? statsPrev.fps.toFixed(1) + ' fps' : '—'],
+      ['总帧数 / 丢帧', q ? (frames + ' / ' + dropped) : '—'],
+      ['播放进度', fmtTime(video.currentTime || 0) + ' / ' + fmtTime(d)],
+      ['缓冲余量', buffered > 0 ? buffered.toFixed(1) + ' s' : '0.0 s'],
+      ['当前画质', quality],
+      ['倍速', rateLabel(state.rate) + 'x'],
+      ['音量', Math.round((video.muted ? 0 : (video.volume || 0)) * 100) + '%' + (video.muted ? '（静音）' : '')],
+      ['音量均衡', state.isLive ? '关闭' : (state.settings.volumeBalance || 'standard')],
+      ['音效增益', Math.round(audioFx.gain) + '%']
+    ];
+    body.innerHTML = rows.map(function (r) {
+      return '<div class="stats-line"><span class="stats-k">' + escHtml(r[0]) + '</span><span class="stats-v">' + escHtml(r[1]) + '</span></div>';
+    }).join('');
+  }
+
+  function anyToolPanelOpen() {
+    for (var i = 0; i < toolPanelIds.length; i++) { var p = $(toolPanelIds[i]); if (p && !p.hidden) return true; }
+    return false;
+  }
+
+  function closeToolPanels() {
+    toolPanelIds.forEach(function (id) { var p = $(id); if (p) { p.hidden = true; p.setAttribute('aria-hidden', 'true'); } });
+    stopStatsTimer();
+  }
+
+  function openToolPanel(id) {
+    closeToolPanels();
+    var p = $(id);
+    if (!p) return;
+    p.hidden = false;
+    p.setAttribute('aria-hidden', 'false');
+    if (id === 'color-panel') { syncColorPanel(); applyColorFx(); }
+    else if (id === 'audio-panel') { syncAudioPanel(); applyVolumeBalance(!!state.isLive); }
+    else if (id === 'stats-panel') { updateStatsPanel(); statsTimer = setInterval(updateStatsPanel, 500); }
+    wake();
+  }
+
+  function hideCtxMenu() {
+    var menu = $('ctx-menu');
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    menu.setAttribute('aria-hidden', 'true');
+  }
+
+  function showCtxMenu(x, y) {
+    var menu = $('ctx-menu');
+    if (!menu) return;
+    closePops();
+    menu.hidden = false;
+    menu.setAttribute('aria-hidden', 'false');
+    var vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+    var mw = menu.offsetWidth || 214, mh = menu.offsetHeight || 190;
+    menu.style.left = Math.max(6, Math.min(x, vw - mw - 6)) + 'px';
+    menu.style.top = Math.max(6, Math.min(y, vh - mh - 6)) + 'px';
+  }
+
+  function copyPlaybackLink() {
+    var url;
+    if (state.isLive && state.roomId) {
+      url = 'https://live.bilibili.com/' + state.roomId;
+    } else {
+      var id = state.bvid || (state.aid ? 'av' + state.aid : '');
+      if (!id) { toast('当前视频暂不支持复制链接'); return; }
+      url = 'https://www.bilibili.com/video/' + id + '?t=' + Math.max(0, video.currentTime || 0).toFixed(1);
+      if (state.page > 1) url += '&p=' + state.page;
+    }
+    function sent() { toast('已复制到剪贴板'); }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        var p = navigator.clipboard.writeText(url);
+        if (p && typeof p.then === 'function') {
+          p.then(sent, function () { Bridge.send('copy-text', { text: url }); sent(); });
+          return;
+        }
+      }
+    } catch (e) { /* fall through to native clipboard */ }
+    Bridge.send('copy-text', { text: url });
+    sent();
+  }
+
+  function runCtxAction(action) {
+    if (action === 'copy-link') copyPlaybackLink();
+    else if (action === 'color') openToolPanel('color-panel');
+    else if (action === 'audio') openToolPanel('audio-panel');
+    else if (action === 'shortcuts') openToolPanel('shortcuts-panel');
+    else if (action === 'stats') {
+      var stats = $('stats-panel');
+      if (stats && !stats.hidden) closeToolPanels(); else openToolPanel('stats-panel');
+    }
+  }
+
+  function bindTools() {
+    var menu = $('ctx-menu');
+    if (menu) {
+      menu.addEventListener('contextmenu', function (e) { e.preventDefault(); hideCtxMenu(); });
+      menu.addEventListener('click', function (e) {
+        var item = e.target && e.target.closest ? e.target.closest('[data-ctx]') : null;
+        if (!item) return;
+        e.stopPropagation();
+        var action = item.getAttribute('data-ctx');
+        hideCtxMenu();
+        runCtxAction(action);
+      });
+    }
+    document.addEventListener('contextmenu', function (e) {
+      if (isTypingTarget(e.target)) return;
+      if (e.target && e.target.closest && (e.target.closest('#ctx-menu') || e.target.closest('.tool-panel'))) { e.preventDefault(); return; }
+      e.preventDefault();
+      showCtxMenu(e.clientX || 0, e.clientY || 0);
+    });
+    document.addEventListener('pointerdown', function (e) {
+      var insideMenu = !!(e.target && e.target.closest && e.target.closest('#ctx-menu'));
+      if (menu && !menu.hidden && !insideMenu) hideCtxMenu();
+      var insidePanel = !!(e.target && e.target.closest && e.target.closest('.tool-panel'));
+      if (!insidePanel && !insideMenu) closeToolPanels();
+    }, true);
+    window.addEventListener('blur', function () { hideCtxMenu(); });
+
+    ['color-close', 'audio-close', 'shortcuts-close', 'stats-close'].forEach(function (id) {
+      var b = $(id);
+      if (b) b.addEventListener('click', function (e) { e.stopPropagation(); closeToolPanels(); wake(); });
+    });
+    var map = { 'color-brightness': 'brightness', 'color-contrast': 'contrast', 'color-saturation': 'saturation', 'color-hue': 'hue' };
+    Object.keys(map).forEach(function (id) {
+      var input = $(id);
+      if (input) input.addEventListener('input', function () { setColorValue(map[id], input.value); });
+    });
+    var colorReset = $('color-reset');
+    if (colorReset) colorReset.addEventListener('click', function (e) { e.stopPropagation(); resetColorFx(); });
+    var gain = $('audio-gain');
+    if (gain) gain.addEventListener('input', function () { setAudioGain(gain.value); });
+    var audioReset = $('audio-reset');
+    if (audioReset) audioReset.addEventListener('click', function (e) { e.stopPropagation(); resetAudioFx(); });
+    syncColorPanel();
+    syncAudioPanel();
   }
 
   /* ---- 15. boot / public api -------------------------------------------- */
@@ -4126,6 +4715,7 @@
     bindSeek();
     bindControls();
     bindKeyboard();
+    bindTools();
     bindWindow();
     Bridge.on(onNativeMessage);
 

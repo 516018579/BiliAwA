@@ -60,6 +60,14 @@ public static class Fmt
             : d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Full publish timestamp formatted like the reference meta row: yyyy-MM-dd HH:mm:ss.</summary>
+    public static string FullDateTime(long unix)
+    {
+        if (unix <= 0) return "";
+        return System.DateTimeOffset.FromUnixTimeSeconds(unix).ToLocalTime()
+            .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Compact publish time shown on the right of the UP row (BiliGo fmtPubDate).</summary>
     public static string PubDate(long unix)
     {

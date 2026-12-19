@@ -108,6 +108,27 @@ internal static class J
         return "https:" + u;
     }
 
+    /// <summary>Parses content.jump_url into raw-URL -> highlighted link [title, icon] entries.</summary>
+    public static Dictionary<string, CommentJumpLink> JumpLinks(JsonElement? content)
+    {
+        var map = new Dictionary<string, CommentJumpLink>(StringComparer.Ordinal);
+        if (content.Prop("jump_url") is not { ValueKind: JsonValueKind.Object } raw) return map;
+        foreach (var entry in raw.EnumerateObject())
+        {
+            var title = entry.Value.Str("title").Trim();
+            var icon = entry.Value.Str("prefix_icon");
+            if (icon.Length == 0) icon = entry.Value.Str("prefixIcon");
+            if (entry.Name.Length == 0 || (title.Length == 0 && icon.Length == 0)) continue;
+            map[entry.Name] = new CommentJumpLink
+            {
+                Url = entry.Name,
+                Title = title,
+                PrefixIcon = AbsUrl(icon),
+            };
+        }
+        return map;
+    }
+
     // -----------------------------------------------------------------------
     // Non-nullable receivers. C# will not bind an extension declared on T? to a
     // T receiver, but a JsonElement can come straight out of GetAsync, so every

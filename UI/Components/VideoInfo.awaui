@@ -1,7 +1,7 @@
-@if (Detail is { } d)
+@if (Detail is { } d && ((!HideDescription && !string.IsNullOrWhiteSpace(d.Desc)) || d.Tags.Count > 0 || !HideStats))
 {
     <div class="vw-detail">
-        @if (!string.IsNullOrWhiteSpace(d.Desc))
+        @if (!HideDescription && !string.IsNullOrWhiteSpace(d.Desc))
         {
             <VideoDescription @key="@("desc-" + d.Bvid)" Text="@d.Desc" />
         }
@@ -16,15 +16,22 @@
                 }
             </div>
         }
-        <div class="vw-stats">
-            <span><text>@Fmt.Count(d.Stat.View) 播放</text></span>
-            <span><text>@Fmt.Count(d.Stat.Danmaku) 弹幕</text></span>
-            <span><text>@Fmt.Count(d.Stat.Reply) 评论</text></span>
-            <span><text>@Fmt.Count(d.Stat.Like) 点赞</text></span>
-        </div>
+        @if (!HideStats)
+        {
+            <div class="vw-stats">
+                <span><text>@Fmt.Count(d.Stat.View) 播放</text></span>
+                <span><text>@Fmt.Count(d.Stat.Danmaku) 弹幕</text></span>
+                <span><text>@Fmt.Count(d.Stat.Reply) 评论</text></span>
+                <span><text>@Fmt.Count(d.Stat.Like) 点赞</text></span>
+            </div>
+        }
     </div>
 }
 
 @code {
     public VideoDetail? Detail { get; set; }
+    /// <summary>Client layout renders the description inside its title expander instead.</summary>
+    public bool HideDescription { get; set; }
+    /// <summary>Client layout renders the compact meta row above the actions instead.</summary>
+    public bool HideStats { get; set; }
 }

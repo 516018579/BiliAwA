@@ -13,25 +13,31 @@
     <div class="rail-owner-line">
       <text class="rail-owner-name">@Owner.Name</text>
       <span class="rail-owner-role">UP主</span>
+      @if (_showFollow.Value)
+      {
+        <!-- Relation is read on mount/account changes; state flips only after a confirmed write. -->
+        <AwAUI.UI.Button class="@FollowClass" title="@FollowTitle" aria-label="@FollowTitle" Disabled="@(_followBusy.Value || _followLoading.Value)" @onclick="@(() => _ = ToggleFollowAsync())">
+          @if (_followBusy.Value || _followLoading.Value)
+          {
+            <span class="rail-follow-spin" aria-hidden="true"></span>
+          }
+          <text>@(_following.Value ? "已关注" : "+ 关注")</text>
+        </AwAUI.UI.Button>
+      }
     </div>
-    <!-- Keep the uploader's name full width. The compact action shares the date row. -->
-    @if (Pubdate > 0 || _showFollow.Value)
+    @if (ShowFollower || Pubdate > 0)
     {
       <div class="rail-owner-foot">
-        @if (Pubdate > 0)
+        @if (ShowFollower)
+        {
+          @if (_followers.Value >= 0)
+          {
+            <span class="rail-owner-sub">@Fmt.Count(_followers.Value) 粉丝</span>
+          }
+        }
+        else if (Pubdate > 0)
         {
           <span class="rail-owner-sub">@Fmt.Date(Pubdate)</span>
-        }
-        @if (_showFollow.Value)
-        {
-          <!-- Relation is read on mount/account changes; state flips only after a confirmed write. -->
-          <AwAUI.UI.Button class="@FollowClass" title="@FollowTitle" aria-label="@FollowTitle" Disabled="@(_followBusy.Value || _followLoading.Value)" @onclick="@(() => _ = ToggleFollowAsync())">
-            @if (_followBusy.Value || _followLoading.Value)
-            {
-              <span class="rail-follow-spin" aria-hidden="true"></span>
-            }
-            <text>@(_following.Value ? "已关注" : "+ 关注")</text>
-          </AwAUI.UI.Button>
         }
       </div>
     }
@@ -41,11 +47,15 @@
 @code {
     public Owner Owner { get; set; } = new();
     public long Pubdate { get; set; }
+    /// <summary>Client layout shows the follower count under the UP name; the web layout keeps the publish date.</summary>
+    public bool ShowFollower { get; set; }
 
     private readonly State<bool> _following = new(false);
     private readonly State<bool> _followBusy = new(false);
     private readonly State<bool> _followLoading = new(false);
     private readonly State<bool> _showFollow = new(false);
+    // -1 until the public relation stat answers; the row stays silent meanwhile.
+    private readonly State<long> _followers = new(-1);
     private CancellationTokenSource? _cts;
     // A relation read started before a toggle must never overwrite the confirmed write.
     private int _followReadVersion;
@@ -66,6 +76,7 @@
         _showFollow.Value = CanFollow();
         AppState.AuthChanged += OnAuthChanged;
         _ = RefreshFollowAsync();
+        if (ShowFollower) _ = LoadFollowersAsync();
     }
 
     protected override void OnUnmount()
@@ -86,6 +97,23 @@
         _followLoading.Value = false;
         _followBusy.Value = false;
         if (_loggedIn && _showFollow.Value) _ = RefreshFollowAsync();
+    }
+
+    private async Task LoadFollowersAsync()
+    {
+        if (Owner.Mid <= 0) return;
+        var token = _cts?.Token ?? CancellationToken.None;
+        try
+        {
+            var count = await BiliAwA.Core.AppServices.Bili.FollowerCount(Owner.Mid, token);
+            if (!IsMounted || token.IsCancellationRequested) return;
+            _followers.Value = Math.Max(0, count);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            // Follower count is supplementary: leave the row quiet when the stat cannot be read.
+        }
     }
 
     private async Task RefreshFollowAsync()

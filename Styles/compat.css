@@ -327,6 +327,7 @@
   display: flex;
   flex-direction: row;
   align-items: flex-start;
+  position: relative;
   width: 100%;
   margin: 0;
   gap: 0;
@@ -349,6 +350,54 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Invisible unclamped twin: its natural height tells the hover handler whether
+   the clamped two-line title really hides additional lines. */
+.related-card .rl-title-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+  color: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+  text-align: left;
+  white-space: normal;
+}
+/* Full-title hint for related rows whose two-line title is clamped. The bubble
+   is fixed-positioned (same layer recipe as the tile menu) so the rail's own
+   scroll viewport cannot clip it. */
+.rl-title-tip {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 9500;
+  display: block;
+  width: auto;
+  max-width: 300px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--panel-solid);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.1px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  pointer-events: none;
+  animation: pop 0.12s var(--ease);
 }
 /* Watch Later belongs to the cover rather than the row: a compact icon-only
    action, absent at rest and revealed at the cover's top-right on hover. */
@@ -622,7 +671,7 @@
   min-width: 0;
   min-height: 24px;
 }
-/* Compact uploader action: sits beside the date, leaving the nickname and UP badge untouched. */
+/* Compact uploader action: pinned to the right of the uploader's name row (top-right of the card). */
 .rail-follow {
   flex: none;
   margin-left: auto;
@@ -635,7 +684,7 @@
   padding: 0 9px;
   border-radius: 8px;
   border: 1px solid transparent;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-size: 11.5px;
   font-weight: 650;
@@ -735,7 +784,7 @@
   height: 20px;
   padding: 0 7px;
   border-radius: 6px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-size: 11px;
   font-weight: 700;
@@ -776,7 +825,7 @@
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid transparent;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-size: 12px;
   font-weight: 650;
@@ -828,7 +877,7 @@
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   line-height: 1;
   cursor: pointer;
@@ -1000,6 +1049,10 @@
   background: transparent;
   box-shadow: none;
 }
+/* AwAUI reserves 38px above every custom VideoTile in a flex column. The web
+   rail cancels it with .side-list .card; the client rail needs the same for its
+   related rows or each gap becomes 38px + the panel's 12px gap. */
+.vw-panel .card.related-card { margin-top: -38px; }
 
 /* Expandable video description shared by the web and client layouts. */
 .vd-wrap {

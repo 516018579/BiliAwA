@@ -46,10 +46,12 @@
         new(new Dictionary<string, string>(StringComparer.Ordinal));
     private readonly State<List<CDNNode>> _nodes = new(new List<CDNNode>());
     private readonly State<List<CDNResult>?> _results = new((List<CDNResult>?)null);
-    private readonly State<bool> _testing = new(false);
+    private readonly State<string> _testingRegion = new("");
     private readonly State<bool> _confirmReset = new(false);
 
     private CancellationTokenSource? _cts;
+
+    private static string CdnResultsPath => Path.Combine(AppServices.DataDir, "cdn-results.json");
 
     private SettingsModel Settings => _settings.Value;
     private bool IsLive => Section == "live-danmaku";
@@ -73,6 +75,7 @@
         _settings.Value = AppState.Settings.Value;
         AppState.SettingsChanged += OnSettingsChanged;
         _nodes.Value = AppServices.Bili.CdnNodes();
+        LoadCdnResults();
     }
 
     protected override void OnUnmount()
@@ -234,19 +237,106 @@
             : "{\"cdn\":{\"node\":" + node + ",\"mode\":\"manual\"}}");
     }
 
-    private async Task TestAsync()
+    private bool IsTesting(string region) => _testingRegion.Value == region;
+    private bool AnyTesting => _testingRegion.Value.Length > 0;
+
+    private void AdjustCdnInt(string field, int delta, int min, int max)
     {
-        if (_testing.Value) return;
+        var current = field switch
+        {
+            "testConcurrency" => Settings.Cdn.TestConcurrency,
+            "testCount" => Settings.Cdn.TestCount,
+            _ => Settings.Cdn.TestSeconds,
+        };
+        var next = Math.Clamp(current + delta, min, max);
+        if (next == current) return;
+        Save(NumJson("cdn", field, next, true));
+    }
+
+    /// <summary>
+    /// Picks the nodes a speed test should probe. With a previous test on record,
+    /// only the TestCount fastest nodes are rechecked (0 = every node); without any
+    /// previous result for this group, every node in the group is tested.
+    /// </summary>
+    private List<string> TestKeysFor(string region)
+    {
+        var nodes = new List<CDNNode>();
+        foreach (var n in _nodes.Value)
+        {
+            if (n.Key == "auto") continue;
+            if (!string.Equals(n.Region, region, StringComparison.OrdinalIgnoreCase)) continue;
+            nodes.Add(n);
+        }
+        var all = new List<string>();
+        foreach (var n in nodes) all.Add(n.Key);
+        var limit = Settings.Cdn.TestCount;
+        if (limit <= 0) return all;
+        var results = _results.Value;
+        if (results is null || results.Count == 0) return all;
+        var byKey = new Dictionary<string, CDNResult>(StringComparer.Ordinal);
+        foreach (var r in results) byKey[r.Key] = r;
+        var hasAny = false;
+        foreach (var n in nodes)
+        {
+            if (!byKey.ContainsKey(n.Key)) continue;
+            hasAny = true;
+            break;
+        }
+        if (!hasAny) return all;
+        var ranked = new List<CDNNode>(nodes);
+        ranked.Sort((a, b) =>
+        {
+            var sa = byKey.TryGetValue(a.Key, out var ra) && ra.Ok ? ra.Speed : -1;
+            var sb = byKey.TryGetValue(b.Key, out var rb) && rb.Ok ? rb.Speed : -1;
+            return sb.CompareTo(sa);
+        });
+        var keys = new List<string>();
+        var take = Math.Min(limit, ranked.Count);
+        for (var i = 0; i < take; i++) keys.Add(ranked[i].Key);
+        return keys;
+    }
+
+    private async Task TestAsync(string region)
+    {
+        if (AnyTesting) return;
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
-        _testing.Value = true;
-        _results.Value = null;
+        _testingRegion.Value = region;
         try
         {
-            var list = await AppServices.Bili.TestCdn("", 0, token);
-            _results.Value = list;
-            AppState.Toast(list.Exists(r => r.Ok) ? $"已测速 {list.Count} 条线路" : "所有线路均不可用");
+            var list = await AppServices.Bili.TestCdnRegion(region, "", 0, token, TestKeysFor(region));
+            // Keep the other group's saved results; only replace the freshly tested keys.
+            var fresh = new Dictionary<string, CDNResult>(StringComparer.Ordinal);
+            foreach (var r in list) fresh[r.Key] = r;
+            var merged = new List<CDNResult>();
+            var existing = _results.Value;
+            if (existing is not null)
+            {
+                foreach (var r in existing)
+                {
+                    if (!fresh.ContainsKey(r.Key)) merged.Add(r);
+                }
+            }
+            merged.AddRange(list);
+            _results.Value = merged;
+            SaveCdnResults(merged);
+            CDNResult? best = null;
+            foreach (var result in list)
+            {
+                if (!result.Ok) continue;
+                if (best is null || result.Speed > best.Speed) best = result;
+            }
+            if (best is not null)
+            {
+                // Select the fastest node automatically; the sorted list puts it first.
+                SelectCdn(best.Key);
+                AppState.Toast($"测速完成，已自动选择{(region == "overseas" ? "海外" : "国内")}最快线路 {best.Key}");
+            }
+            else
+            {
+                AppState.Toast(region == "overseas" ? "海外线路均不可用" : "国内线路均不可用");
+            }
         }
         catch (Exception ex)
         {
@@ -254,42 +344,103 @@
         }
         finally
         {
-            _testing.Value = false;
+            _testingRegion.Value = "";
         }
     }
 
-    private string? BestKey()
+    private CDNResult? ResultFor(string key)
     {
         var results = _results.Value;
         if (results is null) return null;
         foreach (var result in results)
-            if (result.Ok) return result.Key;
+            if (result.Key == key) return result;
         return null;
     }
 
-    private void UseBest(string key)
+    private void LoadCdnResults()
     {
-        var node = JsonSerializer.Serialize(key);
-        Save("{\"cdn\":{\"mode\":\"manual\",\"node\":" + node + "}}");
-        AppState.Toast("已锁定 " + key);
+        try
+        {
+            if (!File.Exists(CdnResultsPath)) return;
+            var json = File.ReadAllText(CdnResultsPath);
+            var saved = JsonSerializer.Deserialize<List<CDNResult>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (saved is { Count: > 0 }) _results.Value = saved;
+        }
+        catch { /* a stale or malformed cache just means no previous results */ }
     }
+
+    private static void SaveCdnResults(List<CDNResult> results)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppServices.DataDir);
+            File.WriteAllText(CdnResultsPath, JsonSerializer.Serialize(results));
+        }
+        catch { /* speed history is best-effort */ }
+    }
+
+    /// <summary>Tested reachable nodes first (fastest on top), then untested nodes, then failures.</summary>
+    private List<CDNNode> OrderedNodes(string region)
+    {
+        var nodes = new List<CDNNode>();
+        foreach (var n in _nodes.Value)
+        {
+            if (n.Key == "auto") continue;
+            if (!string.Equals(n.Region, region, StringComparison.OrdinalIgnoreCase)) continue;
+            nodes.Add(n);
+        }
+        var results = _results.Value;
+        if (results is null || results.Count == 0) return nodes;
+        var byKey = new Dictionary<string, CDNResult>(StringComparer.Ordinal);
+        foreach (var r in results) byKey[r.Key] = r;
+        var ok = new List<CDNNode>();
+        var pending = new List<CDNNode>();
+        var failed = new List<CDNNode>();
+        foreach (var n in nodes)
+        {
+            if (!byKey.TryGetValue(n.Key, out var r)) pending.Add(n);
+            else if (r.Ok) ok.Add(n);
+            else failed.Add(n);
+        }
+        ok.Sort((a, b) => byKey[b.Key].Speed.CompareTo(byKey[a.Key].Speed));
+        var ordered = new List<CDNNode>(nodes.Count);
+        ordered.AddRange(ok);
+        ordered.AddRange(pending);
+        ordered.AddRange(failed);
+        return ordered;
+    }
+
+    private string NodeLatText(CDNNode node, CDNResult? result)
+    {
+        if (_results.Value is null) return string.IsNullOrEmpty(node.Region) ? "—" : node.Region;
+        if (result is null) return string.IsNullOrEmpty(node.Region) ? "—" : node.Region;
+        return result.Ok
+            ? (result.Speed / 1024.0).ToString("0.00", Inv) + " MB/s · " + result.Latency + " ms"
+            : (string.IsNullOrEmpty(result.Error) ? "不可用" : result.Error);
+    }
+
+    private string NodeLatClass(CDNResult? result)
+        => result is null ? "lat" : (result.Ok ? "lat ok" : "lat fail");
 
     private double MaxSpeed()
     {
         var results = _results.Value;
-        if (results is null || results.Count == 0) return 1;
-        var max = 1.0;
-        foreach (var result in results) max = Math.Max(max, result.Speed);
+        var max = 0.0;
+        if (results is null) return max;
+        foreach (var r in results)
+            if (r.Ok && r.Speed > max) max = r.Speed;
         return max;
     }
 
-    private string BarWidth(double speed)
-        => Math.Max(2, speed / MaxSpeed() * 100).ToString("0.#", Inv);
-
-    private static string SpeedLabel(CDNResult result)
-        => result.Ok
-            ? ((int)(result.Speed / 1024.0)).ToString(Inv) + " KB/s · " + result.Latency + " ms"
-            : (string.IsNullOrEmpty(result.Error) ? "不可用" : result.Error);
+    private string NodeBarWidth(CDNResult? result)
+    {
+        if (result is not { Ok: true } || result.Speed <= 0) return "0%";
+        var max = MaxSpeed();
+        if (max <= 0) return "0%";
+        var pct = Math.Clamp(result.Speed / max * 100.0, 0, 100);
+        if (pct > 0 && pct < 4) pct = 4;
+        return pct.ToString("0.#", Inv) + "%";
+    }
 
     // ---------- misc actions ----------
 
@@ -1015,68 +1166,114 @@
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Cdn.Fallback ? " on" : ""))" @onclick="@(() => Save(Bool("cdn", "fallback", !Settings.Cdn.Fallback)))"></AwAUI.UI.Button>
       </div>
     </div>
-    <div class="field field-stack">
+    <div class="field">
       <div class="label">
-        <text class="t-b">线路节点</text>
-        <span>@(Settings.Cdn.Mode == "manual" ? "手动模式下生效" : "自动模式下仅作为测速参考")</span>
+        <text class="t-b">并发测试数量</text>
+        <span>同时测速的节点数量（默认 3，范围 1–10）</span>
+      </div>
+      <div class="control">
+        <div class="cdn-stepper">
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestConcurrency <= 1)" @onclick="@(() => AdjustCdnInt("testConcurrency", -1, 1, 10))"><text>−</text></AwAUI.UI.Button>
+          <span class="cdn-step-val">@Settings.Cdn.TestConcurrency</span>
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestConcurrency >= 10)" @onclick="@(() => AdjustCdnInt("testConcurrency", 1, 1, 10))"><text>+</text></AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">测试节点数量</text>
+        <span>只测试上次速度靠前的节点；0 表示全部节点（默认 5）</span>
+      </div>
+      <div class="control">
+        <div class="cdn-stepper">
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestCount <= 0)" @onclick="@(() => AdjustCdnInt("testCount", -1, 0, 30))"><text>−</text></AwAUI.UI.Button>
+          <span class="cdn-step-val">@(Settings.Cdn.TestCount == 0 ? "全部" : Settings.Cdn.TestCount.ToString(Inv))</span>
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestCount >= 30)" @onclick="@(() => AdjustCdnInt("testCount", 1, 0, 30))"><text>+</text></AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">节点测试时间</text>
+        <span>每个节点固定测速时长（默认 3 秒，范围 1–10 秒）</span>
+      </div>
+      <div class="control">
+        <div class="cdn-stepper">
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestSeconds <= 1)" @onclick="@(() => AdjustCdnInt("testSeconds", -1, 1, 10))"><text>−</text></AwAUI.UI.Button>
+          <span class="cdn-step-val">@Settings.Cdn.TestSeconds 秒</span>
+          <AwAUI.UI.Button class="btn-el cdn-step" disabled="@(Settings.Cdn.TestSeconds >= 10)" @onclick="@(() => AdjustCdnInt("testSeconds", 1, 1, 10))"><text>+</text></AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="cdn-head">
+        <div class="label">
+          <text class="t-b">线路节点</text>
+          <span>@(Settings.Cdn.Mode == "manual" ? "手动模式下生效" : "自动模式下仅作为测速参考")</span>
+        </div>
+        <AwAUI.UI.Button class="btn-el btn primary cdn-test-btn" disabled="@AnyTesting" @onclick="@(() => _ = TestAsync("domestic"))">
+          @if (IsTesting("domestic"))
+          {
+            <span class="spin"><Icon Document="@Icons.Get("RotateCcw")" Size="14px" /></span>
+            <span>正在测速…</span>
+          }
+          else
+          {
+            <Icon Document="@Icons.Get("Gauge")" Size="14px" />
+            <span>开始测速</span>
+          }
+        </AwAUI.UI.Button>
       </div>
       <div class="control">
         <div class="cdn-list">
           <AwAUI.UI.Button class="@("btn-el cdn-row" + (Settings.Cdn.Node == "auto" ? " active" : ""))" @onclick="@(() => SelectCdn("auto"))">
             <span class="name">自动选择<span class="prov">跟随下发</span></span>
             <span class="host">bilibili</span>
+            <div class="speed-bar cdn-bar"><span class="t-i" style="width:0%"></span></div>
             <span class="lat">—</span>
             @if (Settings.Cdn.Node == "auto") { <Icon Document="@Icons.Get("Check")" Size="14px" /> } else { <span></span> }
           </AwAUI.UI.Button>
-          @foreach (var node in _nodes.Value)
+          @foreach (var node in OrderedNodes("domestic"))
           {
-            if (node.Key == "auto") continue;
+            var result = ResultFor(node.Key);
             <AwAUI.UI.Button @key="node.Key" class="@("btn-el cdn-row" + (Settings.Cdn.Node == node.Key ? " active" : ""))" @onclick="@(() => SelectCdn(node.Key))">
               <span class="name">@node.Label<span class="prov">@node.Provider</span></span>
               <span class="host">@node.Host</span>
-              <span class="lat">@(string.IsNullOrEmpty(node.Region) ? "—" : node.Region)</span>
+              <div class="speed-bar cdn-bar"><span class="t-i" style="@($"width:{NodeBarWidth(result)}")"></span></div>
+              <span class="@NodeLatClass(result)" title="@NodeLatText(node, result)">@NodeLatText(node, result)</span>
+              @if (Settings.Cdn.Node == node.Key) { <Icon Document="@Icons.Get("Check")" Size="14px" /> } else { <span></span> }
+            </AwAUI.UI.Button>
+          }
+
+          <div class="cdn-group-head">
+            <text class="cdn-group-title">海外节点</text>
+            <AwAUI.UI.Button class="btn-el btn cdn-test-btn" disabled="@AnyTesting" @onclick="@(() => _ = TestAsync("overseas"))">
+              @if (IsTesting("overseas"))
+              {
+                <span class="spin"><Icon Document="@Icons.Get("RotateCcw")" Size="14px" /></span>
+                <span>正在测速…</span>
+              }
+              else
+              {
+                <Icon Document="@Icons.Get("Gauge")" Size="14px" />
+                <span>开始测速</span>
+              }
+            </AwAUI.UI.Button>
+          </div>
+          @foreach (var node in OrderedNodes("overseas"))
+          {
+            var result = ResultFor(node.Key);
+            <AwAUI.UI.Button @key="node.Key" class="@("btn-el cdn-row" + (Settings.Cdn.Node == node.Key ? " active" : ""))" @onclick="@(() => SelectCdn(node.Key))">
+              <span class="name">@node.Label<span class="prov">@node.Provider</span></span>
+              <span class="host">@node.Host</span>
+              <div class="speed-bar cdn-bar"><span class="t-i" style="@($"width:{NodeBarWidth(result)}")"></span></div>
+              <span class="@NodeLatClass(result)" title="@NodeLatText(node, result)">@NodeLatText(node, result)</span>
               @if (Settings.Cdn.Node == node.Key) { <Icon Document="@Icons.Get("Check")" Size="14px" /> } else { <span></span> }
             </AwAUI.UI.Button>
           }
         </div>
       </div>
     </div>
-
-    <div class="cdn-test">
-      <AwAUI.UI.Button class="btn-el btn primary" disabled="@_testing.Value" @onclick="@(() => _ = TestAsync())">
-        @if (_testing.Value)
-        {
-          <span class="spin"><Icon Document="@Icons.Get("RotateCcw")" Size="14px" /></span>
-          <span>正在测速…</span>
-        }
-        else
-        {
-          <Icon Document="@Icons.Get("Gauge")" Size="14px" />
-          <span>开始测速</span>
-        }
-      </AwAUI.UI.Button>
-      @if (BestKey() is string best)
-      {
-        <AwAUI.UI.Button class="btn-el btn" @onclick="@(() => UseBest(best))">
-          <Icon Document="@Icons.Get("Zap")" Size="14px" />
-          <span>@("使用最快线路 " + best)</span>
-        </AwAUI.UI.Button>
-      }
-    </div>
-
-    @if (_results.Value is List<CDNResult> results && results.Count > 0)
-    {
-      <div class="speed-list">
-        @foreach (var result in results)
-        {
-          <div class="speed-row" @key="result.Key">
-            <span class="k">@result.Key</span>
-            <div class="speed-bar"><span class="t-i" style="@($"width:{BarWidth(result.Speed)}%")"></span></div>
-            <span class="v">@SpeedLabel(result)</span>
-          </div>
-        }
-      </div>
-    }
   </div>
 }
 

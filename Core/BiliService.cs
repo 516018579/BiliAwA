@@ -123,6 +123,10 @@ public sealed class BiliService
     public Task<bool> IsFollowing(long mid, CancellationToken ct = default)
         => _bili.IsFollowingAsync(mid, ct);
 
+    /// <summary>Public follower count of an uploader (shown under the UP name in the video rail).</summary>
+    public Task<long> FollowerCount(long mid, CancellationToken ct = default)
+        => _bili.FollowerCountAsync(mid, ct);
+
     /// <summary>Follow or unfollow an uploader (CSRF-protected write).</summary>
     public Task SetFollowing(long mid, bool following, CancellationToken ct = default)
         => _bili.SetFollowingAsync(mid, following, ct);
@@ -612,13 +616,89 @@ public sealed class BiliService
 
     public List<CDNNode> CdnNodes() => BiliClient.Nodes.ToList();
 
-    public async Task<List<CDNResult>> TestCdn(string bvid, long cid, CancellationToken ct = default)
+    public Task<List<CDNResult>> TestCdn(string bvid, long cid, CancellationToken ct = default)
+        => TestCdnRegion("domestic", bvid, cid, ct);
+
+    /// <summary>Tests either the domestic or the overseas CDN mirror group.</summary>
+    public async Task<List<CDNResult>> TestCdnRegion(string region, string bvid, long cid, CancellationToken ct = default,
+        IReadOnlyList<string>? keys = null)
     {
-        if (bvid.Length == 0) bvid = "BV1GJ411x7h7";
-        var sample = await _bili.PlaySampleUrlAsync(bvid, cid, ct).ConfigureAwait(false);
+        var sample = await ResolveCdnSampleAsync(bvid, cid, ct).ConfigureAwait(false);
         if (sample.Length == 0)
-            throw new BiliException(-1, "无法获取测速样本，请先打开任意视频再测试");
-        return await _bili.TestCdnAsync(sample, null, ct).ConfigureAwait(false);
+            throw new BiliException(-1, "无法获取测速样本，请检查网络后重试");
+        var selected = new List<string>();
+        if (keys is { Count: > 0 })
+        {
+            foreach (var key in keys)
+            {
+                var node = BiliClient.NodeByKey(key);
+                if (node is null || node.Host.Length == 0) continue;
+                if (!string.Equals(node.Region, region, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!selected.Contains(key)) selected.Add(key);
+            }
+        }
+        if (selected.Count == 0)
+        {
+            foreach (var node in BiliClient.Nodes)
+            {
+                if (node.Host.Length == 0) continue;
+                if (!string.Equals(node.Region, region, StringComparison.OrdinalIgnoreCase)) continue;
+                selected.Add(node.Key);
+            }
+        }
+        var concurrency = Math.Clamp(_settings.Get().Cdn.TestConcurrency, 1, 10);
+        var seconds = Math.Clamp(_settings.Get().Cdn.TestSeconds, 1, 10);
+        return await _bili.TestCdnAsync(sample, selected.Count > 0 ? selected : null, concurrency, seconds, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// CDN 测速需要一个带签名、可改写的媒体地址；设置页没有当前播放页，因此这里
+    /// 依次尝试传入的视频、固定的公开测试视频和当前热门列表，自行解析出 bvid + cid。
+    /// </summary>
+    private async Task<string> ResolveCdnSampleAsync(string bvid, long cid, CancellationToken ct)
+    {
+        var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        async Task<string> TryVideoAsync(string id, long knownCid)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !tried.Add(id)) return "";
+            var useCid = knownCid;
+            if (useCid <= 0)
+            {
+                try
+                {
+                    var detail = await _bili.DetailAsync(id, ct).ConfigureAwait(false);
+                    useCid = detail.Cid;
+                    if (useCid <= 0 && detail.Pages.Count > 0) useCid = detail.Pages[0].Cid;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch { return ""; }
+            }
+            if (useCid <= 0) return "";
+            return await _bili.PlaySampleUrlAsync(id, useCid, ct).ConfigureAwait(false);
+        }
+
+        // 1. The caller may hand us the video currently open in the player.
+        var sample = await TryVideoAsync(bvid, cid).ConfigureAwait(false);
+        if (sample.Length > 0) return sample;
+
+        // 2. Known public sample video (CID is resolved from the view API, never hardcoded).
+        sample = await TryVideoAsync("BV1GJ411x7h7", 0).ConfigureAwait(false);
+        if (sample.Length > 0) return sample;
+
+        // 3. Fall back to a currently popular video, which also carries its first CID.
+        try
+        {
+            var feed = await _bili.PopularAsync(1, ct).ConfigureAwait(false);
+            foreach (var card in feed.Items)
+            {
+                if (string.IsNullOrWhiteSpace(card.Bvid)) continue;
+                sample = await TryVideoAsync(card.Bvid, card.Cid).ConfigureAwait(false);
+                if (sample.Length > 0) return sample;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { /* fall through to the friendly error */ }
+        return "";
     }
 
     // -----------------------------------------------------------------------

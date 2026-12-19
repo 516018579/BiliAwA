@@ -11,14 +11,84 @@
     </div>
     @foreach (var c in _items)
     {
-        <div class="comment">
+        <div class="comment" @key="@($"comment-{c.Rpid}")">
             <img src="@Fmt.Face(c.Face)" alt="" />
             <div>
                 <div class="c-head">
                     <text class="t-b">@c.Uname</text>
+                    @if (c.IsPinned)
+                    {
+                        <span class="cm-pin"><text>置顶</text></span>
+                    }
                     <span><text>@Fmt.Date(c.Ctime)</text></span>
                 </div>
-                <text class="t-p">@c.Message</text>
+                @if (c.IsPinned)
+                {
+                    <div @ref="_pinClipRef" class="comment-pin-clip" style="@PinClipStyle(c)">
+                        <div @ref="_pinContentRef" class="t-p comment-message">
+                            @foreach (var seg in MessageLinks.Split(c.Message))
+                            {
+                                if (seg.Href is { Length: > 0 } href)
+                                {
+                                    var jump = JumpFor(c, href);
+                                    if (jump is not null)
+                                    {
+                                        @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                                        {
+                                            <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                                        }
+                                        <span class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : seg.Text)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="cm-link cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@seg.Text</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="cm-chunk">@seg.Text</span>
+                                }
+                            }
+                        </div>
+                    </div>
+                    @if (CanTogglePinned(c))
+                    {
+                        <div class="comment-expand-row">
+                            <AwAUI.UI.Button class="btn-el comment-expand" @onclick="@(() => ToggleExpand(c))">
+                                <text>@(IsPinnedExpanded(c) ? "收起" : "展开")</text>
+                                <Icon Document="@Icons.Get(IsPinnedExpanded(c) ? "ChevronUp" : "ChevronDown")" Size="12px" />
+                            </AwAUI.UI.Button>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="t-p comment-message">
+                                @foreach (var seg in MessageLinks.Split(c.Message))
+                                {
+                                    if (seg.Href is { Length: > 0 } href)
+                                    {
+                                        var jump = JumpFor(c, href);
+                                        if (jump is not null)
+                                        {
+                                            @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                                            {
+                                                <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                                            }
+                                            <span class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : seg.Text)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="cm-link cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@seg.Text</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="cm-chunk">@seg.Text</span>
+                                    }
+                                }
+                    </div>
+                }
                 <div class="c-foot">
                     <span>
                         <Icon Document="@Icons.Get("Heart")" Size="12px" />
@@ -54,6 +124,29 @@
 
 @code {
     private List<Comment> _items = new();
+    private readonly State<long> _expandedRpid = new(0);
+    private readonly Ref<Element> _pinClipRef = new();
+    private readonly Ref<Element> _pinContentRef = new();
+    private const int PinExpandMs = 280;
+    private const int PinCollapseMs = 220;
+    private const int PinFrameMs = 15;
+    private double _pinProgress;
+    private int _pinGeneration;
+    private bool _pinUnmounted;
+    private long _pinRpid;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _pinUnmounted = false;
+    }
+
+    protected override void OnUnmount()
+    {
+        _pinUnmounted = true;
+        _pinGeneration++;
+        base.OnUnmount();
+    }
 
     public List<Comment> Items
     {
@@ -73,5 +166,96 @@ public bool More { get; set; }
     {
         if (sort == Sort) return;
         OnSort?.Invoke(sort);
+    }
+
+    private void OpenUrl(string url) => BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+
+    private static CommentJumpLink? JumpFor(Comment c, string href)
+        => c.JumpLinks.TryGetValue(href, out var jump) ? jump : null;
+
+    private bool IsPinnedExpanded(Comment c) => c.IsPinned && _expandedRpid.Value == c.Rpid;
+
+    private static int LineCount(string text)
+    {
+        var lines = 1;
+        foreach (var ch in text)
+        {
+            if (ch == '\n') lines++;
+        }
+        return lines;
+    }
+
+    private bool HasLongPinnedText(Comment c)
+        => c.Message.Length > 96 || LineCount(c.Message) >= Math.Max(2, c.MaxLine);
+
+    private bool CanTogglePinned(Comment c) => c.IsPinned && HasLongPinnedText(c);
+
+    private bool IsPinnedCollapsed(Comment c) => CanTogglePinned(c) && !IsPinnedExpanded(c);
+
+    private static double CollapsedHeightPx(Comment c)
+        => Math.Clamp(c.MaxLine, 1, 20) * 14.0 * 1.65;
+
+    private string PinClipStyle(Comment c)
+    {
+        if (!CanTogglePinned(c) || !IsPinnedCollapsed(c)) return "";
+        var px = CollapsedHeightPx(c).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return "height:" + px + "px";
+    }
+
+    private void ToggleExpand(Comment c)
+    {
+        if (!CanTogglePinned(c)) return;
+        var rpid = c.Rpid;
+        if (_pinRpid != rpid)
+        {
+            _pinRpid = rpid;
+            _pinProgress = 0;
+            _pinGeneration++;
+            _pinClipRef.Current?.SetStyleOverride("height", null);
+        }
+        var expanding = _expandedRpid.Value != rpid;
+        _expandedRpid.Value = expanding ? rpid : 0;
+        AnimatePin(expanding, c);
+    }
+
+    // Pinned-comment expand/collapse animates the clip height with the shared clock
+    // (same recipe as VideoDescription): frames only override height, content never rebuilds.
+    private void AnimatePin(bool expanding, Comment c)
+    {
+        var clip = _pinClipRef.Current;
+        var collapsed = CollapsedHeightPx(c);
+        var full = _pinContentRef.Current?.BoundingRect.Height ?? collapsed;
+        if (full <= collapsed + 0.5) full = collapsed;
+        var target = expanding ? 1d : 0d;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || clip is null || full <= collapsed + 0.5)
+        {
+            _pinGeneration++;
+            _pinProgress = target;
+            clip?.SetStyleOverride("height", null);
+            return;
+        }
+        var from = _pinProgress;
+        var generation = ++_pinGeneration;
+        var started = clock.Now;
+        var duration = Math.Max(90d, (expanding ? PinExpandMs : PinCollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            if (_pinUnmounted || generation != _pinGeneration) return;
+            if (_pinClipRef.Current is not { } box) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / duration, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _pinProgress = raw >= 1 ? target : progress;
+            if (raw >= 1)
+            {
+                box.SetStyleOverride("height", null);
+                return;
+            }
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            box.SetStyleOverride("height", (collapsed + (full - collapsed) * progress).ToString("0.###", inv) + "px");
+            _ = clock.Schedule(TimeSpan.FromMilliseconds(PinFrameMs), Frame);
+        }
+        Frame();
     }
 }

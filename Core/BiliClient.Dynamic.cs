@@ -497,6 +497,7 @@ public partial class BiliClient
             Level = r.Prop("member").Prop("level_info").Int("current_level"),
             Location = r.Prop("reply_control").Str("location"),
             SubCount = r.Int("rcount"),
+            JumpLinks = J.JumpLinks(content),
         };
         foreach (var p in content.Arr("pictures"))
         {

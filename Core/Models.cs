@@ -210,6 +210,19 @@ public sealed class Comment
     public long Like { get; set; }
     public long Count { get; set; }
     public long Ctime { get; set; }
+    /// <summary>Pinned by the uploader (reply_control.is_up_top).</summary>
+    public bool IsPinned { get; set; }
+    /// <summary>Collapsed line count for pinned comments (reply_control.max_line).</summary>
+    public int MaxLine { get; set; } = 6;
+    /// <summary>Highlighted URL substitutions returned in content.jump_url (key = raw URL).</summary>
+    public Dictionary<string, CommentJumpLink> JumpLinks { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class CommentJumpLink
+{
+    public string Url { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string PrefixIcon { get; set; } = "";
 }
 
 public sealed class CommentPage
@@ -263,6 +276,8 @@ public sealed class DynamicReply
     public List<string> Pictures { get; set; } = new();
     /// <summary>Inline stickers returned in content.emote: bracketed token -> image.</summary>
     public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
+    /// <summary>Highlighted URL substitutions returned in content.jump_url (key = raw URL).</summary>
+    public Dictionary<string, CommentJumpLink> JumpLinks { get; set; } = new(StringComparer.Ordinal);
     public int SubCount { get; set; }
     public List<DynamicReply> Replies { get; set; } = new();
 }

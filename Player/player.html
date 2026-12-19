@@ -230,6 +230,13 @@
           <span class="play-setting-name">列表循环</span>
           <button type="button" class="switch" id="set-loop-list" role="switch" aria-checked="false" aria-label="列表循环"><span></span></button>
         </div>
+        <div class="play-setting">
+          <span class="play-setting-name">当前节点</span>
+          <button type="button" class="play-cdn-node" id="play-cdn-node" title="查看 CDN 节点测速">
+            <span class="play-cdn-label" id="play-cdn-node-label">自动选择</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
         <div class="play-choice" role="radiogroup" aria-label="播放方式">
           <span class="play-choice-label">播放方式</span>
           <div class="play-chips">
@@ -273,6 +280,21 @@
           <span id="play-more-label">更多设置</span>
           <svg class="play-more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
+        <div class="play-cdn-panel" id="play-cdn-panel" hidden>
+          <div class="play-cdn-head">
+            <div class="play-cdn-heading">
+              <span class="play-cdn-title">CDN 节点测试</span>
+              <div class="play-cdn-current">当前节点：<span class="play-cdn-current-name" id="play-cdn-current">自动选择</span></div>
+            </div>
+            <div class="play-cdn-actions">
+              <button type="button" class="play-cdn-test" id="play-cdn-test-domestic" data-region="domestic">测速国内</button>
+              <button type="button" class="play-cdn-test" id="play-cdn-test-overseas" data-region="overseas">测速海外</button>
+            </div>
+          </div>
+          <div class="play-cdn-note" id="play-cdn-note">按实测速度排序，测速完成后自动切换到最快节点</div>
+          <div class="play-cdn-list" id="play-cdn-list"></div>
+          <button type="button" class="pop-action play-cdn-back" id="play-cdn-back">返回播放设置</button>
+        </div>
       </div>
     </div>
 
@@ -421,6 +443,55 @@
           <svg class="dm-more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
       </div>
+    </div>
+
+    <!-- ------------------------------------------------ right-click player menu -->
+    <div class="ctx-menu" id="ctx-menu" role="menu" aria-label="播放器菜单" aria-hidden="true" hidden>
+      <button type="button" class="ctx-item" role="menuitem" data-ctx="copy-link">复制视频地址（精准空降）</button>
+      <button type="button" class="ctx-item" role="menuitem" data-ctx="color">视频色彩调整</button>
+      <button type="button" class="ctx-item" role="menuitem" data-ctx="audio">视频音效调节</button>
+      <button type="button" class="ctx-item" role="menuitem" data-ctx="shortcuts">快捷键说明</button>
+      <button type="button" class="ctx-item" role="menuitem" data-ctx="stats">视频统计信息</button>
+    </div>
+
+    <div class="tool-panel tool-color" id="color-panel" role="dialog" aria-label="视频色彩调整" hidden>
+      <div class="tool-head"><span>视频色彩调整</span><button type="button" class="tool-close" id="color-close" aria-label="关闭">×</button></div>
+      <div class="tool-body">
+        <label class="slider-row"><span>亮度</span><input id="color-brightness" type="range" min="50" max="200" step="1" value="100"><span class="val" id="color-brightness-val">100%</span></label>
+        <label class="slider-row"><span>对比度</span><input id="color-contrast" type="range" min="50" max="200" step="1" value="100"><span class="val" id="color-contrast-val">100%</span></label>
+        <label class="slider-row"><span>饱和度</span><input id="color-saturation" type="range" min="0" max="200" step="1" value="100"><span class="val" id="color-saturation-val">100%</span></label>
+        <label class="slider-row"><span>色相</span><input id="color-hue" type="range" min="-180" max="180" step="1" value="0"><span class="val" id="color-hue-val">0°</span></label>
+      </div>
+      <div class="tool-foot"><button type="button" class="pop-action tool-reset" id="color-reset">恢复默认</button></div>
+    </div>
+
+    <div class="tool-panel tool-audio" id="audio-panel" role="dialog" aria-label="视频音效调节" hidden>
+      <div class="tool-head"><span>视频音效调节</span><button type="button" class="tool-close" id="audio-close" aria-label="关闭">×</button></div>
+      <div class="tool-body">
+        <label class="slider-row"><span>音量增益</span><input id="audio-gain" type="range" min="100" max="300" step="5" value="100"><span class="val" id="audio-gain-val">100%</span></label>
+        <div class="tool-hint">提升播放音量上限；超过 100% 的部分通过 Web Audio 实时增益。</div>
+      </div>
+      <div class="tool-foot"><button type="button" class="pop-action tool-reset" id="audio-reset">恢复默认</button></div>
+    </div>
+
+    <div class="tool-panel tool-shortcuts" id="shortcuts-panel" role="dialog" aria-label="快捷键说明" hidden>
+      <div class="tool-head"><span>快捷键说明</span><button type="button" class="tool-close" id="shortcuts-close" aria-label="关闭">×</button></div>
+      <div class="tool-body shortcut-list">
+        <div class="shortcut-row"><span>播放 / 暂停</span><kbd>空格</kbd><kbd>K</kbd></div>
+        <div class="shortcut-row"><span>快退 / 快进 5 秒</span><kbd>←</kbd><kbd>→</kbd></div>
+        <div class="shortcut-row"><span>音量减小 / 增大</span><kbd>↓</kbd><kbd>↑</kbd></div>
+        <div class="shortcut-row"><span>静音切换</span><kbd>M</kbd></div>
+        <div class="shortcut-row"><span>剧场模式</span><kbd>T</kbd></div>
+        <div class="shortcut-row"><span>全屏切换</span><kbd>F</kbd></div>
+        <div class="shortcut-row"><span>弹幕开关</span><kbd>D</kbd></div>
+        <div class="shortcut-row"><span>减速 / 加速</span><kbd>[</kbd><kbd>]</kbd></div>
+        <div class="shortcut-row"><span>关闭面板 / 退出全屏</span><kbd>Esc</kbd></div>
+      </div>
+    </div>
+
+    <div class="tool-panel tool-stats" id="stats-panel" role="dialog" aria-label="视频统计信息" hidden>
+      <div class="tool-head"><span>视频统计信息</span><button type="button" class="tool-close" id="stats-close" aria-label="关闭">×</button></div>
+      <div class="tool-body stats-body" id="stats-body"></div>
     </div>
 
     <div class="frame-ring" aria-hidden="true"></div>

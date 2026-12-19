@@ -435,6 +435,16 @@ public partial class BiliClient
         return (data.Int("attribute") & 2) != 0;
     }
 
+    /// <summary>Public follower count of an uploader; 0 when the id is missing.</summary>
+    public async Task<long> FollowerCountAsync(long mid, CancellationToken ct = default)
+    {
+        if (mid <= 0) return 0;
+        var data = await GetAsync("https://api.bilibili.com/x/relation/stat",
+            new Dictionary<string, string> { ["vmid"] = mid.ToString() },
+            "https://space.bilibili.com/" + mid, ct).ConfigureAwait(false);
+        return data.Long("follower");
+    }
+
     /// <summary>Follow or unfollow an uploader. Requires the signed-in web CSRF token.
     /// The caller only changes its button state after this call succeeds.</summary>
     public async Task SetFollowingAsync(long mid, bool following, CancellationToken ct = default)

@@ -1,6 +1,14 @@
   <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open"
        @onpointerenter="EnterMotion" @onpointerleave="LeaveMotion"
        @onpointerdown="PressMotion" @onpointerup="ReleaseMotion" @onpointercancel="LeaveMotion">
+    @if (ShowTileSkeleton)
+    {
+      <div class="tile-skeleton" aria-hidden="true">
+        <div class="@SkeletonThumbClass"></div>
+        <div class="sk line"></div>
+        <div class="sk line short"></div>
+      </div>
+    }
     @if (Related)
     {
       @* Recommendation rail: one self-contained card. The cover stays on the left;
@@ -25,7 +33,8 @@
       </div>
       <div class="rl-body">
         <div class="rl-title-row">
-          <div class="rl-title">@RailTitle</div>
+          <div @ref="_titleRef" class="rl-title" @onpointerenter="EnterTitleTip" @onpointerleave="LeaveTitleTip">@RailTitle</div>
+          <div @ref="_titleProbeRef" class="rl-title-probe" aria-hidden="true">@RailTitle</div>
         </div>
         @if (UpName.Length > 0)
         {
@@ -54,6 +63,10 @@
           </div>
         }
       </div>
+      @if (_tipVisible.Value)
+      {
+        <div @ref="_tipRef" class="rl-title-tip" role="tooltip" style="left:0px;top:0px;visibility:hidden;">@RailTitle</div>
+      }
       @if (_menu.Value)
       {
         <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onpointerenter="MenuEnter" @onpointerleave="MenuLeave" @onclick="@((PointerEvent e) => e.StopPropagation())">
@@ -71,7 +84,7 @@
     else
     {
         <div class="thumb" style="@MotionThumbStyle">
-          <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
+          <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
           @if (Card.Duration > 0 && !History)
           {
             <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
@@ -215,7 +228,9 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "");
+    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "");
+    private bool ShowTileSkeleton => !Related && !Compact && !History && !_coverLoaded.Value;
+    private string SkeletonThumbClass => Poster ? "sk poster" : "sk thumb";
     private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
     private string MotionThumbStyle => MotionActive ? CardMotionPaint.Thumb(_motion.Pose) : string.Empty;
@@ -253,15 +268,22 @@
     private string BadgeText => Badge ?? string.Empty;
 
     private readonly State<bool> _later = new(false);
+    private readonly State<bool> _tipVisible = new(false);
     private readonly State<bool> _menu = new(false);
+    private readonly State<bool> _coverLoaded = new(false);
     private readonly CardMotionAnimator _motion = new();
     private readonly HoverAnimator _relatedHover = new();
     private readonly State<bool> _relatedHot = new(false);
     private readonly CardLayoutAnimator _layoutMotion = new();
     private UIRoot? _layoutRoot;
     private readonly Ref<Element> _root = new();
+    private readonly Ref<Element> _coverRef = new();
+    private readonly Ref<Element> _titleRef = new();
+    private readonly Ref<Element> _titleProbeRef = new();
+    private readonly Ref<Element> _tipRef = new();
     private readonly Ref<Element> _moreAnchor = new();
     private readonly Ref<Element> _menuBox = new();
+    private AwAUI.UI.ImageCache? _imageCache;
     private System.IDisposable? _closeTimer;
     private bool _menuPointer;
     private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
@@ -282,6 +304,23 @@
             root.Input.PreviewPointerDown += OnPreviewPointerDown;
             root.Input.PreviewKeyDown += OnPreviewKey;
         }
+        if (!Related && !Compact && !History)
+        {
+            if (string.IsNullOrWhiteSpace(Card.Cover))
+            {
+                _coverLoaded.Value = true;
+            }
+            else if (Root is { } coverRoot)
+            {
+                _imageCache = coverRoot.Images;
+                _imageCache.Loaded += OnCoverImageLoaded;
+                coverRoot.RequestAfterLayout(CheckCoverLoaded);
+            }
+            else
+            {
+                _coverLoaded.Value = true;
+            }
+        }
     }
 
     protected override void OnUnmount()
@@ -298,7 +337,25 @@
         _relatedHover.Dispose();
         _layoutMotion.Dispose();
         _menuPointer = false;
+        if (_imageCache is not null)
+        {
+            _imageCache.Loaded -= OnCoverImageLoaded;
+            _imageCache = null;
+        }
         base.OnUnmount();
+    }
+
+    private void OnCoverImageLoaded(AwAUI.UI.ImageSource source, Exception? error) => CheckCoverLoaded();
+
+    private void CheckCoverLoaded()
+    {
+        if (_coverLoaded.Value || !IsMounted) return;
+        if (_coverRef.Current is not AwAUI.UI.ImageElement image) return;
+        var state = image.LoadState;
+        if (state is AwAUI.UI.ImageLoadState.Ready or AwAUI.UI.ImageLoadState.Failed)
+        {
+            _coverLoaded.Value = true;
+        }
     }
 
     private void OnLayoutCompleted(UIRoot root)
@@ -325,6 +382,46 @@
         if (!Related) return;
         _relatedHot.Value = false;
         _relatedHover.Leave(0);
+    }
+
+    // Related titles clamp to two lines; only a title whose unclamped probe grows
+    // past two lines is actually cut off and gets the full-title tooltip.
+    private void EnterTitleTip()
+    {
+        if (!Related || string.IsNullOrEmpty(RailTitle)) return;
+        if (!TitleIsTruncated()) return;
+        if (!_tipVisible.Value) _tipVisible.Value = true;
+        Root?.RequestAfterLayout(PlaceTitleTip);
+    }
+
+    private bool TitleIsTruncated()
+    {
+        if (_titleProbeRef.Current is not { IsAttached: true } probe) return false;
+        // Two title lines are 2 × 20px; a taller natural probe means at least a third line is hidden by the clamp.
+        return probe.BoundingRect.Height > 40.5;
+    }
+
+    private void LeaveTitleTip()
+    {
+        if (_tipVisible.Value) _tipVisible.Value = false;
+    }
+
+    private void PlaceTitleTip()
+    {
+        if (!IsMounted || !_tipVisible.Value) return;
+        if (_titleRef.Current is not { IsAttached: true } title || _tipRef.Current is not { IsAttached: true } tip) return;
+        var a = title.GetBoundingClientRect();
+        var m = tip.GetBoundingClientRect();
+        double w = m.Width > 1 ? m.Width : 260;
+        double h = m.Height > 1 ? m.Height : 40;
+        double viewW = Root?.ViewportSize.Width ?? 1320;
+        double viewH = Root?.ViewportSize.Height ?? 905;
+        double left = Math.Min(viewW - w - 8, Math.Max(8, (double)a.X));
+        double top = (double)a.Y - h - 6;
+        if (top < 8) top = Math.Min(viewH - h - 8, (double)a.Y + a.Height + 6);
+        tip.SetStyleOverride("left", left.ToString("0.##", Inv) + "px");
+        tip.SetStyleOverride("top", top.ToString("0.##", Inv) + "px");
+        tip.SetStyleOverride("visibility", "visible");
     }
 
     private void EnterMotion()

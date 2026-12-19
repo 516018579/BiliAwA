@@ -907,6 +907,9 @@ public partial class BiliClient
         foreach (var r in data.Arr("replies"))
         {
             var e = (JsonElement?)r;
+            var control = e.Prop("reply_control");
+            var maxLine = control.Int("max_line");
+            if (maxLine <= 0) maxLine = e.Prop("content").Int("max_line");
             result.Items.Add(new Comment
             {
                 Rpid = e.Long("rpid"),
@@ -916,6 +919,9 @@ public partial class BiliClient
                 Like = e.Long("like"),
                 Ctime = e.Long("ctime"),
                 Count = e.Long("rcount"),
+                IsPinned = control.Bool("is_up_top") || control.Bool("is_top"),
+                MaxLine = maxLine > 0 ? maxLine : 6,
+                JumpLinks = J.JumpLinks(e.Prop("content")),
             });
         }
         var count = data.Prop("page").Long("count");

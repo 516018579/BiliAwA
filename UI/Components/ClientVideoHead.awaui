@@ -1,0 +1,135 @@
+<div class="@RootClass">
+    <div @ref="_clipRef" class="cvh-clip">
+        <div @ref="_contentRef" class="cvh-content">
+            <div class="cvh-row">
+                <text class="@(_clamped.Value ? "t-h1 vw-info-title cvh-clamp" : "t-h1 vw-info-title")">@Title</text>
+                @if (CanToggle)
+                {
+                    <AwAUI.UI.Button class="@(_expanded.Value ? "btn-el cvh-toggle open" : "btn-el cvh-toggle")" aria-expanded="@(_expanded.Value ? "true" : "false")" @onclick="Toggle">
+                        <text>@(_expanded.Value ? "收起" : "展开")</text>
+                        <span class="cvh-chev" aria-hidden="true"><Icon Document="@Icons.Get("ChevronDown")" Size="13px" /></span>
+                    </AwAUI.UI.Button>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Desc))
+            {
+                <text class="t-p cvh-desc">@Desc</text>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public string Title { get; set; } = "";
+    public string Desc { get; set; } = "";
+
+    private readonly State<bool> _expanded = new(false);
+    private readonly State<bool> _clamped = new(true);
+    private readonly Ref<Element> _clipRef = new();
+    private readonly Ref<Element> _contentRef = new();
+    // Matches .cvh-row .vw-info-title line-height in app.css.
+    private const double CollapsedHeight = 23;
+    private const int ExpandMs = 300;
+    private const int CollapseMs = 220;
+    private const int FrameMs = 15;
+    private double _progress;
+    private int _generation;
+    private bool _unmounted;
+    private UIRoot? _layoutRoot;
+
+    // Long one-line titles and any description make the block expandable.
+    private bool CanToggle => !string.IsNullOrWhiteSpace(Desc) || Title.Length > 20;
+    private string RootClass => (_expanded.Value || !_clamped.Value) ? "cvh" : "cvh cvh-collapsed";
+
+    private void Toggle()
+    {
+        if (!CanToggle) return;
+        var expanding = !_expanded.Value;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is null)
+        {
+            _generation++;
+            _expanded.Value = expanding;
+            _clamped.Value = !expanding;
+            _progress = expanding ? 1 : 0;
+            return;
+        }
+        if (expanding)
+        {
+            ClipStyle(CollapsedHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _expanded.Value = true;
+            _clamped.Value = false;
+        }
+        else
+        {
+            _expanded.Value = false;
+            // Keep the full title while collapsing; only clamp once the animation lands.
+            _clamped.Value = false;
+        }
+        var gen = _generation;
+        _layoutRoot?.RequestAfterLayout(() => { if (gen == _generation) AnimateReveal(expanding); });
+    }
+
+    private void AnimateReveal(bool expanding)
+    {
+        if (_unmounted) return;
+        var target = expanding ? 1d : 0d;
+        double fullHeight = _contentRef.Current?.BoundingRect.Height ?? 0;
+        if (fullHeight <= CollapsedHeight + 0.5) fullHeight = CollapsedHeight;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || _clipRef.Current is null
+            || fullHeight <= CollapsedHeight + 0.5 || Math.Abs(target - _progress) < 0.0001)
+        {
+            _generation++;
+            _progress = target;
+            Finish(expanding);
+            return;
+        }
+        var from = _progress;
+        var generation = ++_generation;
+        var started = clock.Now;
+        var durationMs = Math.Max(90d, (expanding ? ExpandMs : CollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            if (_unmounted || generation != _generation || _clipRef.Current is not { } clip) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _progress = raw >= 1 ? target : progress;
+            if (raw >= 1)
+            {
+                Finish(expanding);
+            }
+            else
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                clip.SetStyleOverride("height", (CollapsedHeight + (fullHeight - CollapsedHeight) * progress).ToString("0.###", inv) + "px");
+                _ = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Frame);
+            }
+        }
+        Frame();
+    }
+
+    private void Finish(bool expanding)
+    {
+        if (!expanding) _clamped.Value = true;
+        _clipRef.Current?.SetStyleOverride("height", null);
+    }
+
+    private void ClipStyle(string px) => _clipRef.Current?.SetStyleOverride("height", px + "px");
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _unmounted = false;
+        _layoutRoot = Root;
+    }
+
+    protected override void OnUnmount()
+    {
+        _unmounted = true;
+        _generation++;
+        _clipRef.Current?.SetStyleOverride("height", null);
+        _layoutRoot = null;
+        base.OnUnmount();
+    }
+}

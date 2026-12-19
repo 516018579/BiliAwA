@@ -850,19 +850,26 @@ public partial class BiliClient : IDisposable
         return builder.Uri.ToString();
     }
 
-    public async Task<List<CDNResult>> TestCdnAsync(string sampleUrl, IEnumerable<string>? keys = null,
-        CancellationToken ct = default)
+    public async Task<List<CDNResult>> TestCdnAsync(string sampleUrl, IEnumerable<string>? keys = null, int maxConcurrency = 3,
+        int testSeconds = 3, CancellationToken ct = default)
     {
         var list = keys?.Where(k => k.Length > 0).ToList();
         if (list is null or { Count: 0 })
             list = Nodes.Where(n => n.Region == "domestic").Select(n => n.Key).ToList();
 
-        var tasks = list.Select(key => TestOneAsync(sampleUrl, key, ct)).ToArray();
+        if (maxConcurrency <= 0) maxConcurrency = 3;
+        using var gate = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+        var tasks = list.Select(async key =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try { return await TestOneAsync(sampleUrl, key, testSeconds, ct).ConfigureAwait(false); }
+            finally { gate.Release(); }
+        }).ToArray();
         var results = (await Task.WhenAll(tasks).ConfigureAwait(false)).ToList();
         return results.OrderByDescending(r => r.Ok).ThenByDescending(r => r.Speed).ToList();
     }
 
-    private async Task<CDNResult> TestOneAsync(string sampleUrl, string key, CancellationToken ct)
+    private async Task<CDNResult> TestOneAsync(string sampleUrl, string key, int testSeconds, CancellationToken ct)
     {
         var node = NodeByKey(key);
         if (node is null || node.Host.Length == 0)
@@ -872,30 +879,47 @@ public partial class BiliClient : IDisposable
         if (target == sampleUrl)
             return new CDNResult { Key = key, Error = "url not rewritable" };
 
+        var seconds = Math.Clamp(testSeconds, 1, 10);
+        var duration = TimeSpan.FromSeconds(seconds);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(duration);
+        var token = timeoutCts.Token;
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, target);
             req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
             req.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com/");
-            req.Headers.TryAddWithoutValidation("Range", "bytes=0-262143");
+            // 固定时长测速：不限制为 256KB，测速时间到后由取消令牌中止读取。
+            req.Headers.TryAddWithoutValidation("Range", "bytes=0-");
 
             var start = Stopwatch.StartNew();
-            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token)
                 .ConfigureAwait(false);
             if ((int)resp.StatusCode >= 400)
                 return new CDNResult { Key = key, Error = $"HTTP {(int)resp.StatusCode}" };
             var firstByte = start.ElapsedMilliseconds;
 
-            await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var stream = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[64 * 1024];
             long total = 0;
-            while (total < 256 * 1024)
+            try
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
-                if (read <= 0) break;
-                total += read;
+                while (start.Elapsed < duration)
+                {
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), token).ConfigureAwait(false);
+                    if (read <= 0) break;
+                    total += read;
+                }
             }
-            var elapsed = start.Elapsed.TotalSeconds;
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // 固定测速时间到：已经读到的字节照常计入速度。
+            }
+            catch (IOException) when (start.Elapsed >= duration && !ct.IsCancellationRequested)
+            {
+                // 取消读取时底层流可能抛出 IOException，同样按测速时间到处理。
+            }
+            var elapsed = Math.Min(start.Elapsed.TotalSeconds, seconds);
             if (total < 1024) return new CDNResult { Key = key, Error = "no data" };
             if (elapsed <= 0) elapsed = 0.001;
             return new CDNResult
@@ -906,6 +930,10 @@ public partial class BiliClient : IDisposable
                 Speed = total / 1024.0 / elapsed,
                 Bytes = total,
             };
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new CDNResult { Key = key, Error = "超时" };
         }
         catch (Exception ex)
         {
@@ -927,8 +955,26 @@ public partial class BiliClient : IDisposable
             Debug.WriteLine($"[bili] play sample failed: {ex.Message}");
             return "";
         }
-        if (p.Dash is { Video.Count: > 0 }) return p.Dash.Video[0].BaseUrl;
-        return p.Durl.Count > 0 ? p.Durl[0] : "";
+        var candidates = new List<string>();
+        foreach (var v in p.Dash.Video)
+        {
+            if (v.BaseUrl.Length > 0) candidates.Add(v.BaseUrl);
+            foreach (var backup in v.BackupUrl) if (backup.Length > 0) candidates.Add(backup);
+        }
+        foreach (var u in p.Durl) if (u.Length > 0) candidates.Add(u);
+        foreach (var candidate in candidates)
+        {
+            if (IsRewritableSample(candidate)) return candidate;
+        }
+        return "";
+    }
+
+    /// <summary>Only hosts the mirror nodes can actually replace make a usable speed-test sample.</summary>
+    private static bool IsRewritableSample(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        if (u.Host.Contains("akamaized") || u.AbsolutePath.Contains("/v1/resource/")) return false;
+        return ApplyNode(url, "ali") != url || ApplyNode(url, "hwb") != url;
     }
 
     public void Dispose()

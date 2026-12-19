@@ -408,6 +408,10 @@ else
     public static void DismissPlayerPanels() =>
         s_live?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
 
+    /// <summary>Sends player-side CDN speed test results back to the mounted page.</summary>
+    public static void PushCdnResults(string json) =>
+        s_live?.Send("{\"type\":\"cmd\",\"name\":\"cdn-results\",\"value\":" + json + "}");
+
     /// <summary>Restarts the current stream from its first frame (单集循环 / 列表循环).</summary>
     public static void Replay() =>
         s_live?.Send("{\"type\":\"cmd\",\"name\":\"replay\"}");

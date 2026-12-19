@@ -21,6 +21,39 @@ public static class MessageLinks
     {
         var segments = new List<Segment>();
         if (string.IsNullOrEmpty(text)) return segments;
+
+        // Some comment / dynamic bodies contain real or entity-escaped HTML anchors.
+        // Decode those first so the anchor's own label is shown instead of its href.
+        var source = text;
+        if (source.IndexOf("&lt;a", StringComparison.OrdinalIgnoreCase) >= 0
+            && source.IndexOf("&lt;/a&gt;", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            source = System.Net.WebUtility.HtmlDecode(source);
+        }
+
+        var plainStart = 0;
+        var i = 0;
+        while (i < source.Length)
+        {
+            if (source[i] == '<' && TryAnchorAt(source, i, out var anchorEnd, out var anchorText, out var anchorHref))
+            {
+                if (i > plainStart) AppendPlain(segments, source[plainStart..i]);
+                if (anchorText.Length > 0) segments.Add(new Segment(anchorText, anchorHref));
+                i = anchorEnd;
+                plainStart = i;
+            }
+            else
+            {
+                i++;
+            }
+        }
+        if (plainStart < source.Length) AppendPlain(segments, source[plainStart..]);
+        return segments;
+    }
+
+    private static void AppendPlain(List<Segment> segments, string text)
+    {
+        if (text.Length == 0) return;
         var plainStart = 0;
         var i = 0;
         while (i < text.Length)
@@ -38,7 +71,130 @@ public static class MessageLinks
             }
         }
         if (plainStart < text.Length) segments.Add(new Segment(text[plainStart..], null));
-        return segments;
+    }
+
+    /// <summary>Parses one literal &lt;a href="..."&gt;label&lt;/a&gt; starting at start; returns false to leave malformed tags as text.</summary>
+    private static bool TryAnchorAt(string text, int start, out int end, out string label, out string? href)
+    {
+        end = start;
+        label = "";
+        href = null;
+        if (start + 2 >= text.Length || text[start] != '<') return false;
+        if (text[start + 1] != 'a' && text[start + 1] != 'A') return false;
+        var after = start + 2;
+        if (after >= text.Length || (!char.IsWhiteSpace(text[after]) && text[after] != '>')) return false;
+
+        char quote = '\0';
+        var openEnd = -1;
+        for (var j = after; j < text.Length; j++)
+        {
+            var c = text[j];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+            if (c == '"' || c == '\'') { quote = c; continue; }
+            if (c == '>') { openEnd = j; break; }
+            if (c == '<') return false;
+        }
+        if (openEnd < 0) return false;
+
+        var closeStart = -1;
+        var closeEnd = -1;
+        var scan = openEnd + 1;
+        while (scan < text.Length)
+        {
+            var lt = text.IndexOf('<', scan);
+            if (lt < 0) break;
+            if (lt + 3 <= text.Length && text[lt + 1] == '/' && (text[lt + 2] == 'a' || text[lt + 2] == 'A'))
+            {
+                var k = lt + 3;
+                while (k < text.Length && char.IsWhiteSpace(text[k])) k++;
+                if (k < text.Length && text[k] == '>') { closeStart = lt; closeEnd = k + 1; break; }
+            }
+            scan = lt + 1;
+        }
+        if (closeStart < 0) return false;
+
+        var attributeText = text[(start + 2)..openEnd];
+        var rawHref = ExtractAttribute(attributeText, "href");
+        label = CleanAnchorText(text[(openEnd + 1)..closeStart]);
+        href = NormalizeAnchorHref(rawHref);
+        if (label.Length == 0)
+        {
+            if (string.IsNullOrEmpty(href)) return false;
+            label = href;
+        }
+        end = closeEnd;
+        return true;
+    }
+
+    private static string? ExtractAttribute(string attributes, string name)
+    {
+        var i = 0;
+        while (i < attributes.Length)
+        {
+            while (i < attributes.Length && (char.IsWhiteSpace(attributes[i]) || attributes[i] == '/')) i++;
+            var nameStart = i;
+            while (i < attributes.Length && !char.IsWhiteSpace(attributes[i]) && attributes[i] != '=' && attributes[i] != '>' && attributes[i] != '/') i++;
+            if (i == nameStart) { i++; continue; }
+            var attrName = attributes[nameStart..i];
+            while (i < attributes.Length && char.IsWhiteSpace(attributes[i])) i++;
+            string? value = null;
+            if (i < attributes.Length && attributes[i] == '=')
+            {
+                i++;
+                while (i < attributes.Length && char.IsWhiteSpace(attributes[i])) i++;
+                if (i < attributes.Length && (attributes[i] == '"' || attributes[i] == '\''))
+                {
+                    var q = attributes[i++];
+                    var valueStart = i;
+                    while (i < attributes.Length && attributes[i] != q) i++;
+                    value = attributes[valueStart..i];
+                    if (i < attributes.Length) i++;
+                }
+                else
+                {
+                    var valueStart = i;
+                    while (i < attributes.Length && !char.IsWhiteSpace(attributes[i]) && attributes[i] != '>') i++;
+                    value = attributes[valueStart..i];
+                }
+            }
+            if (attrName.Equals(name, StringComparison.OrdinalIgnoreCase)) return value;
+        }
+        return null;
+    }
+
+    private static string CleanAnchorText(string inner)
+    {
+        if (string.IsNullOrEmpty(inner)) return "";
+        var sb = new System.Text.StringBuilder(inner.Length);
+        var inTag = false;
+        foreach (var ch in inner)
+        {
+            if (ch == '<') { inTag = true; continue; }
+            if (ch == '>') { inTag = false; continue; }
+            if (!inTag) sb.Append(ch);
+        }
+        return System.Net.WebUtility.HtmlDecode(sb.ToString()).Trim();
+    }
+
+    private static string? NormalizeAnchorHref(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var value = System.Net.WebUtility.HtmlDecode(raw).Trim();
+        if (value.Length == 0) return null;
+        if (value.StartsWith("//", StringComparison.Ordinal)) value = "https:" + value;
+        if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsWebUrl(value, out _) ? value : null;
+        }
+        // Reject other schemes (javascript:, data:, mailto:, ...). Bare domains are allowed.
+        if (value.IndexOf(':') >= 0) return null;
+        var withScheme = "https://" + value;
+        return IsWebUrl(withScheme, out var uri) && uri is not null && IsBareHost(uri.Host) ? withScheme : null;
     }
 
     private static bool TryLinkAt(string text, int start, out int end, out string href)

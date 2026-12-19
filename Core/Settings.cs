@@ -102,6 +102,12 @@ public sealed class CdnSettings
     public bool BlockPCDN { get; set; } = true;
     public bool TestOnPlay { get; set; }
     public bool Fallback { get; set; } = true;
+    /// <summary>Maximum nodes probed at the same time during CDN speed tests.</summary>
+    public int TestConcurrency { get; set; } = 3;
+    /// <summary>How many of the previous fastest nodes to retest; 0 means every node.</summary>
+    public int TestCount { get; set; } = 5;
+    /// <summary>Fixed per-node CDN speed test duration in seconds.</summary>
+    public int TestSeconds { get; set; } = 3;
 }
 
 public sealed class MessagesSettings
@@ -176,6 +182,12 @@ public sealed class SettingsModel
         s.Subtitle.Position = s.Subtitle.Position is "bottom-left" or "bottom-right" or "top-left" or "top-center" or "top-right"
             ? s.Subtitle.Position : d.Subtitle.Position;
         if (s.Cdn.Mode.Length == 0) s.Cdn = new CdnSettings();
+        if (s.Cdn.TestConcurrency <= 0) s.Cdn.TestConcurrency = d.Cdn.TestConcurrency;
+        s.Cdn.TestConcurrency = Math.Clamp(s.Cdn.TestConcurrency, 1, 10);
+        if (s.Cdn.TestCount < 0) s.Cdn.TestCount = 0;
+        s.Cdn.TestCount = Math.Clamp(s.Cdn.TestCount, 0, 30);
+        if (s.Cdn.TestSeconds <= 0) s.Cdn.TestSeconds = d.Cdn.TestSeconds;
+        s.Cdn.TestSeconds = Math.Clamp(s.Cdn.TestSeconds, 1, 10);
         s.Danmaku.BlockKeywords ??= new List<string>();
         s.Danmaku.BlockRegex ??= new List<string>();
         s.Danmaku.BlockUsers ??= new List<string>();

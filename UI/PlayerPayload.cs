@@ -9,6 +9,21 @@ namespace BiliAwA.UI;
 public static class PlayerPayload
 {
     private static readonly JsonSerializerOptions Camel = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+    private static readonly JsonSerializerOptions CdnFileOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private static List<CDNResult> LoadCdnResults()
+    {
+        try
+        {
+            var path = Path.Combine(AppServices.DataDir, "cdn-results.json");
+            if (!File.Exists(path)) return new List<CDNResult>();
+            return JsonSerializer.Deserialize<List<CDNResult>>(File.ReadAllText(path), CdnFileOptions) ?? new List<CDNResult>();
+        }
+        catch
+        {
+            return new List<CDNResult>();
+        }
+    }
 
     /// <summary>Wire shape of one danmaku item, shared by the initial payload and late pushes.</summary>
     private static object ToJsonDanmaku(Danmaku d) =>
@@ -45,12 +60,36 @@ public static class PlayerPayload
         VideoDetail? detail,
         double startTime,
         long currentQn,
-        SettingsModel settings)
+        SettingsModel settings,
+        string bvid = "",
+        int page = 1)
     {
         var media = AppServices.Media;
+        var cdnResults = LoadCdnResults();
+        var cdnNodes = new List<object>();
+        foreach (var n in BiliClient.Nodes)
+        {
+            if (n.Key == "auto" || n.Host.Length == 0) continue;
+            cdnNodes.Add(new { key = n.Key, label = n.Label, provider = n.Provider, host = n.Host, region = n.Region });
+        }
+        var cdnResultList = new List<object>();
+        foreach (var r in cdnResults)
+            cdnResultList.Add(new { key = r.Key, ok = r.Ok, speed = r.Speed, latency = r.Latency, error = r.Error });
         var payload = new
         {
             kind = string.IsNullOrEmpty(play.Kind) ? "dash" : play.Kind,
+            cdnNode = settings.Cdn.Mode == "manual"
+                ? (BiliClient.NodeByKey(settings.Cdn.Node)?.Label ?? settings.Cdn.Node)
+                : "自动选择",
+            cdn = new
+            {
+                currentKey = settings.Cdn.Mode == "manual" ? settings.Cdn.Node : "auto",
+                nodes = cdnNodes,
+                results = cdnResultList,
+            },
+            bvid,
+            page = Math.Max(1, page),
+            aid = detail?.Aid ?? 0,
             url = play.Url,
             audioUrl = string.IsNullOrEmpty(play.AudioUrl) ? null : play.AudioUrl,
             title,
@@ -89,6 +128,7 @@ public static class PlayerPayload
                 loopSingle = settings.Player.LoopSingle,
                 loopList = settings.Player.LoopList,
                 playMode = settings.Player.PlayMode,
+                motion = settings.Motion,
                 aspectRatio = settings.Player.AspectRatio,
                 playStrategy = settings.Player.PlayStrategy,
                 volumeBalance = settings.Player.VolumeBalance,
