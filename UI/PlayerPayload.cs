@@ -40,6 +40,7 @@ public static class PlayerPayload
         HighEnergy? heat,
         List<ViewPoint>? marks,
         Storyboard? storyboard,
+        List<SubtitleTrack>? subtitles,
         string title,
         VideoDetail? detail,
         double startTime,
@@ -75,6 +76,7 @@ public static class PlayerPayload
             danmaku = (danmaku ?? new List<Danmaku>())
                 .Select(ToJsonDanmaku)
                 .ToList(),
+            subtitles = ToJsonSubtitles(subtitles),
             settings = new
             {
                 volume = settings.Player.Volume / 100.0,
@@ -114,8 +116,35 @@ public static class PlayerPayload
                     minVotes = settings.Assist.MinVotes,
                     useChapters = settings.Assist.UseChapters,
                 },
+                subtitle = new
+                {
+                    enabled = settings.Subtitle.Enabled,
+                    lan = settings.Subtitle.Lan,
+                    bilingual = settings.Subtitle.Bilingual,
+                    secondLan = settings.Subtitle.SecondLan,
+                    fontScale = settings.Subtitle.FontScale,
+                    opacity = settings.Subtitle.Opacity,
+                    color = settings.Subtitle.Color,
+                    shadow = settings.Subtitle.Shadow,
+                    position = settings.Subtitle.Position,
+                    scale = settings.Subtitle.Scale,
+                    fade = settings.Subtitle.Fade,
+                },
             },
         };
         return JsonSerializer.Serialize(new { type = "load", payload }, Camel);
     }
+
+    private static List<object> ToJsonSubtitles(List<SubtitleTrack>? tracks) =>
+        (tracks ?? new List<SubtitleTrack>()).Select(t => (object)new
+        {
+            lan = t.Lan,
+            lanDoc = string.IsNullOrEmpty(t.LanDoc) ? t.Lan : t.LanDoc,
+            url = t.Url,
+            ai = t.Type == 1 || t.AiType > 0,
+        }).ToList();
+
+    /// <summary>Serializes the official subtitle track list for a late push.</summary>
+    public static string SubtitlesJson(List<SubtitleTrack>? list) =>
+        JsonSerializer.Serialize(ToJsonSubtitles(list), Camel);
 }

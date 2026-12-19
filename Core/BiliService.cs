@@ -378,14 +378,18 @@ public sealed class BiliService
     public Task<List<ViewPoint>> Viewpoints(string bvid, long cid, CancellationToken ct = default)
         => _bili.ViewpointsAsync(bvid, cid, ct);
 
+    /// <summary>Official CC subtitle tracks for one part (empty when the video has none).</summary>
+    public Task<List<SubtitleTrack>> Subtitles(string bvid, long cid, CancellationToken ct = default)
+        => _bili.SubtitlesAsync(bvid, cid, ct);
+
     public Task<HighEnergy?> Heat(string bvid, long aid, long cid, CancellationToken ct = default)
         => _bili.HighEnergyAsync(bvid, aid, cid, ct);
 
     public Task<List<VideoCard>> Related(string bvid, CancellationToken ct = default)
         => _bili.RelatedAsync(bvid, ct);
 
-    public Task<CommentPage> Comments(long aid, int page, CancellationToken ct = default)
-        => _bili.CommentsAsync(aid, page, ct);
+    public Task<CommentPage> Comments(long aid, int page, string sort = "hot", CancellationToken ct = default)
+        => _bili.CommentsAsync(aid, page, sort, ct);
 
     // -----------------------------------------------------------------------
     // Live

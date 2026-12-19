@@ -139,7 +139,7 @@
 
 .msg-tabs .msg-tab.active {
   color: #fff;
-  background: linear-gradient(120deg, var(--accent), var(--accent-w72));
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w72));
   box-shadow: 0 4px 14px -4px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 

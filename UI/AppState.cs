@@ -246,8 +246,9 @@ public static class AppState
         get
         {
             var hex = AccentHex;
-            if (NamedAccentHexes.Contains(hex) && !IsDark) return GlassVars;
-            return GlassVars + AccentVars(hex);
+            var dark = IsDark;
+            if (NamedAccentHexes.Contains(hex) && !dark) return GlassVars;
+            return GlassVars + AccentVars(hex, dark);
         }
     }
 
@@ -262,22 +263,31 @@ public static class AppState
         }
     }
 
-    private static string AccentVars(string hex)
+    private static string AccentVars(string hex, bool dark)
     {
         if (!TryParseHex(hex, out var r, out var g, out var b)) return "";
         var ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 186 ? "#14151b" : "#ffffff";
         static string Mix(byte v, int add) => ((int)Math.Clamp(v + add, 0, 255)).ToString();
+        // Full-strength accent reads as neon on the dark glass; solid selection fills
+        // get a slightly dimmed version while text/icon accents stay at full strength.
+        static string Dim(byte v) => ((int)Math.Round(v * 0.78)).ToString("x2", CultureInfo.InvariantCulture);
+        var fill = dark ? $"#{Dim(r)}{Dim(g)}{Dim(b)}" : hex;
+        // The brighter w* highlight tones of the selected-tab gradients follow the
+        // dimmed fill in dark theme so gradients do not end in a neon pink stop.
+        byte wr = dark ? (byte)Math.Round(r * 0.78) : r;
+        byte wg = dark ? (byte)Math.Round(g * 0.78) : g;
+        byte wb = dark ? (byte)Math.Round(b * 0.78) : b;
 
-        var sb = new StringBuilder($" --accent:{hex}; --accent-ink:{ink};");
+        var sb = new StringBuilder($" --accent:{hex}; --accent-ink:{ink}; --accent-fill:{fill};");
         foreach (var alpha in new[] { 8, 10, 12, 14, 16, 18, 22, 26, 30, 34, 36, 38, 40, 42, 44, 45, 55, 60, 62, 66, 72, 75 })
         {
             sb.Append($" --accent-a{alpha}:rgba({r},{g},{b},0.{alpha:00});");
         }
-        sb.Append($" --accent-w72:rgb({Mix(r, 12)},{Mix(g, 12)},{Mix(b, 12)});");
-        sb.Append($" --accent-w75:rgb({Mix(r, 16)},{Mix(g, 16)},{Mix(b, 16)});");
-        sb.Append($" --accent-w60:rgb({Mix(r, 26)},{Mix(g, 26)},{Mix(b, 26)});");
-        sb.Append($" --accent-w260:rgb({Mix(r, 10)},{Mix(g, 10)},{Mix(b, 10)});");
-        sb.Append($" --accent-w272:rgb({Mix(r, 6)},{Mix(g, 6)},{Mix(b, 6)});");
+        sb.Append($" --accent-w72:rgb({Mix(wr, 12)},{Mix(wg, 12)},{Mix(wb, 12)});");
+        sb.Append($" --accent-w75:rgb({Mix(wr, 16)},{Mix(wg, 16)},{Mix(wb, 16)});");
+        sb.Append($" --accent-w60:rgb({Mix(wr, 26)},{Mix(wg, 26)},{Mix(wb, 26)});");
+        sb.Append($" --accent-w260:rgb({Mix(wr, 10)},{Mix(wg, 10)},{Mix(wb, 10)});");
+        sb.Append($" --accent-w272:rgb({Mix(wr, 6)},{Mix(wg, 6)},{Mix(wb, 6)});");
         return sb.ToString();
     }
 

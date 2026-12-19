@@ -51,7 +51,8 @@ internal static class MacNativeViewFrames
     /// Aligns the WKWebView and its clipping superview with the laid-out host. All coordinates
     /// are in the window content view, whose origin is bottom-left on macOS.
     /// </summary>
-    public static void TrySync(IntPtr webView, double hostX, double hostTop, double width, double height)
+    public static void TrySync(IntPtr webView, double hostX, double hostTop, double width, double height,
+        double clipX, double clipTop, double clipWidth, double clipHeight)
     {
         if (webView == IntPtr.Zero || width <= 0 || height <= 0) return;
         try
@@ -61,15 +62,40 @@ internal static class MacNativeViewFrames
             var root = Send(clip, SuperviewSelector);
             if (root == IntPtr.Zero) return;
             var rootFrame = Read(root, FrameSelector);
+            // A native view is not clipped by the HTML scroll container on its own. Follow
+            // AwAUI's own native-view clipping rectangle (an ancestor's overflow clip intersected
+            // with the window viewport), otherwise the player paints over the title bar as soon as
+            // the scrolling column moves it upwards.
+            var left = Math.Max(hostX, clipX);
+            var top = Math.Max(hostTop, clipTop);
+            var right = Math.Min(hostX + width, clipX + clipWidth);
+            var bottom = Math.Min(hostTop + height, clipTop + clipHeight);
+            var visibleWidth = right - left;
+            var visibleHeight = bottom - top;
+            var visible = visibleWidth > 0.01 && visibleHeight > 0.01;
+            if (!visible)
+            {
+                left = hostX;
+                top = hostTop;
+                visibleWidth = 0;
+                visibleHeight = 0;
+            }
             var wantedClip = new NativeRect
             {
-                X = hostX,
-                Y = rootFrame.Height - hostTop - height,
+                X = left,
+                Y = rootFrame.Height - top - visibleHeight,
+                Width = visibleWidth,
+                Height = visibleHeight,
+            };
+            // Keep the WKWebView at its full laid-out size inside the smaller clip view. The
+            // child frame is relative to the clip view's bottom-left corner, matching macOS.
+            var wantedChild = new NativeRect
+            {
+                X = hostX - left,
+                Y = (top + visibleHeight) - (hostTop + height),
                 Width = width,
                 Height = height,
             };
-            // The WKWebView fills the clip view; the clip is what moves with the player.
-            var wantedChild = new NativeRect { Width = width, Height = height };
             if (!Close(Read(clip, FrameSelector), wantedClip))
                 Write(clip, SetFrameSelector, wantedClip);
             if (!Close(Read(webView, FrameSelector), wantedChild))

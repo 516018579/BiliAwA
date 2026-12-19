@@ -1,9 +1,13 @@
 <div class="comments">
-    <div class="section-head">
+    <div class="section-head comments-head">
         <text class="t-h2">
             <text>评论</text>
             <span class="hint"><text>@(Total > 0 ? Fmt.Count(Total) : _items.Count)</text></span>
         </text>
+        <div class="seg comment-sort" role="group" aria-label="评论排序">
+            <AwAUI.UI.Button class="@(Sort == "hot" ? "btn-el on" : "btn-el")" @onclick="@(() => PickSort("hot"))"><text>最热</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@(Sort == "new" ? "btn-el on" : "btn-el")" @onclick="@(() => PickSort("new"))"><text>最新</text></AwAUI.UI.Button>
+        </div>
     </div>
     @foreach (var c in _items)
     {
@@ -58,7 +62,16 @@
     }
 
     public long Total { get; set; }
-    public bool More { get; set; }
+public bool More { get; set; }
     public bool Loading { get; set; }
     public Action? OnMore { get; set; }
+    /// <summary>当前评论排序："hot" 最热（默认）或 "new" 最新。</summary>
+    public string Sort { get; set; } = "hot";
+    public Action<string>? OnSort { get; set; }
+
+    private void PickSort(string sort)
+    {
+        if (sort == Sort) return;
+        OnSort?.Invoke(sort);
+    }
 }

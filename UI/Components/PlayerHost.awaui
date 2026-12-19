@@ -265,6 +265,7 @@ else
         if (!IsMounted || _ctl is null) return;
         var rect = _liveHost.Current?.GetBoundingClientRect() ?? default;
         if (rect.Width <= 0 || rect.Height <= 0) return;
+        var clip = _liveHost.Current?.GetClippingRect() ?? default;
         // On macOS a top-edge resize changes the window height while this host keeps the same
         // relative position and (for a 16:9 player) the same width-driven size. AwAUI then leaves
         // the native clip at its old bottom-origin Y, so the video slides up into the title bar.
@@ -272,7 +273,8 @@ else
         // with the window instead of waiting for another width change to wake the native host.
         if (OperatingSystem.IsMacOS())
             global::BiliAwA.UI.MacNativeViewFrames.TrySync(
-                _ctl.CurrentHandle.Handle, rect.X, rect.Y, rect.Width, rect.Height);
+                _ctl.CurrentHandle.Handle, rect.X, rect.Y, rect.Width, rect.Height,
+                clip.X, clip.Y, clip.Width, clip.Height);
         var w = (float)Math.Round(rect.Width, 2);
         var h = (float)Math.Round(rect.Height, 2);
         if (Math.Abs(w - _w) < 0.5f && Math.Abs(h - _h) < 0.5f) return;
@@ -479,5 +481,12 @@ else
     {
         if (storyboardJson is null or "null") return;
         s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":{storyboardJson}}}");
+    }
+
+    /// <summary>Supplies the official subtitle track list when the player API answers after playback began.</summary>
+    public static void PushSubtitles(string subtitlesJson)
+    {
+        if (string.IsNullOrEmpty(subtitlesJson)) return;
+        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"subtitles\",\"value\":{subtitlesJson}}}");
     }
 }

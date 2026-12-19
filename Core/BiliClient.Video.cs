@@ -813,6 +813,62 @@ public partial class BiliClient
     }
 
     // -----------------------------------------------------------------------
+    // Official subtitles (CC)
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Subtitle tracks for one part: official multilingual subtitles plus the AI
+    /// subtitle. The two player endpoints expose different sets (wbi/v2 carries the
+    /// official tracks, player/v2 the AI-generated one), so both are queried and
+    /// merged. Best effort: either endpoint failing yields whatever the other has.
+    /// </summary>
+    public async Task<List<SubtitleTrack>> SubtitlesAsync(string bvid, long cid, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string> { ["bvid"] = bvid, ["cid"] = cid.ToString() };
+        var referer = "https://www.bilibili.com/video/" + bvid;
+        var list = new List<SubtitleTrack>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var wbiTask = GetWbiAsync("https://api.bilibili.com/x/player/wbi/v2", query, referer, ct);
+        var aiTask = GetAsync("https://api.bilibili.com/x/player/v2", query, referer, ct);
+        try
+        {
+            AppendSubtitles(await wbiTask.ConfigureAwait(false), list, seen);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[bili] official subtitles failed: {ex.Message}"); }
+        try
+        {
+            AppendSubtitles(await aiTask.ConfigureAwait(false), list, seen);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[bili] ai subtitles failed: {ex.Message}"); }
+        return list;
+    }
+
+    private static void AppendSubtitles(JsonElement data, List<SubtitleTrack> list, HashSet<string> seen)
+    {
+        var sub = data.Prop("subtitle");
+        if (sub is null) return;
+        foreach (var item in sub.Value.Arr("subtitles"))
+        {
+            var e = (JsonElement?)item;
+            var lan = e.Str("lan").Trim();
+            var url = J.AbsUrl(e.Str("subtitle_url").Trim());
+            if (lan.Length == 0 || url.Length == 0 || !seen.Add(lan)) continue;
+            list.Add(new SubtitleTrack
+            {
+                Id = e.Long("id"),
+                Lan = lan,
+                LanDoc = e.Str("lan_doc").Trim(),
+                Url = url,
+                Type = (int)e.Long("type"),
+                AiType = (int)e.Long("ai_type"),
+            });
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Related
     // -----------------------------------------------------------------------
 
@@ -833,7 +889,7 @@ public partial class BiliClient
     // Comments
     // -----------------------------------------------------------------------
 
-    public async Task<CommentPage> CommentsAsync(long aid, int page, CancellationToken ct = default)
+    public async Task<CommentPage> CommentsAsync(long aid, int page, string sort = "hot", CancellationToken ct = default)
     {
         if (page < 1) page = 1;
         var data = await GetAsync("https://api.bilibili.com/x/v2/reply",
@@ -843,7 +899,8 @@ public partial class BiliClient
                 ["oid"] = aid.ToString(),
                 ["pn"] = page.ToString(),
                 ["ps"] = "20",
-                ["sort"] = "2",
+                // 0 = 按时间（最新）, 2 = 按热度（最热）
+                ["sort"] = sort == "new" ? "0" : "2",
             }, RefererMain, ct).ConfigureAwait(false);
 
         var result = new CommentPage { Next = page + 1 };

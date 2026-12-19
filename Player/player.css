@@ -205,6 +205,75 @@ body {
 
 .subtitle:empty { display: none; }
 
+/* Subtitles (official CC tracks). The layer sits above the picture and below the
+   control chrome; while the controls are visible it lifts clear of the seek row
+   and settles back when they fade. Settings mirror the official Bilibili panel:
+   size / colour / outline style / position / background opacity / scale / fade. */
+.subtitle-layer {
+  position: absolute;
+  left: 5%;
+  bottom: 7%;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 90%;
+  pointer-events: none;
+  text-align: center;
+  transition: bottom 180ms var(--ease);
+}
+
+.subtitle-layer[hidden] { display: none; }
+.stage.is-live .subtitle-layer { display: none; }
+.subtitle-layer[data-position^="top"] { top: 5%; bottom: auto; }
+.subtitle-layer[data-position$="left"] { align-items: flex-start; text-align: left; }
+.subtitle-layer[data-position$="right"] { align-items: flex-end; text-align: right; }
+.stage:not(.idle):not(.is-live) .subtitle-layer[data-position^="bottom"] { bottom: var(--sub-controls, 102px); }
+
+.sub-line {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 12px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, var(--sub-bg-opacity, 0.87));
+  color: var(--sub-color, #fff);
+  font-size: calc(var(--sub-base, 24px) * var(--sub-scale, 1));
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.sub-line:empty, .sub-line[hidden] { display: none; }
+
+/* 描边方式: 0 无描边 / 1 重墨 / 2 描边 / 3 45°投影 */
+.subtitle-layer[data-shadow="1"] .sub-line {
+  text-shadow: 0 0 2px #000, 0 0 4px #000, 1px 1px 2px #000, -1px -1px 2px #000,
+    1px -1px 2px #000, -1px 1px 2px #000;
+}
+.subtitle-layer[data-shadow="2"] .sub-line {
+  -webkit-text-stroke: 1.2px rgba(0, 0, 0, 0.95);
+}
+.subtitle-layer[data-shadow="3"] .sub-line {
+  text-shadow: 2px 2px 3px rgba(0, 0, 0, 0.95);
+}
+
+@keyframes sub-cue-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.subtitle-layer[data-fade="1"] .sub-line { animation: sub-cue-fade 220ms ease both; }
+
+.sub-secondary {
+  padding: 1px 10px 2px;
+  font-size: calc(var(--sub-base, 24px) * var(--sub-scale, 1) * 0.78);
+  font-weight: 500;
+}
+
 .live-badge {
   display: none;
   align-items: center;
@@ -1279,6 +1348,52 @@ input[type="range"]::-moz-range-thumb {
 .popover-quality { width: 204px; }
 .popover-rate { width: 232px; }
 .popover-play { right: 54px; width: 248px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
+.popover-cc { right: 198px; width: 252px; max-height: calc(100% - 92px); display: flex; flex-direction: column; overflow: hidden; }
+.popover-cc .pop-body { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.popover-cc .pop-body::-webkit-scrollbar { width: 5px; }
+.popover-cc .pop-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 99px; }
+.popover-cc .pop-body::-webkit-scrollbar-track { background: transparent; }
+.popover-cc .pop-head { flex: none; }
+.cc-list { max-height: 158px; }
+.cc-second-list { max-height: 100px; }
+.cc-empty { padding: 14px 11px 10px; font-size: 12.5px; line-height: 1.5; color: var(--ink-faint); }
+.cc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 5px; padding: 8px 11px 7px; border-top: 1px solid var(--stroke-soft); font-size: 13px; font-weight: 500; color: var(--ink); }
+.cc-second { padding-top: 4px; }
+.cc-second[hidden] { display: none; }
+.cc-advanced { display: flex; flex-direction: column; min-width: 0; }
+.cc-advanced[hidden] { display: none; }
+/* 更多设置 replaces the default list in place, like the playback settings panel. */
+.popover-cc.expanded .cc-main { display: none; }
+.cc-setting { padding: 6px 11px 4px; }
+.cc-setting-name { display: block; margin-bottom: 5px; font-size: 12.5px; font-weight: 500; color: var(--ink-dim); }
+.cc-chips { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cc-chips .play-chip { padding: 0 2px; font-size: 11px; }
+.cc-position-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.cc-position-chips .play-chip { width: 100%; }
+.cc-colors { display: flex; align-items: center; gap: 8px; padding: 2px 0 2px; }
+.cc-color {
+  flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22); background: var(--swatch, #fff);
+  cursor: pointer; transition: border-color 140ms var(--ease), transform 140ms var(--ease);
+}
+.cc-color:hover { transform: scale(1.08); }
+.cc-color.on { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(251, 114, 153, 0.25); }
+.cc-opacity-row { grid-template-columns: 88px 1fr 34px; gap: 6px; padding-left: 11px; padding-right: 11px; }
+.cc-opacity-row > span:first-child { white-space: nowrap; }
+.popover-cc .play-setting { padding-left: 11px; padding-right: 11px; }
+.pop-action.cc-reset { margin-top: 8px; }
+.pop-action.cc-more { display: flex; align-items: center; justify-content: center; gap: 4px; height: 32px; margin-top: 6px; padding: 0; font-size: 12.5px; color: var(--ink-dim); }
+.cc-more:hover { color: var(--ink); }
+.cc-more-icon { flex: none; width: 14px; height: 14px; transition: transform 180ms var(--ease); }
+.popover-cc.expanded .cc-more-icon { transform: rotate(180deg); }
+.opt-ai { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 16px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.72); font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0.03em; white-space: nowrap; }
+.cc-trigger.unavailable { opacity: 0.42; }
+.cc-trigger.cc-on { color: var(--accent); }
+.cc-trigger.cc-on:hover { background: rgba(251, 114, 153, 0.16); }
+.opt-note { flex: none; font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
+.opt-note-fail { color: #ff9db6; }
+.switch:disabled { opacity: 0.45; cursor: default; }
+.stage.is-live .cc-trigger { display: none; }
 /* The advanced tuning controls expand in place, like the danmaku panel. */
 .popover-play.expanded { width: 296px; max-height: calc(100% - 94px); display: flex; flex-direction: column; overflow: hidden; }
 .popover-play.expanded .pop-body { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
@@ -1621,6 +1736,7 @@ body.theater .frame-ring { box-shadow: none; }
   .popover-play { right: 8px; width: min(248px, calc(100vw - 16px)); }
   .popover-play.expanded { width: min(296px, calc(100vw - 16px)); }
   .popover-dm.expanded { right: 8px; width: min(292px, calc(100vw - 16px)); }
+  .popover-cc { right: 8px; width: min(252px, calc(100vw - 16px)); }
   .skip-pill { bottom: 88px; right: 12px; }
 }
 

@@ -89,7 +89,7 @@
                     {
                         @if (_detail.Value is { } c1)
                         {
-                            <CommentList Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
+                            <CommentList Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
                         }
                     }
                 </div>
@@ -157,7 +157,7 @@ else
             }
             @if (_detail.Value is { } c2)
             {
-                <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
+                <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
             }
         </div>
         <div class="video-side">
@@ -253,6 +253,8 @@ else
     private readonly Ref<Element> _railScrollRef = new();
 
     private readonly State<List<Comment>> _comments = new(new List<Comment>());
+    private readonly State<string> _commentSort = new("hot");
+    private int _commentGeneration;
     private readonly State<long> _commentPage = new(0);
     private readonly State<bool> _commentMore = new(true);
     private readonly State<bool> _commentLoading = new(false);
@@ -314,6 +316,8 @@ else
         _relatedReady = false;
         var relatedGeneration = ++_relatedGeneration;
         _comments.Value = new List<Comment>();
+        _commentSort.Value = "hot";
+        _commentGeneration++;
         _commentPage.Value = 0;
         _commentMore.Value = true;
         _seekTo = 0;
@@ -592,16 +596,18 @@ else
             var heatTask = AppServices.Bili.Heat(bvid, aid, cid, ct);
             var marksTask = AppServices.Bili.Viewpoints(bvid, cid, ct);
             var storyboardTask = AppServices.Bili.Storyboard(bvid, cid, ct);
+            var subtitleTask = AppServices.Bili.Subtitles(bvid, cid, ct);
 
             var warm = TimeSpan.FromMilliseconds(1200);
             var danmaku = await Shortly(danmakuTask, warm);
             var heat = await Shortly(heatTask, warm);
             var marks = await Shortly(marksTask, warm);
             var storyboard = await Shortly(storyboardTask, warm);
+            var subtitles = await Shortly(subtitleTask, warm);
 
             if (!Current()) return;
             var detail = _detail.Value;
-            var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard,
+            var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard, subtitles,
                 detail?.Title ?? "", detail, seekTo, qn, Settings);
 
             // _loadedKey is the mark that this exact stream reached the player. Publish it only
@@ -617,8 +623,9 @@ else
             PlayerHost.PushViewerCount(_viewerCount);
             _play.Value = play;
 
-            if (danmaku is null || storyboard is null || heat is null || marks is null)
-                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, danmakuTask, heatTask, marksTask, storyboardTask, ct);
+            if (danmaku is null || storyboard is null || heat is null || marks is null || subtitles is null)
+                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, subtitles,
+                    danmakuTask, heatTask, marksTask, storyboardTask, subtitleTask, ct);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -655,10 +662,12 @@ else
         HighEnergy? heat,
         List<ViewPoint>? marks,
         Storyboard? storyboard,
+        List<SubtitleTrack>? subtitles,
         Task<List<Danmaku>> danmakuTask,
         Task<HighEnergy?> heatTask,
         Task<List<ViewPoint>> marksTask,
         Task<Storyboard> storyboardTask,
+        Task<List<SubtitleTrack>> subtitleTask,
         CancellationToken ct)
     {
         // Late extras belong to the request that fetched them. A newer part/quality/video must
@@ -678,6 +687,13 @@ else
                 storyboard = await Full(storyboardTask).ConfigureAwait(false);
                 if (storyboard is not null && Current())
                     PlayerHost.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
+            }
+
+            if (subtitles is null)
+            {
+                subtitles = await Full(subtitleTask).ConfigureAwait(false);
+                if (subtitles is { Count: > 0 } && Current())
+                    PlayerHost.PushSubtitles(PlayerPayload.SubtitlesJson(subtitles));
             }
 
             // The remaining two only affect decorations the payload can rebuild on a reload, so
@@ -804,6 +820,12 @@ else
                     if (root.TryGetProperty("settings", out var ds))
                     {
                         _ = AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{ds.GetRawText()}}}");
+                    }
+                    break;
+                case "subtitle-settings":
+                    if (root.TryGetProperty("settings", out var ss) && ss.ValueKind == JsonValueKind.Object)
+                    {
+                        _ = AppState.UpdateSettingsJsonAsync($"{{\"subtitle\":{ss.GetRawText()}}}");
                     }
                     break;
                 case "play-settings":
@@ -939,21 +961,37 @@ else
     private async Task LoadCommentsAsync(long page, CancellationToken ct)
     {
         if (_aid <= 0) return;
+        var sort = _commentSort.Value;
+        var generation = _commentGeneration;
         _commentLoading.Value = true;
         try
         {
-            var res = await AppServices.Bili.Comments(_aid, (int)page, ct).ConfigureAwait(false);
-            if (ct.IsCancellationRequested) return;
-            
-                var merged = page <= 1 ? new List<Comment>() : new List<Comment>(_comments.Value);
-                merged.AddRange(res.Items);
-                _comments.Value = merged;
-                _commentPage.Value = page;
-                _commentMore.Value = res.HasMore;
-                    }
+            var res = await AppServices.Bili.Comments(_aid, (int)page, sort, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || generation != _commentGeneration) return;
+            var merged = page <= 1 ? new List<Comment>() : new List<Comment>(_comments.Value);
+            merged.AddRange(res.Items);
+            _comments.Value = merged;
+            _commentPage.Value = page;
+            _commentMore.Value = res.HasMore;
+        }
         catch (OperationCanceledException) { }
-        catch { _commentMore.Value = false; }
-        finally { _commentLoading.Value = false; }
+        catch { if (generation == _commentGeneration) _commentMore.Value = false; }
+        finally { if (generation == _commentGeneration) _commentLoading.Value = false; }
+    }
+
+    /// <summary>Switches between 最热 (default) and 最新 and reloads the first comment page.</summary>
+    private void SortComments(string sort)
+    {
+        if (sort != "hot" && sort != "new") return;
+        if (_commentSort.Value == sort) return;
+        _commentSort.Value = sort;
+        _commentGeneration++;
+        _comments.Value = new List<Comment>();
+        _commentPage.Value = 0;
+        _commentMore.Value = true;
+        _commentLoading.Value = false;
+        if (_cts is { } cts && !cts.IsCancellationRequested)
+            _ = LoadCommentsAsync(1, cts.Token);
     }
 
     private void MoreComments()

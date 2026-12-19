@@ -515,7 +515,7 @@
   font-weight: 650;
   letter-spacing: 0;
 }
-.video-side .side-list { gap: 2px; }
+.video-side .side-list { gap: 16px; }
 
 /* The uploader leads the rail, above the collection and its related rows. */
 .rail-owner {
@@ -992,8 +992,8 @@
 /* Flatten recommendation tiles into rows of the shared card. */
 .video-side .card.related-card,
 .vw-panel .card.related-card {
-  height: 92px;
-  gap: 11px;
+  height: 84px;
+  gap: 12px;
   padding: 0 7px;
   border-color: transparent;
   border-radius: 12px;
@@ -1094,8 +1094,8 @@
 .vd-wrap.expanded .vd-chevron { transform: rotate(180deg); }
 .video-side .related-card .rl-thumb,
 .vw-panel .related-card .rl-thumb {
-  width: 122px;
-  height: 69px;
+  width: 142px;
+  height: 80px;
   border-radius: 8px;
 }
 /* Rail artwork zoom is driven by HoverAnimator inline transforms and clipped by .rl-thumb.

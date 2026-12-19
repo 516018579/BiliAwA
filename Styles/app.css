@@ -6,6 +6,8 @@
   --accent: #fb7299;
   --accent-2: #7aa2ff;
   --accent-ink: #ffffff;
+  /* Solid selection fills: same accent in light, dimmed in dark via ShellVars. */
+  --accent-fill: var(--accent);
   --accent-soft: var(--accent-a18);
   --accent-glow: var(--accent-a45);
 
@@ -20,6 +22,9 @@
   --panel: rgba(255, 255, 255, 0.045);
   --panel-2: rgba(255, 255, 255, 0.075);
   --panel-3: rgba(255, 255, 255, 0.11);
+  /* Skeleton blocks use their own neutral tone (never the bright panel fill). */
+  --sk-base: rgba(255, 255, 255, 0.075);
+  --sk-shine: rgba(255, 255, 255, 0.09);
   --line: rgba(255, 255, 255, 0.085);
   --line-strong: rgba(255, 255, 255, 0.16);
   --shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
@@ -49,6 +54,8 @@
   --panel: rgba(255, 255, 255, 0.62);
   --panel-2: rgba(255, 255, 255, 0.8);
   --panel-3: rgba(255, 255, 255, 0.95);
+  --sk-base: rgba(18, 24, 44, 0.09);
+  --sk-shine: rgba(255, 255, 255, 0.55);
   --line: rgba(10, 12, 20, 0.08);
   --line-strong: rgba(10, 12, 20, 0.14);
   --shadow: 0 24px 60px rgba(20, 24, 40, 0.16);
@@ -279,7 +286,7 @@ img {
 /* The selected category needs an explicit fill on the custom renderer. */
 .titlebar .tab.active {
   color: var(--accent-ink);
-  background: linear-gradient(120deg, var(--accent), var(--accent-w72));
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w72));
   box-shadow: 0 4px 14px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
@@ -554,7 +561,7 @@ img {
   top: 4px;
   height: 30px;
   border-radius: 999px;
-  background: linear-gradient(120deg, var(--accent), var(--accent-w72));
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w72));
   box-shadow: 0 6px 18px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: transform 0.42s var(--ease), width 0.42s var(--ease);
   z-index: 0;
@@ -718,11 +725,24 @@ img {
   aspect-ratio: 16 / 9.6;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--panel-3);
+  /* Cover placeholder: muted skeleton shimmer instead of a plain white block
+     while the cover image decodes (and if it never arrives). The img paints
+     over this. */
+  background: linear-gradient(100deg,
+    var(--sk-base, var(--panel-3)) 32%,
+    var(--sk-shine, rgba(255, 255, 255, 0.08)) 50%,
+    var(--sk-base, var(--panel-3)) 68%);
+  background-size: 220% 100%;
+  animation: sk-pan 1.6s linear infinite;
   border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease),
     border-color 0.3s var(--ease);
+}
+
+@keyframes sk-pan {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
 }
 
 .card .thumb img {
@@ -929,7 +949,7 @@ img {
 
 .area-chips .btn-el.on {
   color: #fff;
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: transparent;
 }
 
@@ -970,7 +990,7 @@ img {
 }
 
 .btn.primary {
-  background: linear-gradient(120deg, var(--accent), var(--accent-w75));
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w75));
   color: var(--accent-ink);
   border-color: transparent;
   box-shadow: 0 10px 26px -8px var(--accent-glow);
@@ -1014,7 +1034,7 @@ img {
 .sk {
   position: relative;
   overflow: hidden;
-  background: var(--panel-2);
+  background: var(--sk-base, var(--panel-2));
   border-radius: var(--radius-md);
 }
 
@@ -1023,7 +1043,7 @@ img {
   position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  background: linear-gradient(90deg, transparent, var(--sk-shine, rgba(255, 255, 255, 0.07)), transparent);
   animation: shimmer 1.5s infinite;
 }
 
@@ -1350,9 +1370,9 @@ img {
 }
 
 .seg .btn-el.on {
-  background: var(--panel-3);
-  color: var(--text);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 8px var(--accent-glow);
 }
 
 /* CDN .t-table */
@@ -1771,6 +1791,9 @@ img {
   transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease),
     border-color 0.3s var(--ease);
 }
+
+/* The loading tile shares the muted skeleton tone instead of a bright panel block. */
+.channel-sk { background: var(--sk-base, var(--panel-2)); }
 
 .channel-card img {
   width: 100%;
@@ -2494,7 +2517,7 @@ img {
 
 .part.on {
   color: #fff;
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: transparent;
 }
 
@@ -2547,6 +2570,23 @@ img {
   margin-top: 26px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
+}
+
+.comments-head {
+  align-items: center;
+}
+
+/* 最热 / 最新 comment sort, aligned to the right of the comment heading. */
+.comment-sort {
+  flex: none;
+  margin-left: auto;
+}
+
+.comment-sort .btn-el {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
 }
 
 .comment {
@@ -3089,11 +3129,16 @@ img {
 }
 
 .fp-item.on {
-  background: var(--accent-soft);
+  background: var(--accent-fill);
 }
 
 .fp-item.on .t-b {
-  color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.fp-item.on .t-i {
+  color: var(--accent-ink);
+  opacity: 0.8;
 }
 
 .only-chip {
@@ -4232,7 +4277,7 @@ img {
 
 .area-pill.on {
   color: var(--accent-ink);
-  background: linear-gradient(120deg, var(--accent), var(--accent-w72));
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w72));
   box-shadow: 0 6px 18px var(--accent-glow);
 }
 
@@ -4271,9 +4316,13 @@ img {
 }
 
 .area-chip.on {
-  color: var(--accent);
-  border-color: var(--accent-glow);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: transparent;
+  background: var(--accent-fill);
+}
+
+.area-chip.on .t-i {
+  color: var(--accent-ink);
 }
 
 /* ---------- floating refresh ---------- */
@@ -4387,6 +4436,10 @@ img {
   color: var(--text-3);
 }
 
+.fav-folders .area-chip.on .t-i {
+  color: var(--accent-ink);
+}
+
 /* ---------- theme popover polish ---------- */
 
 .popover.theme-pop {
@@ -4449,7 +4502,7 @@ img {
 }
 
 .me-toolbar .seg .btn-el.on .t-i {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* ---------- round 16: windows, layout, scrollbars ---------- */
@@ -4756,8 +4809,8 @@ img {
 }
 
 .vw-tabs .btn-el.on {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
+  background: var(--accent-fill);
 }
 
 .vw-panel {
@@ -4878,8 +4931,8 @@ img {
 }
 
 .subbar-item.on {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
+  background: var(--accent-fill);
 }
 
 .week-head {
@@ -5010,8 +5063,8 @@ img {
 }
 
 .cine-cat.on {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
+  background: var(--accent-fill);
 }
 
 .cine-orders {
@@ -5027,7 +5080,7 @@ img {
 }
 
 .cine-order.on {
-  color: var(--text);
+  color: var(--accent);
   font-weight: 650;
 }
 
@@ -5395,9 +5448,9 @@ img {
 
 .avatar-chip .avatar,
 .avatar-chip .avatar-fallback {
-  width: 26px !important;
-  height: 26px !important;
-  font-size: 13.5px !important;
+  width: 36px !important;
+  height: 36px !important;
+  font-size: 15px !important;
 }
 
 /* titlebar: focused search takes over the bar */
@@ -6663,7 +6716,7 @@ img {
   height: 300px;
   margin-bottom: 26px;
   border-radius: var(--radius-lg);
-  background: var(--panel-2);
+  background: var(--sk-base, var(--panel-2));
 }
 
 .home-skeleton .sk.hero::after {
@@ -6671,7 +6724,7 @@ img {
   position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  background: linear-gradient(90deg, transparent, var(--sk-shine, rgba(255, 255, 255, 0.07)), transparent);
   animation: shimmer 1.5s infinite;
 }
 
@@ -7092,7 +7145,7 @@ div.confirm-delete .btn.danger:hover {
 
 .srch-tabs .btn-el.on {
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), rgba(255, 255, 255, 0.12));
+  background: linear-gradient(135deg, var(--accent-fill), rgba(255, 255, 255, 0.12));
   box-shadow: 0 6px 18px var(--accent-glow);
 }
 
@@ -7140,8 +7193,8 @@ div.confirm-delete .btn.danger:hover {
 }
 
 .srch-sorts .btn-el.on {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-ink);
+  background: var(--accent-fill);
 }
 
 .srch-filter-wrap {
@@ -7163,11 +7216,16 @@ div.confirm-delete .btn.danger:hover {
   transition: all 0.16s var(--ease);
 }
 
-.srch-filter-btn:hover,
-.srch-filter-btn.on {
+.srch-filter-btn:hover {
   color: var(--accent);
   border-color: rgba(255, 255, 255, 0.12);
   background: var(--accent-soft);
+}
+
+.srch-filter-btn.on {
+  color: var(--accent-ink);
+  border-color: transparent;
+  background: var(--accent-fill);
 }
 
 .srch-filter-btn .t-i {
@@ -7181,6 +7239,13 @@ div.confirm-delete .btn.danger:hover {
   line-height: 15px;
   color: #fff;
   background: var(--accent);
+}
+
+/* On the accent-filled (selected) filter button, flip the count badge to a
+   translucent white chip so it stays readable. */
+.srch-filter-btn.on .t-i {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .srch-pop {
@@ -7239,9 +7304,9 @@ div.confirm-delete .btn.danger:hover {
 }
 
 .sp-chips .btn-el.on {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-a38);
+  color: var(--accent-ink);
+  background: var(--accent-fill);
+  border-color: transparent;
 }
 
 .sp-foot {
@@ -7628,7 +7693,7 @@ div.confirm-delete .btn.danger:hover {
   font-size: 13.5px;
   font-weight: 600;
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-w260));
+  background: linear-gradient(135deg, var(--accent-fill), var(--accent-w260));
 }
 
 .sv-live .t-i {
@@ -8010,7 +8075,7 @@ div.confirm-delete .btn.danger:hover {
   font-size: 14px;
   font-weight: 650;
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), rgba(255, 255, 255, 0.12));
+  background: linear-gradient(135deg, var(--accent-fill), rgba(255, 255, 255, 0.12));
   box-shadow: 0 6px 16px -8px var(--accent-glow);
   white-space: nowrap;
 }
@@ -8179,7 +8244,7 @@ div.confirm-delete .btn.danger:hover {
   font-size: 13.5px;
   font-weight: 600;
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-w260));
+  background: linear-gradient(135deg, var(--accent-fill), var(--accent-w260));
 }
 
 .vt-live .t-i {

@@ -58,6 +58,33 @@ public sealed class PlayerSettings
     public string VolumeBalance { get; set; } = "standard";
 }
 
+/// <summary>字幕显示偏好：语言、双语与外观。</summary>
+public sealed class SubtitleSettings
+{
+    /// <summary>初始为关闭；用户点 CC 图标后才开启，并记住该选择。</summary>
+    public bool Enabled { get; set; }
+    /// <summary>首选字幕语言代码（如 zh-Hans / en-US）；空字符串表示自动选择。</summary>
+    public string Lan { get; set; } = "";
+    /// <summary>是否显示第二字幕（双语字幕）。</summary>
+    public bool Bilingual { get; set; }
+    /// <summary>第二字幕的语言代码。</summary>
+    public string SecondLan { get; set; } = "";
+    /// <summary>字幕大小百分比：60 最小 / 80 较小 / 100 适中 / 130 较大 / 160 最大。</summary>
+    public int FontScale { get; set; } = 100;
+    /// <summary>背景不透明度百分比（官方默认 87）。</summary>
+    public int Opacity { get; set; } = 87;
+    /// <summary>字幕颜色：24 位 RGB 的十进制值（官方默认 16777215 = #FFFFFF）。</summary>
+    public string Color { get; set; } = "16777215";
+    /// <summary>描边方式：0 无描边 / 1 重墨 / 2 描边 / 3 45°投影。</summary>
+    public int Shadow { get; set; }
+    /// <summary>默认位置：bottom-left / bottom-center / bottom-right / top-left / top-center / top-right。</summary>
+    public string Position { get; set; } = "bottom-center";
+    /// <summary>等比缩放：字号随画面高度缩放。</summary>
+    public bool Scale { get; set; } = true;
+    /// <summary>淡入淡出。</summary>
+    public bool Fade { get; set; }
+}
+
 public sealed class AssistSettings
 {
     public bool Enabled { get; set; } = true;
@@ -98,6 +125,7 @@ public sealed class SettingsModel
     public DanmakuSettings Danmaku { get; set; } = new();
     public DanmakuSettings LiveDanmaku { get; set; } = new() { FontSize = 18, Area = 100, Density = 90 };
     public PlayerSettings Player { get; set; } = new();
+    public SubtitleSettings Subtitle { get; set; } = new();
     public AssistSettings Assist { get; set; } = new();
     public CdnSettings Cdn { get; set; } = new();
     public MessagesSettings Messages { get; set; } = new();
@@ -120,6 +148,7 @@ public sealed class SettingsModel
         s.Danmaku ??= new DanmakuSettings();
         s.LiveDanmaku ??= new DanmakuSettings { FontSize = 18, Area = 100, Density = 90 };
         s.Player ??= new PlayerSettings();
+        s.Subtitle ??= new SubtitleSettings();
         s.Assist ??= new AssistSettings();
         s.Cdn ??= new CdnSettings();
         s.Messages ??= new MessagesSettings();
@@ -132,6 +161,20 @@ public sealed class SettingsModel
         s.Player.AspectRatio = s.Player.AspectRatio is "4:3" or "16:9" ? s.Player.AspectRatio : d.Player.AspectRatio;
         s.Player.PlayStrategy = s.Player.PlayStrategy is "av1" or "hevc" or "avc" ? s.Player.PlayStrategy : d.Player.PlayStrategy;
         s.Player.VolumeBalance = s.Player.VolumeBalance is "high" or "off" ? s.Player.VolumeBalance : d.Player.VolumeBalance;
+        s.Subtitle.Lan = (s.Subtitle.Lan ?? "").Trim();
+        s.Subtitle.SecondLan = (s.Subtitle.SecondLan ?? "").Trim();
+        if (s.Subtitle.FontScale <= 0) s.Subtitle.FontScale = d.Subtitle.FontScale;
+        if (s.Subtitle.Opacity <= 0) s.Subtitle.Opacity = d.Subtitle.Opacity;
+        s.Subtitle.FontScale = Math.Clamp(s.Subtitle.FontScale, 60, 160);
+        s.Subtitle.Opacity = Math.Clamp(s.Subtitle.Opacity, 10, 100);
+        s.Subtitle.Color ??= d.Subtitle.Color;
+        if (!uint.TryParse(s.Subtitle.Color, out var subtitleColor) || subtitleColor > 0xFFFFFF)
+            s.Subtitle.Color = d.Subtitle.Color;
+        else
+            s.Subtitle.Color = subtitleColor.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        s.Subtitle.Shadow = Math.Clamp(s.Subtitle.Shadow, 0, 3);
+        s.Subtitle.Position = s.Subtitle.Position is "bottom-left" or "bottom-right" or "top-left" or "top-center" or "top-right"
+            ? s.Subtitle.Position : d.Subtitle.Position;
         if (s.Cdn.Mode.Length == 0) s.Cdn = new CdnSettings();
         s.Danmaku.BlockKeywords ??= new List<string>();
         s.Danmaku.BlockRegex ??= new List<string>();

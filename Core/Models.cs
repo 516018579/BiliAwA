@@ -80,6 +80,21 @@ public sealed class ViewPoint
     public string Content { get; set; } = "";
 }
 
+/// <summary>
+/// One official subtitle track of a video part. The URL is a signed CDN link
+/// that returns the cue list as JSON; the page fetches it when the track is selected.
+/// </summary>
+public sealed class SubtitleTrack
+{
+    public long Id { get; set; }
+    public string Lan { get; set; } = "";
+    public string LanDoc { get; set; } = "";
+    public string Url { get; set; } = "";
+    /// <summary>0 = 人工上传, 1 = AI 生成 (AI 字幕).</summary>
+    public int Type { get; set; }
+    public int AiType { get; set; }
+}
+
 public sealed class HighEnergy
 {
     public double StepSec { get; set; }

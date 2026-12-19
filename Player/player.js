@@ -101,6 +101,10 @@
       assist: {
         enabled: true, autoSkipOp: false, autoSkipEd: false, showButton: true, minVotes: 0, useChapters: true,
       },
+      subtitle: {
+        enabled: false, lan: '', bilingual: false, secondLan: '', fontScale: 100, opacity: 87,
+        color: '16777215', shadow: 0, position: 'bottom-center', scale: true, fade: false,
+      },
     };
   }
 
@@ -169,6 +173,14 @@
     dmStroke: $('dm-stroke'), dmStrokeVal: $('dm-stroke-val'),
     dmShowScroll: $('dm-show-scroll'), dmShowTop: $('dm-show-top'), dmShowBottom: $('dm-show-bottom'),
     dmBold: $('dm-bold'), dmMerge: $('dm-merge'),
+
+    subtitleLayer: $('subtitle-layer'), subPrimary: $('sub-primary'), subSecondary: $('sub-secondary'),
+    ccBtn: $('cc-btn'), ccPop: $('cc-pop'), ccEnabled: $('cc-enabled'), ccList: $('cc-list'),
+    ccEmpty: $('cc-empty'), ccBilingual: $('cc-bilingual'), ccSecond: $('cc-second'), ccSecondList: $('cc-second-list'),
+    ccAdvanced: $('cc-advanced'), ccMore: $('cc-more'), ccMoreLabel: $('cc-more-label'),
+    ccMain: $('cc-main'), ccSizes: $('cc-sizes'), ccColors: $('cc-colors'), ccShadows: $('cc-shadows'),
+    ccPositions: $('cc-positions'), ccScale: $('cc-scale'), ccFade: $('cc-fade'), ccReset: $('cc-reset'),
+    ccOpacity: $('cc-opacity'), ccOpacityVal: $('cc-opacity-val'),
   };
 
   var video = el.video;
@@ -901,6 +913,499 @@
       resize: resize, load: load, clear: clear, seekTo: seekTo, tick: tick,
       refresh: refresh, setEnabled: setEnabled, pushLive: pushLive,
       count: function () { return state.isLive ? active.length + liveQueue.length : all.length; },
+    };
+  })();
+
+  /* ---- 4b. official subtitles (CC) ------------------------------------- */
+  /* Bilibili's official subtitle tracks arrive with the load payload (or a late
+     subtitles command). Each track carries a signed CDN URL; the page fetches a
+     track lazily the first time it is selected, then renders cues against the
+     video clock (including a second language for 双语字幕). */
+
+  var Subtitles = (function () {
+    var tracks = [];
+    var cues = {};        // lan -> sorted [{from, to, text}]
+    var loading = {};     // lan -> in-flight token
+    var failed = {};      // lan -> true after a failed fetch
+    var primary = '';     // resolved language currently shown
+    var secondary = '';   // resolved second language for 双语字幕
+    var token = 0;
+    var sendTimer = 0;
+    var lastA = '', lastB = '';
+    var controllers = {};
+    var SIZES = [60, 80, 100, 130, 160];
+
+    /* The five official 字幕大小 choices (最小/较小/适中/较大/最大). */
+    function snapSize(v) {
+      var n = num(v, 100), best = SIZES[0];
+      for (var i = 0; i < SIZES.length; i++)
+        if (Math.abs(SIZES[i] - n) < Math.abs(best - n)) best = SIZES[i];
+      return best;
+    }
+
+    function colorHex(v) {
+      var n = Number(v);
+      if (!isFinite(n) || n < 0 || n > 0xffffff) n = 0xffffff;
+      n = Math.floor(n);
+      var h = n.toString(16);
+      while (h.length < 6) h = '0' + h;
+      return '#' + h;
+    }
+
+    function validPosition(p) {
+      return /^(top|bottom)-(left|center|right)$/.test(String(p || '')) ? String(p) : 'bottom-center';
+    }
+
+    function markGroup(container, attr, value) {
+      if (!container) return;
+      var kids = container.children;
+      for (var i = 0; i < kids.length; i++) {
+        var on = String(kids[i].getAttribute(attr)) === String(value);
+        kids[i].classList.toggle('on', on);
+        kids[i].setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    }
+
+    function cfg() { return state.settings.subtitle; }
+    function find(lan) {
+      for (var i = 0; i < tracks.length; i++) if (tracks[i].lan === lan) return tracks[i];
+      return null;
+    }
+
+    /* Fetches are cancelled when a new video starts or the language list is replaced. */
+    function abortAll() {
+      Object.keys(controllers).forEach(function (k) {
+        try { controllers[k].abort(); } catch (e) { /* noop */ }
+      });
+      controllers = {};
+    }
+
+    function sanitize(list) {
+      var out = [], seen = {};
+      if (!Array.isArray(list)) return out;
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        if (!t || typeof t !== 'object') continue;
+        var lan = typeof t.lan === 'string' ? t.lan.trim() : '';
+        var url = typeof t.url === 'string' ? t.url.trim() : '';
+        if (!lan || !url || seen[lan]) continue;
+        if (url.indexOf('//') === 0) url = 'https:' + url;
+        if (url.indexOf('http://') === 0) url = 'https://' + url.slice(7);
+        seen[lan] = true;
+        out.push({
+          lan: lan,
+          lanDoc: (typeof t.lanDoc === 'string' && t.lanDoc) ? t.lanDoc : lan,
+          url: url,
+          ai: !!t.ai,
+        });
+      }
+      return out;
+    }
+
+    /* Default: simplified Chinese first, then any Chinese, then the browser's
+       language, then the first track Bilibili lists. except skips the primary. */
+    function autoPick(except) {
+      var prefs = ['zh-Hans', 'zh-CN', 'ai-zh', 'zh-Hant', 'zh-TW', 'zh-HK'];
+      var locale = '';
+      try { locale = String(navigator.language || '').replace('_', '-'); } catch (e) { /* noop */ }
+      if (locale) prefs.push(locale);
+      var i;
+      for (i = 0; i < prefs.length; i++) {
+        var p = find(prefs[i]);
+        if (p && p.lan !== except) return p.lan;
+      }
+      for (i = 0; i < tracks.length; i++) if (tracks[i].lan !== except) return tracks[i].lan;
+      return '';
+    }
+
+    /* 双语字幕 second-line default: English for a Chinese primary, Chinese for
+       anything else. Falls back to any other available language. */
+    function autoPickSecond(except) {
+      var prefs = /^zh/i.test(except || '')
+        ? ['en-US', 'en', 'en-GB', 'ja', 'ko']
+        : ['zh-Hans', 'zh-CN', 'ai-zh', 'zh-Hant'];
+      var i;
+      for (i = 0; i < prefs.length; i++) {
+        var p = find(prefs[i]);
+        if (p && p.lan !== except) return p.lan;
+      }
+      return autoPick(except);
+    }
+
+    function resolve() {
+      if (!tracks.length) { primary = ''; secondary = ''; return; }
+      var s = cfg();
+      primary = (s.lan && find(s.lan)) ? s.lan : autoPick('');
+      secondary = '';
+      if (s.bilingual && tracks.length > 1) {
+        if (s.secondLan && s.secondLan !== primary && find(s.secondLan)) secondary = s.secondLan;
+        else secondary = autoPickSecond(primary);
+      }
+      if (secondary === primary) secondary = '';
+    }
+
+    function parseCues(json) {
+      var body = json && Array.isArray(json.body) ? json.body : [];
+      var out = [];
+      for (var i = 0; i < body.length; i++) {
+        var it = body[i];
+        if (!it) continue;
+        var from = Number(it.from), to = Number(it.to);
+        var text = typeof it.content === 'string' ? it.content.replace(/^\s+|\s+$/g, '') : '';
+        if (!isFinite(from) || !isFinite(to) || !(to > from) || !text) continue;
+        out.push({ from: from, to: to, text: text });
+      }
+      out.sort(function (a, b) { return a.from - b.from || a.to - b.to; });
+      return out;
+    }
+
+    function load(lan) {
+      var track = find(lan);
+      if (!track || loading[lan]) return;
+      var mine = ++token;
+      loading[lan] = mine;
+      delete failed[lan];
+      var ac = null;
+      try { ac = (typeof AbortController === 'function') ? new AbortController() : null; } catch (e) { ac = null; }
+      if (ac && ac.signal) controllers[lan] = ac;
+      renderLists();
+      var opts = { method: 'GET', mode: 'cors', credentials: 'omit' };
+      if (ac && ac.signal) opts.signal = ac.signal;
+      fetch(track.url, opts).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (json) {
+        if (loading[lan] !== mine) return;
+        delete loading[lan];
+        cues[lan] = parseCues(json);
+        if (DEBUG) log('subtitle loaded', lan, cues[lan].length);
+        renderLists();
+        tick(video.currentTime || 0, true);
+      }).catch(function (err) {
+        if (loading[lan] !== mine) return; // cancelled or superseded
+        delete loading[lan];
+        failed[lan] = true;
+        if (DEBUG) warn('subtitle load failed', lan, err);
+        renderLists();
+        if ((lan === primary || lan === secondary) && cfg().enabled)
+          toast('字幕「' + track.lanDoc + '」加载失败，点击语言可重试');
+      });
+    }
+
+    function loadNeeded() {
+      if (!cfg().enabled) return;
+      if (primary && !cues[primary] && !loading[primary] && !failed[primary]) load(primary);
+      if (secondary && secondary !== primary && !cues[secondary] && !loading[secondary] && !failed[secondary]) load(secondary);
+    }
+
+    function activeAt(list, t) {
+      if (!list || !list.length) return '';
+      var lo = 0, hi = list.length - 1, idx = -1;
+      while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid].from <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      if (idx < 0) return '';
+      var parts = [];
+      for (var i = idx; i >= 0 && i > idx - 8; i--) {
+        var c = list[i];
+        if (t >= c.from && t < c.to) parts.unshift(c.text);
+      }
+      return parts.join('\n');
+    }
+
+    function paint(a, b) {
+      if (!el.subtitleLayer) return;
+      a = a || ''; b = b || '';
+      if (a !== lastA) {
+        lastA = a;
+        el.subPrimary.textContent = a;
+        el.subPrimary.hidden = !a;
+        if (a) restartFade(el.subPrimary);
+      }
+      if (b !== lastB) {
+        lastB = b;
+        el.subSecondary.textContent = b;
+        el.subSecondary.hidden = !b;
+        if (b) restartFade(el.subSecondary);
+      }
+      el.subtitleLayer.hidden = !(a || b);
+    }
+
+    function restartFade(line) {
+      if (!cfg().fade || !line) return;
+      line.style.animation = 'none';
+      void line.offsetWidth;
+      line.style.animation = '';
+    }
+
+    function hide() {
+      lastA = ''; lastB = '';
+      if (el.subPrimary) { el.subPrimary.textContent = ''; el.subPrimary.hidden = true; }
+      if (el.subSecondary) { el.subSecondary.textContent = ''; el.subSecondary.hidden = true; }
+      if (el.subtitleLayer) el.subtitleLayer.hidden = true;
+    }
+
+    function tick(t, force) {
+      var s = cfg();
+      if (!s.enabled || state.isLive || !tracks.length) { if (force || lastA || lastB) hide(); return; }
+      var a = activeAt(cues[primary], t);
+      var b = secondary ? activeAt(cues[secondary], t) : '';
+      paint(a, b);
+    }
+
+    function applyStyle() {
+      var s = cfg();
+      if (!el.subtitleLayer) return;
+      var scale = snapSize(num(s.fontScale, 100)) / 100;
+      var opacity = clamp(num(s.opacity, 87), 10, 100) / 100;
+      el.subtitleLayer.style.setProperty('--sub-scale', String(scale));
+      el.subtitleLayer.style.setProperty('--sub-bg-opacity', String(opacity));
+      el.subtitleLayer.style.setProperty('--sub-color', colorHex(s.color));
+      el.subtitleLayer.setAttribute('data-shadow', String(Math.round(clamp(num(s.shadow, 0), 0, 3))));
+      el.subtitleLayer.setAttribute('data-position', validPosition(s.position));
+      el.subtitleLayer.setAttribute('data-fade', s.fade ? '1' : '0');
+      layout();
+    }
+
+    /* Base font size tracks the frame height; the control-row height tells the
+       layer how far to lift while the toolbar is visible. */
+    function layout() {
+      if (!el.frame) return;
+      var h = el.frame.getBoundingClientRect().height || 0;
+      if (h > 0) {
+        // 等比缩放: on follows the frame height, off keeps a fixed 24px base.
+        var scaled = cfg().scale !== false;
+        el.frame.style.setProperty('--sub-base', (scaled ? clamp(h * 0.048, 15, 52) : 24).toFixed(2) + 'px');
+      }
+      // Clear the chapter labels and the seek row only. Parking the line above
+      // the whole control panel left it far too high in the picture.
+      var fr = el.frame.getBoundingClientRect();
+      var seek = el.seekArea ? el.seekArea.getBoundingClientRect() : null;
+      if (fr.height > 0 && seek && seek.height > 0) {
+        el.frame.style.setProperty('--sub-controls',
+          Math.max(40, fr.bottom - seek.top + 26).toFixed(1) + 'px');
+      }
+    }
+
+    function optionRow(track, active, second) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'opt' + (active ? ' active' : '');
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+      var main = document.createElement('span');
+      main.className = 'opt-main';
+      var name = document.createElement('span');
+      name.className = 'opt-name';
+      name.textContent = track.lanDoc || track.lan;
+      main.appendChild(name);
+      if (track.ai) {
+        var ai = document.createElement('span');
+        ai.className = 'opt-ai';
+        ai.textContent = 'AI';
+        ai.title = 'AI 生成字幕';
+        main.appendChild(ai);
+      }
+      if (loading[track.lan]) {
+        var ld = document.createElement('span');
+        ld.className = 'opt-note';
+        ld.textContent = '加载中';
+        main.appendChild(ld);
+      } else if (failed[track.lan]) {
+        var fl = document.createElement('span');
+        fl.className = 'opt-note opt-note-fail';
+        fl.textContent = '加载失败';
+        fl.title = '点击重试';
+        main.appendChild(fl);
+      }
+      b.appendChild(main);
+      b.insertAdjacentHTML('beforeend', CHECK_SVG);
+      b.addEventListener('click', function (e) {
+        if (e) e.stopPropagation();
+        if (second) chooseSecond(track.lan); else choose(track.lan);
+      });
+      return b;
+    }
+
+    function renderLists() {
+      if (!el.ccList) return;
+      var s = cfg();
+      el.ccEmpty.hidden = tracks.length > 0;
+      el.ccList.textContent = '';
+      for (var i = 0; i < tracks.length; i++) {
+        el.ccList.appendChild(optionRow(tracks[i], tracks[i].lan === primary, false));
+      }
+      var secondOn = !!(s.bilingual && tracks.length > 1);
+      el.ccSecond.hidden = !secondOn;
+      el.ccSecondList.textContent = '';
+      if (secondOn) {
+        for (var j = 0; j < tracks.length; j++) {
+          if (tracks[j].lan === primary) continue;
+          el.ccSecondList.appendChild(optionRow(tracks[j], tracks[j].lan === secondary, true));
+        }
+      }
+    }
+
+    function syncControls() {
+      if (!el.ccBtn) return;
+      var s = cfg();
+      var has = tracks.length > 0;
+      var multi = tracks.length > 1;
+      el.ccBtn.classList.toggle('cc-on', !!s.enabled && has);
+      el.ccBtn.classList.toggle('unavailable', !has);
+      el.ccBtn.title = has ? ('字幕 · ' + (s.enabled ? '已开启' : '已关闭')) : '本视频暂无字幕';
+      el.ccEnabled.setAttribute('aria-checked', String(!!s.enabled));
+      el.ccEnabled.disabled = !has;
+      el.ccBilingual.setAttribute('aria-checked', String(!!s.bilingual && multi));
+      el.ccBilingual.disabled = !multi;
+
+      markGroup(el.ccSizes, 'data-font-scale', String(snapSize(num(s.fontScale, 100))));
+      markGroup(el.ccColors, 'data-color', String(s.color || '16777215'));
+      markGroup(el.ccShadows, 'data-shadow', String(Math.round(clamp(num(s.shadow, 0), 0, 3))));
+      markGroup(el.ccPositions, 'data-position', validPosition(s.position));
+      if (el.ccScale) el.ccScale.setAttribute('aria-checked', String(s.scale !== false));
+      if (el.ccFade) el.ccFade.setAttribute('aria-checked', String(!!s.fade));
+
+      var op = Math.round(clamp(num(s.opacity, 87), 10, 100));
+      el.ccOpacity.value = String(op);
+      el.ccOpacity.style.setProperty('--fill', Math.round(((op - 10) / 90) * 100) + '%');
+      el.ccOpacityVal.textContent = op + '%';
+    }
+
+    function refresh() {
+      resolve();
+      loadNeeded();
+      renderLists();
+      syncControls();
+      applyStyle();
+      tick(video.currentTime || 0, true);
+    }
+
+    function setTracks(list) {
+      abortAll();
+      token++;
+      loading = {};
+      failed = {};
+      cues = {};
+      primary = ''; secondary = '';
+      tracks = sanitize(list);
+      hide();
+      refresh();
+    }
+
+    function clear() {
+      abortAll();
+      token++;
+      tracks = []; cues = {}; loading = {}; failed = {};
+      primary = ''; secondary = '';
+      hide();
+      renderLists();
+      syncControls();
+    }
+
+    function choose(lan) {
+      if (!find(lan)) return;
+      var s = cfg();
+      s.enabled = true;
+      s.lan = lan;
+      delete failed[lan];
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    function chooseSecond(lan) {
+      if (!find(lan) || lan === primary) return;
+      var s = cfg();
+      s.bilingual = true;
+      s.secondLan = lan;
+      delete failed[lan];
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    function setEnabled(on) {
+      var s = cfg();
+      s.enabled = !!on;
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    function setBilingual(on) {
+      var s = cfg();
+      if (on && tracks.length < 2) {
+        toast('本视频没有可用的第二字幕');
+        syncControls();
+        return;
+      }
+      s.bilingual = !!on;
+      if (on && (!s.secondLan || s.secondLan === primary || !find(s.secondLan))) {
+        s.secondLan = autoPickSecond(primary) || '';
+      }
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    function queueSettings() {
+      if (sendTimer) return;
+      sendTimer = setTimeout(function () {
+        sendTimer = 0;
+        var s = cfg();
+        Bridge.send('subtitle-settings', {
+          settings: {
+            enabled: !!s.enabled,
+            lan: s.lan || '',
+            bilingual: !!s.bilingual,
+            secondLan: s.secondLan || '',
+            fontScale: snapSize(num(s.fontScale, 100)),
+            opacity: Math.round(clamp(num(s.opacity, 87), 10, 100)),
+            color: String(s.color || '16777215'),
+            shadow: Math.round(clamp(num(s.shadow, 0), 0, 3)),
+            position: validPosition(s.position),
+            scale: s.scale !== false,
+            fade: !!s.fade,
+          },
+        });
+      }, 260);
+    }
+
+    /* One official style field changed from the settings panel. */
+    function setStyle(field, value) {
+      cfg()[field] = value;
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    /* 恢复默认设置: the official subtitle style defaults. */
+    function resetStyle() {
+      var s = cfg();
+      s.fontScale = 100;
+      s.opacity = 87;
+      s.color = '16777215';
+      s.shadow = 0;
+      s.position = 'bottom-center';
+      s.scale = true;
+      s.fade = false;
+      queueSettings();
+      refresh();
+      wake();
+    }
+
+    function settingsChanged() { refresh(); }
+
+    return {
+      setTracks: setTracks, clear: clear, refresh: refresh, tick: tick, layout: layout,
+      applyStyle: applyStyle, syncControls: syncControls, renderLists: renderLists,
+      setEnabled: setEnabled, setBilingual: setBilingual, choose: choose, queueSettings: queueSettings,
+      chooseSecond: chooseSecond, setStyle: setStyle, resetStyle: resetStyle,
+      settingsChanged: settingsChanged,
+      count: function () { return tracks.length; },
+      state: function () { return { primary: primary, secondary: secondary, tracks: tracks.length, loaded: Object.keys(cues).length }; },
     };
   })();
 
@@ -1688,6 +2193,7 @@
     // A quality switch reloads the same video; keep what was already watched.
     var keepHeatProgress = state.switching && !state.isLive;
     teardownMedia();
+    Subtitles.clear();
     hideError();
     hidePreview();
     try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
@@ -1765,6 +2271,7 @@
     state.danmakuList = Array.isArray(p.danmaku) ? p.danmaku : [];
     Danmaku.load(state.danmakuList);
     Danmaku.setEnabled(state.settings.danmaku.enabled);
+    Subtitles.setTracks(Array.isArray(p.subtitles) ? p.subtitles : []);
 
     Heat.set(state.heat, keepHeatProgress);
     renderTicks();
@@ -1872,6 +2379,9 @@
       // back hidden controls. The chip lives in the topbar and fades with it.
       case 'viewer-count': setViewerCount(value); return;
       case 'storyboard': setStoryboard(value); break;
+      case 'subtitles':
+        Subtitles.setTracks(Array.isArray(value) ? value : (value && Array.isArray(value.tracks) ? value.tracks : []));
+        break;
       case 'fullscreen':
         if (value === false) exitFullscreen();
         else if (value === true) enterFullscreen();
@@ -1942,6 +2452,24 @@
     if (s.muted !== undefined) st.muted = !!s.muted;
     if (s.danmaku && typeof s.danmaku === 'object') Object.assign(st.danmaku, sanitizeDanmaku(s.danmaku));
     if (s.assist && typeof s.assist === 'object') Object.assign(st.assist, sanitizeAssist(s.assist));
+    if (s.subtitle && typeof s.subtitle === 'object') {
+      var sb = s.subtitle;
+      if (sb.enabled !== undefined) st.subtitle.enabled = !!sb.enabled;
+      if (sb.lan !== undefined && typeof sb.lan === 'string') st.subtitle.lan = sb.lan;
+      if (sb.bilingual !== undefined) st.subtitle.bilingual = !!sb.bilingual;
+      if (sb.secondLan !== undefined && typeof sb.secondLan === 'string') st.subtitle.secondLan = sb.secondLan;
+      if (sb.fontScale !== undefined) st.subtitle.fontScale = Math.round(clamp(num(sb.fontScale, 100), 60, 160));
+      if (sb.opacity !== undefined) st.subtitle.opacity = Math.round(clamp(num(sb.opacity, 87), 10, 100));
+      if (sb.color !== undefined) {
+        var cnum = Number(String(sb.color).replace(/[^0-9]/g, ''));
+        if (isFinite(cnum) && cnum >= 0 && cnum <= 0xffffff) st.subtitle.color = String(Math.floor(cnum));
+      }
+      if (sb.shadow !== undefined) st.subtitle.shadow = Math.round(clamp(num(sb.shadow, 0), 0, 3));
+      if (typeof sb.position === 'string' && /^(top|bottom)-(left|center|right)$/.test(sb.position))
+        st.subtitle.position = sb.position;
+      if (sb.scale !== undefined) st.subtitle.scale = !!sb.scale;
+      if (sb.fade !== undefined) st.subtitle.fade = !!sb.fade;
+    }
 
     state.volume = st.volume;
     state.rate = state.isLive ? 1 : st.speed;
@@ -1964,6 +2492,7 @@
     renderQualities();
     updateAssistUI();
     scheduleLayout();
+    Subtitles.settingsChanged();
   }
 
   /* ---- 10. ui ------------------------------------------------------------ */
@@ -2352,6 +2881,19 @@
     }
   }
 
+  function setCcExpanded(open) {
+    if (!el.ccPop || !el.ccAdvanced || !el.ccMore) return;
+    var yes = !!open;
+    el.ccAdvanced.hidden = !yes;
+    el.ccPop.classList.toggle('expanded', yes);
+    el.ccMore.setAttribute('aria-expanded', String(yes));
+    if (el.ccMoreLabel) el.ccMoreLabel.textContent = yes ? '收起设置' : '更多设置';
+    if (!yes) {
+      var body = el.ccPop.querySelector('.pop-body');
+      if (body) body.scrollTop = 0;
+    }
+  }
+
   function renderSpeeds() {
     if (!el.speedList) return;
     el.speedList.textContent = '';
@@ -2722,7 +3264,7 @@
   var liveChromeRevealed = false;
 
   function anyPopoverOpen() {
-    return [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.chapterPop].some(function (p) {
+    return [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.ccPop, el.chapterPop].some(function (p) {
       return !!(p && p.classList.contains('open'));
     });
   }
@@ -2789,14 +3331,15 @@
 
   // Quality and speed lists open on hover. A short grace period lets the pointer
   // travel from the trigger up into the floating list (and back) without closing it.
-  var popHoverBtn = { quality: false, rate: false, dm: false, play: false };
-  var popHoverMenu = { quality: false, rate: false, dm: false, play: false };
-  var popCloseTimers = { quality: 0, rate: 0, dm: 0, play: 0 };
+  var popHoverBtn = { quality: false, rate: false, dm: false, play: false, cc: false };
+  var popHoverMenu = { quality: false, rate: false, dm: false, play: false, cc: false };
+  var popCloseTimers = { quality: 0, rate: 0, dm: 0, play: 0, cc: 0 };
 
   function popParts(which) {
     if (which === 'rate') return { pop: el.ratePop, btn: el.rateBtn };
     if (which === 'quality') return { pop: el.qualityPop, btn: el.qualityBtn };
     if (which === 'play') return { pop: el.playSettingsPop, btn: el.playSettingsBtn };
+    if (which === 'cc') return { pop: el.ccPop, btn: el.ccBtn };
     return { pop: el.dmPop, btn: el.dmSettingsBtn };
   }
 
@@ -2816,7 +3359,7 @@
   }
 
   function showPop(which) {
-    if (which !== 'quality' && which !== 'rate' && which !== 'dm' && which !== 'play') return;
+    if (which !== 'quality' && which !== 'rate' && which !== 'dm' && which !== 'play' && which !== 'cc') return;
     if (state.isLive && which !== 'dm') return;
     var parts = popParts(which), pop = parts.pop, btn = parts.btn;
     if (!pop || !btn) return;
@@ -2824,6 +3367,7 @@
     if (which === 'rate') renderSpeeds();
     else if (which === 'quality') renderQualities();
     else if (which === 'play') { syncPlaySettingsUI(); setPlayExpanded(false); }
+    else if (which === 'cc') { Subtitles.renderLists(); Subtitles.syncControls(); setCcExpanded(false); }
     else { setDmExpanded(false); syncDmControls(); }
     pop.classList.add('open');
     pop.setAttribute('aria-hidden', 'false');
@@ -2863,27 +3407,31 @@
     cancelPopClose('rate');
     cancelPopClose('dm');
     cancelPopClose('play');
+    cancelPopClose('cc');
     popHoverBtn.quality = false;
     popHoverBtn.rate = false;
     popHoverBtn.dm = false;
     popHoverBtn.play = false;
+    popHoverBtn.cc = false;
     popHoverMenu.quality = false;
     popHoverMenu.rate = false;
     popHoverMenu.dm = false;
     popHoverMenu.play = false;
+    popHoverMenu.cc = false;
     closeChapterMenu();
-    [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop].forEach(function (p) {
+    [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.ccPop].forEach(function (p) {
       if (!p) return;
       p.classList.remove('open');
       p.setAttribute('aria-hidden', 'true');
     });
-    [el.qualityBtn, el.rateBtn, el.dmSettingsBtn, el.playSettingsBtn].forEach(function (b) {
+    [el.qualityBtn, el.rateBtn, el.dmSettingsBtn, el.playSettingsBtn, el.ccBtn].forEach(function (b) {
       if (!b) return;
       b.setAttribute('aria-expanded', 'false');
       b.classList.remove('on');
     });
     setDmExpanded(false);
     setPlayExpanded(false);
+    setCcExpanded(false);
   }
 
   var layoutRaf = 0;
@@ -2894,6 +3442,7 @@
       layoutRaf = 0;
       applyVideoPresentation();
       Danmaku.resize();
+      Subtitles.layout();
       Heat.draw();
       fitChapterLabels();
     });
@@ -3259,6 +3808,62 @@
       el.playSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('play'); });
       bindHoverPop('play', el.playSettingsBtn, el.playSettingsPop);
     }
+    if (el.ccBtn) {
+      el.ccBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        // A click toggles subtitles; the language/settings panel stays on hover.
+        if (Subtitles.count() === 0) { showPop('cc'); wake(); return; }
+        Subtitles.setEnabled(!state.settings.subtitle.enabled);
+      });
+      bindHoverPop('cc', el.ccBtn, el.ccPop);
+    }
+    if (el.ccEnabled) el.ccEnabled.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.setEnabled(!state.settings.subtitle.enabled);
+    });
+    if (el.ccBilingual) el.ccBilingual.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.setBilingual(!state.settings.subtitle.bilingual);
+    });
+    if (el.ccMore) el.ccMore.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setCcExpanded(!el.ccPop.classList.contains('expanded'));
+      wake();
+    });
+    function ccChipGroup(container, attr, field, numeric) {
+      if (!container) return;
+      container.addEventListener('click', function (e) {
+        var chip = e.target && e.target.closest ? e.target.closest('[' + attr + ']') : null;
+        if (!chip || !container.contains(chip)) return;
+        e.stopPropagation();
+        var raw = chip.getAttribute(attr);
+        Subtitles.setStyle(field, numeric ? Number(raw) : raw);
+      });
+    }
+    ccChipGroup(el.ccSizes, 'data-font-scale', 'fontScale', true);
+    ccChipGroup(el.ccColors, 'data-color', 'color', false);
+    ccChipGroup(el.ccShadows, 'data-shadow', 'shadow', true);
+    ccChipGroup(el.ccPositions, 'data-position', 'position', false);
+    if (el.ccScale) el.ccScale.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.setStyle('scale', state.settings.subtitle.scale === false);
+    });
+    if (el.ccFade) el.ccFade.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.setStyle('fade', !state.settings.subtitle.fade);
+    });
+    if (el.ccReset) el.ccReset.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.resetStyle();
+    });
+    if (el.ccOpacity) el.ccOpacity.addEventListener('input', function () {
+      var v = Math.round(clamp(num(el.ccOpacity.value, 87), 10, 100));
+      state.settings.subtitle.opacity = v;
+      el.ccOpacity.style.setProperty('--fill', Math.round(((v - 10) / 90) * 100) + '%');
+      el.ccOpacityVal.textContent = v + '%';
+      Subtitles.applyStyle();
+      Subtitles.queueSettings();
+    });
     if (el.setAutoplay) el.setAutoplay.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('autoPlay'); });
     if (el.setMirror) el.setMirror.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('mirror'); });
     if (el.setLoopSingle) el.setLoopSingle.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('loopSingle'); });
@@ -3391,7 +3996,8 @@
       // The chapter list is a popover too, but its own items must stay clickable: without
       // this exemption its pointerdown closed the list before the click could select a row.
       if (t && t.closest && (t.closest('.popover') || t.closest('#chapter-pop') || t.closest('#chapter-menu-btn')
-        || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn') || t.closest('#play-settings-btn'))) return;
+        || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn')
+        || t.closest('#play-settings-btn') || t.closest('#cc-btn'))) return;
       closePops();
       // The press that dismissed a panel over the video must only dismiss it,
       // not fall through as a click-to-pause on the player surface.
@@ -3458,7 +4064,7 @@
     rafId = requestAnimationFrame(loop);
     syncBootSpinner();
     var t = video.currentTime || 0;
-    if (!state.loaded) { Danmaku.tick(t, false); return; }
+    if (!state.loaded) { Danmaku.tick(t, false); Subtitles.tick(t); return; }
     var d = mediaDuration();
     if (!state.isLive && d > 0) {
       Heat.observe(t, state.seeking);
@@ -3467,6 +4073,7 @@
     var n = nowMs();
     if (n - assistTickAt > 200) { assistTickAt = n; updateAssist(t); }
     Danmaku.tick(t, !video.paused && !state.seeking);
+    Subtitles.tick(t);
     heartbeat(t, d);
   }
 
@@ -3478,6 +4085,7 @@
     clearStallWatchdog();
     teardownMedia();
     Danmaku.clear();
+    Subtitles.clear();
     LiveSuperChat.clear();
     state.loaded = false;
     state.playing = false;
@@ -3527,6 +4135,7 @@
 
     Danmaku.resize();
     Danmaku.setEnabled(state.settings.danmaku.enabled);
+    Subtitles.refresh();
     syncDmControls();
     syncPlaySettingsUI();
     updateVolumeUI();
@@ -3588,6 +4197,7 @@
         aspectRatio: state.settings.aspectRatio,
         playStrategy: state.settings.playStrategy,
         volumeBalance: state.settings.volumeBalance,
+        subtitle: Subtitles.state(),
         audio: {
           mode: state.settings.volumeBalance,
           context: audioGraph.ctx ? audioGraph.ctx.state : 'none',
