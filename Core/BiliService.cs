@@ -293,7 +293,7 @@ public sealed class BiliService
             throw new BiliException(-1, "没有可用的播放地址，可能需要在网页版登录后重试");
         }
 
-        var video = PickVideo(data.Dash.Video, data.Qn);
+        var video = PickVideo(data.Dash.Video, data.Qn, cfg.Player.PlayStrategy);
         var audio = PickAudio(data.Dash.Audio);
         if (video.BaseUrl.Length == 0)
             throw new BiliException(-1, "没有可用的播放地址，可能需要在网页版登录后重试");
@@ -325,13 +325,18 @@ public sealed class BiliService
         return raw;
     }
 
-    /// <summary>Chooses the track for the requested quality, preferring AVC.</summary>
-    private static DashStream PickVideo(List<DashStream> streams, long want)
+    /// <summary>Chooses the track for the requested quality, honouring the persisted codec strategy.</summary>
+    private static DashStream PickVideo(List<DashStream> streams, long want, string strategy)
     {
         var best = new DashStream();
         var bestScore = long.MinValue;
 
-        static long Score(DashStream s) => s.Id + (s.Codecid == 7 ? 1000 : 0);
+        // Bilibili DASH codec ids: 7 = AVC, 12 = HEVC, 13 = AV1. "默认" keeps the
+        // long-standing AVC preference; an explicit strategy outranks quality so the
+        // chosen codec wins, and the remaining order still falls back to AVC then
+        // whatever is available when that codec is missing from the response.
+        var prefer = strategy switch { "av1" => 13, "hevc" => 12, _ => 7 };
+        long Score(DashStream s) => (s.Codecid == prefer ? 100000 : 0) + s.Id * 10 + (s.Codecid == 7 ? 1000 : 0);
 
         foreach (var s in streams)
         {

@@ -505,12 +505,12 @@
   border-radius: var(--radius-lg);
   padding: 14px 10px 10px 12px;
 }
-.video-side > .section-head {
+.video-side-scroll > .section-head {
   align-items: center;
   margin: 0 6px 10px;
   padding: 0 2px;
 }
-.video-side > .section-head .t-h2 {
+.video-side-scroll > .section-head .t-h2 {
   font-size: 15px;
   font-weight: 650;
   letter-spacing: 0;

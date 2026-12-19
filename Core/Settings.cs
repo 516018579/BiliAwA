@@ -45,6 +45,17 @@ public sealed class PlayerSettings
     public bool SkipOpEd { get; set; }
     public bool RememberTime { get; set; } = true;
     public bool RoundedCorners { get; set; } = true;
+    public bool Mirror { get; set; }
+    public bool LoopSingle { get; set; }
+    public bool LoopList { get; set; }
+    /// <summary>End-of-video action: "pause" (播完暂停, default) or "auto" (自动切集).</summary>
+    public string PlayMode { get; set; } = "pause";
+    /// <summary>Forced display ratio: "auto", "4:3" or "16:9".</summary>
+    public string AspectRatio { get; set; } = "auto";
+    /// <summary>Preferred video codec: "default", "av1", "hevc" or "avc".</summary>
+    public string PlayStrategy { get; set; } = "default";
+    /// <summary>Audio level balancing: "standard", "high" or "off".</summary>
+    public string VolumeBalance { get; set; } = "standard";
 }
 
 public sealed class AssistSettings
@@ -117,6 +128,10 @@ public sealed class SettingsModel
         if (s.Player.Volume == 0) s.Player.Volume = d.Player.Volume;
         if (s.Player.Quality == 0) s.Player.Quality = d.Player.Quality;
         if (s.Player.Speed == 0) s.Player.Speed = d.Player.Speed;
+        s.Player.PlayMode = s.Player.PlayMode is "auto" or "pause" ? s.Player.PlayMode : d.Player.PlayMode;
+        s.Player.AspectRatio = s.Player.AspectRatio is "4:3" or "16:9" ? s.Player.AspectRatio : d.Player.AspectRatio;
+        s.Player.PlayStrategy = s.Player.PlayStrategy is "av1" or "hevc" or "avc" ? s.Player.PlayStrategy : d.Player.PlayStrategy;
+        s.Player.VolumeBalance = s.Player.VolumeBalance is "high" or "off" ? s.Player.VolumeBalance : d.Player.VolumeBalance;
         if (s.Cdn.Mode.Length == 0) s.Cdn = new CdnSettings();
         s.Danmaku.BlockKeywords ??= new List<string>();
         s.Danmaku.BlockRegex ??= new List<string>();

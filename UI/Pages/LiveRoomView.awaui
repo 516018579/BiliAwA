@@ -109,6 +109,7 @@ else
         _danmakuSync = SynchronizationContext.Current;
         AppServices.LiveMessage += OnLiveMessage;
         _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
+        PlayerHost.ClearPendingLoad();
         _ = LoadAsync(roomId);
     }
 
@@ -141,6 +142,7 @@ else
         _play.Value = null;
         _error.Value = "";
         _loadJson = "";
+        PlayerHost.ClearPendingLoad();
         lock (_danmakuMu)
         {
             _danmakuPending.Clear();
@@ -360,6 +362,7 @@ else
         if (_roomId <= 0) return;
         _play.Value = null;
         _loadJson = "";
+        PlayerHost.ClearPendingLoad();
         _error.Value = "";
         try
         {

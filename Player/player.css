@@ -128,6 +128,18 @@ body {
   background: transparent;
 }
 
+/* 镜像画面 flips only the picture; danmaku and controls stay readable. */
+.stage.mirror .video { transform: scaleX(-1); }
+/* 视频比例 pins the picture box to a fixed ratio inside the frame, like the official
+   player's ratio override. Inline width/height are measured in player.js. */
+.stage.aspect-4-3 .video,
+.stage.aspect-16-9 .video {
+  inset: 0;
+  margin: auto;
+  object-fit: fill;
+  border-radius: 0;
+}
+
 .video::-webkit-media-controls,
 .video::-webkit-media-controls-panel,
 .video::-webkit-media-controls-play-button,
@@ -154,18 +166,18 @@ body {
   z-index: 5;
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 14px;
-  padding: 18px 22px 46px;
-  background: linear-gradient(180deg,
-    rgba(0, 0, 0, 0.62) 0%,
-    rgba(0, 0, 0, 0.3) 46%,
-    rgba(0, 0, 0, 0) 100%);
+  padding: 18px 22px;
+  background: none;
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
   pointer-events: none;
 }
 
-.titles { min-width: 0; flex: 1 1 auto; }
+/* The title and UP name already live in the page around the player. While the
+   progress bar is up the picture stays clean: no title overlay and no top
+   gradient, only the audience chip keeps its corner. */
+.titles { display: none; }
 
 .title {
   margin: 0;
@@ -765,8 +777,8 @@ body {
   transition: height 160ms var(--ease);
 }
 
-.seek-area:hover .track,
-.stage.seeking .track { height: 6px; }
+.seek-area:hover .track:not(.segmented),
+.stage.seeking .track:not(.segmented) { height: 6px; }
 
 .buffered {
   position: absolute;
@@ -827,6 +839,123 @@ body {
 
 .stage.is-live .seek-area { display: none; }
 
+/* ------------------------------------------------------------------ chapter segments */
+/* Bilibili-style chapter bar: the track is split into one rounded pill per chapter
+   with a 2px break at each boundary, and the chapter titles sit in a row above it.
+   Chapters replace the high-energy curve while present, as on the official player. */
+.seek-area.has-chapters .heat,
+.seek-area.has-chapters .ticks { display: none; }
+
+.chapter-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 3px);
+  height: 18px;
+  z-index: 4;
+  pointer-events: none;
+}
+.chapter-row[hidden] { display: none; }
+.chapter-labels { position: absolute; left: 0; right: 0; top: 0; height: 18px; }
+.chapter-label-text { display: inline-block; vertical-align: top; }
+.chapter-label {
+  position: absolute;
+  top: 0;
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+/* Same footprint, glyph size and states as the other .icon-btn controls in the row. */
+.chapter-menu-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+}
+.chapter-menu-btn[hidden] { display: none; }
+.chapter-menu-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+.chapter-menu-btn:active { transform: scale(0.94); }
+.chapter-menu-btn.on { color: var(--accent); }
+.chapter-menu-btn.on:hover { background: rgba(251, 114, 153, 0.16); }
+.chapter-menu-btn svg { width: 20px; height: 20px; display: block; }
+.chapter-pop {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 40;
+  min-width: 210px;
+  max-width: 300px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(16, 16, 22, 0.94);
+  border: 1px solid var(--stroke);
+  box-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.9);
+  display: none;
+  pointer-events: auto;
+}
+.chapter-pop.open { display: block; }
+.chapter-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.chapter-item:hover { background: rgba(255, 255, 255, 0.1); }
+.chapter-item-time { flex: none; color: var(--accent-hi); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chapter-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.track.segmented { background: transparent; box-shadow: none; overflow: visible; }
+.track.segmented .buffered,
+.track.segmented .played { display: none; }
+.chap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  transition: top 160ms var(--ease), bottom 160ms var(--ease);
+}
+/* Only the chapter pill under the pointer grows; the others stay on the thin track. */
+.chap.hot { top: -2px; bottom: -2px; z-index: 1; }
+.chap-buf { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255, 255, 255, 0.3); }
+.chap-play {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-hi) 100%);
+  box-shadow: 0 0 12px -2px rgba(251, 114, 153, 0.8);
+}
+
 /* ------------------------------------------------------------------ hover preview */
 
 .preview {
@@ -847,6 +976,8 @@ body {
 }
 
 .preview.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* Keep the preview clear of the chapter title row when the segmented track is shown. */
+.seek-area.has-chapters .preview { bottom: calc(100% + 30px); }
 
 .preview-img {
   width: 154px;
@@ -927,10 +1058,10 @@ body {
   align-items: center;
   justify-content: center;
   width: auto;
-  padding: 0 8px;
+  padding: 0 6px;
   overflow: hidden;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.07);
+  background: transparent;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -940,13 +1071,13 @@ body {
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.text-btn.quality-trigger { width: 86px; }
-.text-btn.rate-trigger { width: 48px; }
-.text-btn:hover { background: rgba(255, 255, 255, 0.14); }
-.text-btn.on { color: var(--accent); background: rgba(251, 114, 153, 0.15); }
+.text-btn.quality-trigger,
+.text-btn.rate-trigger { width: auto; }
+.text-btn:hover { background: transparent; color: #fff; }
+.text-btn.on { color: var(--accent); background: transparent; }
 
 #play-btn { width: 34px; height: 34px; }
-#play-btn svg { width: 22px; height: 22px; }
+#play-btn svg { width: 26px; height: 26px; }
 #play-btn[data-state="play"] #icon-pause { display: none; }
 #play-btn[data-state="pause"] #icon-play { display: none; }
 
@@ -959,20 +1090,15 @@ body {
 .stage.fullscreen-on #icon-fs-exit { display: block; }
 
 #theater-btn.on { color: var(--accent); }
+#theater-btn svg { width: 21px; height: 21px; }
 
-.dm-slash {
-  position: absolute;
-  inset: 6px;
-  width: 20px;
-  height: 20px;
-  opacity: 0;
-  transition: opacity 140ms var(--ease);
-}
-
+#dm-btn .dm-off-icon { display: none; }
 #dm-btn.off { color: rgba(255, 255, 255, 0.5); }
-#dm-btn.off .dm-slash { opacity: 1; }
+#dm-btn.off .dm-on-icon { display: none; }
+#dm-btn.off .dm-off-icon { display: block; }
 
 .time {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1001,7 +1127,8 @@ body {
 .stage.is-live .live-flag { display: inline-flex; }
 /* Playback speed is a VOD control; a live stream cannot be sped up or slowed. */
 .stage.is-live .quality-trigger,
-.stage.is-live .rate-trigger { display: none; }
+.stage.is-live .rate-trigger,
+.stage.is-live .play-settings-trigger { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
 
@@ -1151,6 +1278,14 @@ input[type="range"]::-moz-range-thumb {
 .popover-dm.expanded .slider-row { padding-top: 6px; padding-bottom: 6px; }
 .popover-quality { width: 204px; }
 .popover-rate { width: 232px; }
+.popover-play { right: 54px; width: 248px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
+/* The advanced tuning controls expand in place, like the danmaku panel. */
+.popover-play.expanded { width: 296px; max-height: calc(100% - 94px); display: flex; flex-direction: column; overflow: hidden; }
+.popover-play.expanded .pop-body { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.popover-play.expanded .pop-body::-webkit-scrollbar { width: 5px; }
+.popover-play.expanded .pop-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 99px; }
+.popover-play.expanded .pop-body::-webkit-scrollbar-track { background: transparent; }
+.popover-play.expanded .pop-head { flex: none; }
 
 .pop-head {
   display: flex;
@@ -1322,6 +1457,26 @@ input[type="range"]::-moz-range-thumb {
 .dm-more-icon { flex: none; width: 14px; height: 14px; transition: transform 180ms var(--ease); }
 .popover-dm.expanded .dm-more-icon { transform: rotate(180deg); }
 
+/* playback settings */
+.play-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 11px; }
+.play-setting-name { font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--ink); white-space: nowrap; }
+.play-choice { display: flex; flex-direction: column; gap: 6px; padding: 6px 11px 8px; min-width: 0; }
+.play-choice-label { font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--ink); white-space: nowrap; }
+.play-chips { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.play-chip { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; height: 27px; padding: 0 4px; border: 0; border-radius: 5px; background: rgba(255, 255, 255, 0.16); font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; color: rgba(255, 255, 255, 0.86); cursor: pointer; transition: background 140ms var(--ease), color 140ms var(--ease); }
+.play-chip:hover { background: rgba(255, 255, 255, 0.24); color: #fff; }
+.play-chip.on { background: var(--accent); color: #fff; font-weight: 600; }
+.play-chip.on:hover { background: var(--accent); color: #fff; }
+.play-main { display: flex; flex-direction: column; min-width: 0; }
+/* 更多设置 replaces the default list in place; only the advanced tuning stays visible. */
+.popover-play.expanded .play-main { display: none; }
+.play-advanced { display: flex; flex-direction: column; min-width: 0; }
+.play-advanced[hidden] { display: none; }
+.pop-action.play-more { display: flex; align-items: center; justify-content: center; gap: 4px; height: 32px; margin-top: 6px; padding: 0; font-size: 12.5px; color: var(--ink-dim); }
+.play-more:hover { color: var(--ink); }
+.play-more-icon { flex: none; width: 14px; height: 14px; transition: transform 180ms var(--ease); }
+.popover-play.expanded .play-more-icon { transform: rotate(180deg); }
+
 /* switch */
 .switch {
   position: relative;
@@ -1448,18 +1603,23 @@ body.theater .frame-ring { box-shadow: none; }
 @media (max-width: 760px) {
   body { padding: 12px; }
   .frame { border-radius: 14px; }
-  .topbar { padding: 12px 14px 34px; }
+  .topbar { padding: 12px 14px; }
   .title { font-size: 14.5px; }
   .subtitle { display: none; }
   .controls { padding: 46px 12px 8px; }
   .icon-btn { width: 30px; height: 30px; }
   .icon-btn svg { width: 18px; height: 18px; }
+  #theater-btn svg { width: 19px; height: 19px; }
+  .chapter-menu-btn { width: 30px; height: 30px; }
+  .chapter-menu-btn svg { width: 18px; height: 18px; }
   .time { font-size: 12.5px; padding: 0 5px; }
   .vol { display: none; }
   .center-play { width: 62px; height: 62px; }
   .center-play svg { width: 42px; height: 42px; }
   .popover, .popover-dm { right: 8px; width: 218px; }
   .popover-quality { width: 200px; }
+  .popover-play { right: 8px; width: min(248px, calc(100vw - 16px)); }
+  .popover-play.expanded { width: min(296px, calc(100vw - 16px)); }
   .popover-dm.expanded { right: 8px; width: min(292px, calc(100vw - 16px)); }
   .skip-pill { bottom: 88px; right: 12px; }
 }
@@ -1473,10 +1633,12 @@ body.theater .frame-ring { box-shadow: none; }
   .toast,
   .seek-thumb,
   .track,
+  .chap,
   .dm-chip,
   .dm-toggle,
   .dm-toggle-dot,
   .dm-more-icon,
+  .play-more-icon,
   .vol { transition-duration: 1ms; }
   .live-dot { animation: none; }
 }

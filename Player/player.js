@@ -91,7 +91,9 @@
 
   function defaultSettings() {
     return {
-      volume: 0.8, muted: false, speed: 1, autoPlay: true, skipOpEd: true, roundedCorners: true,
+      volume: 0.8, muted: false, speed: 1, autoPlay: true, skipOpEd: true, rememberTime: true, roundedCorners: true,
+      mirror: false, loopSingle: false, loopList: false, playMode: 'pause', aspectRatio: 'auto',
+      playStrategy: 'default', volumeBalance: 'standard',
       danmaku: {
         enabled: true, opacity: 0.9, fontSize: 25, speed: 6, density: 75, area: 60,
         showScroll: true, showTop: true, showBottom: true, bold: false, stroke: 1.2, mergeSame: true,
@@ -138,6 +140,7 @@
 
     controls: $('controls'), seekArea: $('seek-area'), track: $('track'), heat: $('heat'),
     bufferedFill: $('buffered-fill'), playedFill: $('played-fill'), ticks: $('ticks'),
+    chapterRow: $('chapter-row'), chapterLabels: $('chapter-labels'), chapterBtn: $('chapter-menu-btn'), chapterPop: $('chapter-pop'),
     seekThumb: $('seek-thumb'),
     preview: $('preview'), previewImg: $('preview-img'),
     previewTime: $('preview-time'), previewChapter: $('preview-chapter'),
@@ -146,10 +149,14 @@
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
-    qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'),
+    qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
     theaterBtn: $('theater-btn'), fullscreenBtn: $('fullscreen-btn'),
 
     qualityPop: $('quality-pop'), ratePop: $('rate-pop'), speedList: $('speed-list'),
+    playSettingsPop: $('play-settings-pop'),
+    setAutoplay: $('set-autoplay'), setMirror: $('set-mirror'), setLoopSingle: $('set-loop-single'),
+    setLoopList: $('set-loop-list'), setRounded: $('set-rounded'),
+    playAdvanced: $('play-advanced'), playMoreSettings: $('play-more-settings'), playMoreLabel: $('play-more-label'),
     qualityList: $('quality-list'), qualityNote: $('quality-note'),
 
     dmPop: $('dm-pop'), dmEnabled: $('dm-enabled'),
@@ -1069,30 +1076,39 @@
     var idx = Array.isArray(sb.index) ? sb.index : [];
     var perSprite = xLen * yLen;
 
-    /* one sprite covers xLen*yLen seconds; index[i] is sprite i's first second */
-    var s = 0;
+    /* The videoshot index lists the time (seconds) of every thumbnail cell in order,
+       across all sprite sheets: cell k lives in sheet floor(k / (xLen*yLen)) at
+       cell k % (xLen*yLen), i.e. column k % xLen and row floor(k / xLen) within it.
+       Picking the sheet from index[] directly (as if index were per image) showed the
+       wrong sheet/cell, so the preview image never matched the hovered time. */
+    var cell = 0;
     if (idx.length) {
       var lo = 0, hi = idx.length - 1, best = 0;
       while (lo <= hi) {
         var mid = (lo + hi) >> 1;
         if (num(idx[mid], 0) <= t) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
       }
-      s = best;
-    } else if (perSprite > 0) {
-      s = Math.floor(t / perSprite);
+      cell = best;
+      if (num(idx[cell], 0) > t) cell = 0;
+    } else {
+      cell = Math.max(0, Math.floor(t));
     }
-    if (s >= sb.images.length) s = sb.images.length - 1;
-    if (s < 0) s = 0;
+    var total = idx.length ? idx.length : sb.images.length * perSprite;
+    if (!(total > 0)) return null;
+    if (cell > total - 1) cell = total - 1;
+    if (cell < 0) cell = 0;
 
-    var start = idx.length ? num(idx[s], s * perSprite) : s * perSprite;
-    var thumb = Math.floor(t - start);
-    if (!(thumb >= 0)) thumb = 0;
-    if (thumb > perSprite - 1) thumb = perSprite - 1;
+    var s = Math.floor(cell / perSprite);
+    if (s > sb.images.length - 1) s = sb.images.length - 1;
+    if (s < 0) s = 0;
+    var within = cell - s * perSprite;
+    if (within < 0) within = 0;
+    if (within > perSprite - 1) within = perSprite - 1;
     var image = sb.images[s] || sb.images[0];
     if (!image) return null;
 
     return {
-      image: image, col: thumb % xLen, row: Math.floor(thumb / xLen),
+      image: image, col: within % xLen, row: Math.floor(within / xLen),
       xLen: xLen, yLen: yLen, xSize: xSize, ySize: ySize,
       sx: PREVIEW_W / xSize, sy: PREVIEW_H / ySize,
     };
@@ -1480,6 +1496,7 @@
   function play() {
     if (!state.loaded) return;
     var p = video.play();
+    resumeAudioGraph();
     if (p && typeof p.catch === 'function') {
       p.catch(function (err) {
         if (err && err.name === 'NotAllowedError') showCenterPlay(true);
@@ -1489,6 +1506,13 @@
   }
   function pause() { try { video.pause(); } catch (e) { /* noop */ } }
   function toggle() { if (video.paused || video.ended) play(); else pause(); }
+
+  function replayFromStart() {
+    try { video.currentTime = 0; } catch (e) { /* noop */ }
+    Heat.resetMark();
+    Danmaku.seekTo(0);
+    play();
+  }
 
   function commitSeek(t, forceWait) {
     var d = mediaDuration();
@@ -1755,6 +1779,7 @@
     try { video.playbackRate = state.rate; } catch (e) { /* noop */ }
 
     Danmaku.resize();
+    applyPlaybackPresentation();
     scheduleLayout();
     updateVolumeUI();
     updateTransportUI();
@@ -1811,6 +1836,7 @@
       case 'play': play(); break;
       case 'pause': pause(); break;
       case 'toggle': toggle(); break;
+      case 'replay': replayFromStart(); break;
       case 'seek': seek(value); break;
       case 'volume':
         if (value && typeof value === 'object') setVolume(value.value); else setVolume(value);
@@ -1904,7 +1930,15 @@
     if (s.speed !== undefined) st.speed = clamp(num(s.speed, st.speed), 0.25, 4);
     if (s.autoPlay !== undefined) st.autoPlay = !!s.autoPlay;
     if (s.skipOpEd !== undefined) st.skipOpEd = !!s.skipOpEd;
+    if (s.rememberTime !== undefined) st.rememberTime = !!s.rememberTime;
     if (s.roundedCorners !== undefined) st.roundedCorners = !!s.roundedCorners;
+    if (s.mirror !== undefined) st.mirror = !!s.mirror;
+    if (s.loopSingle !== undefined) st.loopSingle = !!s.loopSingle;
+    if (s.loopList !== undefined) st.loopList = !!s.loopList;
+    if (s.playMode === 'auto' || s.playMode === 'pause') st.playMode = s.playMode;
+    if (s.aspectRatio === 'auto' || s.aspectRatio === '4:3' || s.aspectRatio === '16:9') st.aspectRatio = s.aspectRatio;
+    if (s.playStrategy === 'default' || s.playStrategy === 'av1' || s.playStrategy === 'hevc' || s.playStrategy === 'avc') st.playStrategy = s.playStrategy;
+    if (s.volumeBalance === 'standard' || s.volumeBalance === 'high' || s.volumeBalance === 'off') st.volumeBalance = s.volumeBalance;
     if (s.muted !== undefined) st.muted = !!s.muted;
     if (s.danmaku && typeof s.danmaku === 'object') Object.assign(st.danmaku, sanitizeDanmaku(s.danmaku));
     if (s.assist && typeof s.assist === 'object') Object.assign(st.assist, sanitizeAssist(s.assist));
@@ -1912,6 +1946,7 @@
     state.volume = st.volume;
     state.rate = state.isLive ? 1 : st.speed;
     el.stage.classList.toggle('no-round', !st.roundedCorners);
+    applyPlaybackPresentation();
 
     try { video.volume = st.volume; } catch (e) { /* noop */ }
     if (s.muted !== undefined) { try { video.muted = st.muted; } catch (e) { /* noop */ } }
@@ -1922,6 +1957,7 @@
     Danmaku.refresh();
     Danmaku.setEnabled(st.danmaku.enabled);
     syncDmControls();
+    syncPlaySettingsUI();
     updateVolumeUI();
     updateRateUI();
     renderSpeeds();
@@ -1933,14 +1969,29 @@
   /* ---- 10. ui ------------------------------------------------------------ */
 
   var lastCurLabel = '', lastBufPct = -1, lastPct = -1;
+  // Chapters from view_points type 2: one segment per chapter (with a small break at every
+  // boundary) plus the DOM fill elements of each segment. Empty when there are no chapters.
+  var chapterSegs = [], chapterSegEls = [], hotChapIndex = -1;
+
+  function paintSegmentFills(t, b, d) {
+    for (var i = 0; i < chapterSegEls.length; i++) {
+      var seg = chapterSegEls[i];
+      var span = seg.to - seg.from;
+      if (!(span > 0)) continue;
+      seg.play.style.width = (clamp((t - seg.from) / span, 0, 1) * 100).toFixed(3) + '%';
+      seg.buf.style.width = (clamp((b - seg.from) / span, 0, 1) * 100).toFixed(3) + '%';
+    }
+  }
 
   function paintProgress(t, d) {
     if (state.isLive) return;
     var pct = d > 0 ? clamp(t / d, 0, 1) * 100 : 0;
+    var segs = chapterSegEls.length > 0;
     if (Math.abs(pct - lastPct) > 0.02) {
-      el.playedFill.style.width = pct.toFixed(3) + '%';
+      if (!segs) el.playedFill.style.width = pct.toFixed(3) + '%';
       el.seekThumb.style.left = pct.toFixed(3) + '%';
       el.seekArea.setAttribute('aria-valuenow', String(Math.round(pct)));
+      if (segs) paintSegmentFills(t, bufferedEnd(), d);
       Heat.draw(t, d);
       lastPct = pct;
     }
@@ -1948,7 +1999,11 @@
     if (label !== lastCurLabel) { el.curTime.textContent = label; lastCurLabel = label; }
     var b = bufferedEnd();
     var bp = d > 0 ? clamp(b / d, 0, 1) * 100 : 0;
-    if (Math.abs(bp - lastBufPct) > 0.15) { el.bufferedFill.style.width = bp.toFixed(3) + '%'; lastBufPct = bp; }
+    if (Math.abs(bp - lastBufPct) > 0.15) {
+      if (segs) paintSegmentFills(t, b, d);
+      else el.bufferedFill.style.width = bp.toFixed(3) + '%';
+      lastBufPct = bp;
+    }
     state.buffered = b;
   }
 
@@ -2074,6 +2129,167 @@
     el.rateBtn.setAttribute('aria-label', '播放倍速 ' + label);
   }
 
+  /* Playback settings popover: mirrors the persisted player preferences. */
+  function syncPlaySettingsUI() {
+    var st = state.settings;
+    if (el.setAutoplay) el.setAutoplay.setAttribute('aria-checked', String(!!st.autoPlay));
+    if (el.setMirror) el.setMirror.setAttribute('aria-checked', String(!!st.mirror));
+    if (el.setLoopSingle) el.setLoopSingle.setAttribute('aria-checked', String(!!st.loopSingle));
+    if (el.setLoopList) el.setLoopList.setAttribute('aria-checked', String(!!st.loopList));
+    if (el.setRounded) el.setRounded.setAttribute('aria-checked', String(!!st.roundedCorners));
+    markPlayChoice('playMode', st.playMode);
+    markPlayChoice('aspectRatio', st.aspectRatio);
+    markPlayChoice('playStrategy', st.playStrategy);
+    markPlayChoice('volumeBalance', st.volumeBalance);
+  }
+
+  function markPlayChoice(group, value) {
+    if (!el.playSettingsPop) return;
+    var chips = el.playSettingsPop.querySelectorAll('.play-chip[data-group="' + group + '"]');
+    for (var i = 0; i < chips.length; i++) {
+      var on = chips[i].getAttribute('data-value') === value;
+      chips[i].classList.toggle('on', on);
+      chips[i].setAttribute('aria-checked', String(on));
+    }
+  }
+
+  function setPlayExpanded(open) {
+    if (!el.playSettingsPop || !el.playAdvanced || !el.playMoreSettings) return;
+    var yes = !!open;
+    el.playAdvanced.hidden = !yes;
+    el.playSettingsPop.classList.toggle('expanded', yes);
+    el.playMoreSettings.setAttribute('aria-expanded', String(yes));
+    if (el.playMoreLabel) el.playMoreLabel.textContent = yes ? '收起设置' : '更多设置';
+    if (!yes) {
+      var body = el.playSettingsPop.querySelector('.pop-body');
+      if (body) body.scrollTop = 0;
+    }
+  }
+
+  function sendPlaySettings(patch) {
+    Bridge.send('play-settings', { settings: patch });
+    if (!state.isLive) wake();
+  }
+
+  function togglePlaySwitch(key) {
+    var st = state.settings;
+    st[key] = !st[key];
+    if (key === 'roundedCorners') el.stage.classList.toggle('no-round', !st.roundedCorners);
+    syncPlaySettingsUI();
+    applyPlaybackPresentation();
+    var patch = {};
+    patch[key] = !!st[key];
+    sendPlaySettings(patch);
+  }
+
+  function setPlayChoice(key, value) {
+    var st = state.settings;
+    if (st[key] === value) return;
+    st[key] = value;
+    syncPlaySettingsUI();
+    applyPlaybackPresentation();
+    var patch = {};
+    patch[key] = value;
+    sendPlaySettings(patch);
+  }
+
+  /* Visual playback preferences: mirror and forced ratio. The frame keeps its size;
+     only the picture box changes, so danmaku and controls stay where they are. */
+  function applyVideoPresentation() {
+    var st = state.settings;
+    var live = !!state.isLive;
+    el.stage.classList.toggle('mirror', !!st.mirror && !live);
+    var aspect = !live && (st.aspectRatio === '4:3' || st.aspectRatio === '16:9') ? st.aspectRatio : '';
+    el.stage.classList.remove('aspect-4-3', 'aspect-16-9');
+    if (!aspect) {
+      video.style.width = '';
+      video.style.height = '';
+      return;
+    }
+    el.stage.classList.add(aspect === '4:3' ? 'aspect-4-3' : 'aspect-16-9');
+    var fw = el.frame.clientWidth || 0, fh = el.frame.clientHeight || 0;
+    if (!(fw > 0 && fh > 0)) return;
+    var ratio = aspect === '4:3' ? 4 / 3 : 16 / 9;
+    var vw = fw, vh = fw / ratio;
+    if (vh > fh) { vh = fh; vw = fh * ratio; }
+    video.style.width = Math.round(vw) + 'px';
+    video.style.height = Math.round(vh) + 'px';
+  }
+
+  /* 音量均衡: 标准 / 高动态 route the element through a DynamicsCompressor; 关闭 hands
+     the element straight back to the output. Web Audio is only created for the two
+     levelling modes so turning it off never touches the native audio path. */
+  var audioGraph = { ctx: null, source: null, compressor: null, gain: null, failed: false };
+
+  function ensureAudioGraph() {
+    if (audioGraph.failed) return null;
+    if (audioGraph.ctx) return audioGraph;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { audioGraph.failed = true; return null; }
+      var ctx = new AC();
+      var source = ctx.createMediaElementSource(video);
+      var compressor = ctx.createDynamicsCompressor();
+      var gain = ctx.createGain();
+      source.connect(compressor);
+      compressor.connect(gain);
+      gain.connect(ctx.destination);
+      audioGraph.ctx = ctx;
+      audioGraph.source = source;
+      audioGraph.compressor = compressor;
+      audioGraph.gain = gain;
+      return audioGraph;
+    } catch (e) {
+      warn('volume balance unavailable', e);
+      audioGraph.failed = true;
+      return null;
+    }
+  }
+
+  function resumeAudioGraph() {
+    var g = audioGraph.ctx;
+    if (!g) return;
+    try { if (g.state === 'suspended') g.resume(); } catch (e) { /* noop */ }
+  }
+
+  function applyVolumeBalance(live) {
+    var mode = live ? 'off' : (state.settings.volumeBalance || 'standard');
+    if (mode !== 'standard' && mode !== 'high') {
+      var off = audioGraph.ctx && audioGraph.source;
+      if (off) {
+        try {
+          audioGraph.source.disconnect();
+          audioGraph.source.connect(audioGraph.ctx.destination);
+        } catch (e) { /* noop */ }
+      }
+      return;
+    }
+    var g = ensureAudioGraph();
+    if (!g) return;
+    try {
+      g.source.disconnect();
+      g.source.connect(g.compressor);
+      g.compressor.connect(g.gain);
+      g.gain.connect(g.ctx.destination);
+    } catch (e) { /* already wired */ }
+    var c = g.compressor;
+    if (mode === 'high') {
+      // 高动态: gently rein in peaks only, keeping the quiet/loud contrast.
+      c.threshold.value = -12; c.knee.value = 24; c.ratio.value = 2; c.attack.value = 0.01; c.release.value = 0.35;
+      g.gain.gain.value = 1;
+    } else {
+      // 标准: firmer levelling for dialogue and quiet passages.
+      c.threshold.value = -24; c.knee.value = 18; c.ratio.value = 6; c.attack.value = 0.005; c.release.value = 0.25;
+      g.gain.gain.value = 1.3;
+    }
+    resumeAudioGraph();
+  }
+
+  function applyPlaybackPresentation() {
+    applyVideoPresentation();
+    applyVolumeBalance(!!state.isLive);
+  }
+
   function syncDmControls() {
     var d = state.settings.danmaku;
     el.dmEnabled.setAttribute('aria-checked', String(!!d.enabled));
@@ -2169,6 +2385,20 @@
     return best.qn;
   }
 
+  // Official web player wording (confirmed against the Bilibili quality menu reference):
+  // 4K 超高清, 1080P 60帧, 1080P 高清, 720P 准高清, 480P 标清, 360P 流畅.
+  // Unknown ids keep the API description as a fallback.
+  var QUALITY_TEXT = {
+    127: '8K 超高清', 126: '杜比视界', 125: 'HDR 真彩', 120: '4K 超高清', 116: '1080P 60帧',
+    112: '1080P+ 高码率', 100: '智能修复', 80: '1080P 高清', 74: '720P 60帧', 64: '720P 准高清',
+    32: '480P 标清', 16: '360P 流畅', 6: '240P 极速',
+  };
+  function qualityText(q) {
+    if (!q) return '';
+    if (q.qn > 0 && Object.prototype.hasOwnProperty.call(QUALITY_TEXT, q.qn)) return QUALITY_TEXT[q.qn];
+    return q.desc || '';
+  }
+
   function renderQualities() {
     if (!el.qualityList) return;
     el.qualityList.textContent = '';
@@ -2177,7 +2407,7 @@
     var currentDesc = '';
     state.qualities.forEach(function (q) {
       var active = q.qn === state.qn;
-      if (active) currentDesc = q.desc;
+      if (active) currentDesc = qualityText(q);
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'opt' + (active ? ' active' : '');
@@ -2186,7 +2416,7 @@
       main.className = 'opt-main';
       var label = document.createElement('span');
       label.className = 'opt-name';
-      label.textContent = q.desc || '画质';
+      label.textContent = qualityText(q) || '画质';
       main.appendChild(label);
       if (Object.prototype.hasOwnProperty.call(VIP_QUALITIES, q.qn)) {
         var vip = document.createElement('span');
@@ -2207,10 +2437,189 @@
     }
   }
 
+  // 分段章节（view_points type 2）→ 一组连续的时间段，用于编排官网式的分段进度条。
+  // 缺口处补一个无标题段，保证棒从 0 到结尾完整覆盖；重叠的段被截断。
+  function buildChapterSegments(d) {
+    var out = [];
+    if (state.isLive || !(d > 0)) return out;
+    (state.chapters || []).forEach(function (c) {
+      if (!c) return;
+      if (num(c.type, 0) !== 2) return;
+      var from = clamp(num(c.from, 0), 0, d), to = clamp(num(c.to, 0), 0, d);
+      if (!(to > from + 0.05)) return;
+      out.push({ from: from, to: to, title: c.content ? String(c.content) : '' });
+    });
+    if (!out.length) return out;
+    out.sort(function (a, b) { return a.from - b.from || a.to - b.to; });
+    var clean = [], last = 0;
+    out.forEach(function (seg) {
+      var from = Math.max(seg.from, last);
+      var to = Math.min(seg.to, d);
+      if (!(to > from + 0.05)) return;
+      clean.push({ from: from, to: to, title: seg.title });
+      last = to;
+    });
+    if (!clean.length) return [];
+    if (clean[0].from > 0.05) clean.unshift({ from: 0, to: clean[0].from, title: '' });
+    var end = clean[clean.length - 1].to;
+    if (end < d - 0.05) clean.push({ from: end, to: d, title: '' });
+    return clean;
+  }
+
+  function fitChapterLabels() {
+    if (!el.chapterLabels || !el.chapterRow) return;
+    var rowW = el.chapterRow.clientWidth || 0;
+    // The chapter menu button now sits beside the total duration, so labels may use
+    // the full track width (a small right inset keeps the last one off the edge).
+    var limit = rowW - 2;
+    Array.prototype.forEach.call(el.chapterLabels.children, function (lab) {
+      var pct = Number(lab.getAttribute('data-w')) || 0;
+      var avail = Math.min(pct / 100 * rowW, limit - lab.offsetLeft);
+      if (!(avail > 0)) {
+        lab.style.width = '0px';
+        lab.style.visibility = 'hidden';
+        return;
+      }
+      lab.style.width = avail.toFixed(2) + 'px';
+      var txt = lab.firstElementChild;
+      var textW = txt ? txt.getBoundingClientRect().width : 0;
+      lab.style.visibility = (textW > 0 && textW + 12 <= avail) ? 'visible' : 'hidden';
+    });
+  }
+
+  var chapterCloseTimer = 0;
+  var chapterHoverBtn = false, chapterHoverPop = false;
+
+  function cancelChapterClose() {
+    if (chapterCloseTimer) { clearTimeout(chapterCloseTimer); chapterCloseTimer = 0; }
+  }
+
+  function closeChapterMenu() {
+    cancelChapterClose();
+    chapterHoverBtn = false;
+    chapterHoverPop = false;
+    if (el.chapterPop) {
+      el.chapterPop.classList.remove('open');
+      el.chapterPop.setAttribute('aria-hidden', 'true');
+    }
+    if (el.chapterBtn) {
+      el.chapterBtn.classList.remove('on');
+      el.chapterBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function showChapterMenu() {
+    if (!el.chapterPop || !el.chapterBtn || !chapterSegs.length) return;
+    // Only one floating list is shown at a time: drop any open quality/speed/dm popover
+    // before the chapter list appears.
+    if ((el.qualityPop && el.qualityPop.classList.contains('open'))
+      || (el.ratePop && el.ratePop.classList.contains('open'))
+      || (el.playSettingsPop && el.playSettingsPop.classList.contains('open'))
+      || (el.dmPop && el.dmPop.classList.contains('open'))) closePops();
+    cancelChapterClose();
+    el.chapterPop.textContent = '';
+    chapterSegs.forEach(function (seg, idx) {
+      if (!seg.title) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chapter-item';
+      b.setAttribute('role', 'menuitem');
+      b.setAttribute('data-index', String(idx));
+      var tm = document.createElement('span');
+      tm.className = 'chapter-item-time';
+      tm.textContent = fmtTime(seg.from);
+      var tx = document.createElement('span');
+      tx.className = 'chapter-item-title';
+      tx.textContent = seg.title;
+      b.appendChild(tm);
+      b.appendChild(tx);
+      el.chapterPop.appendChild(b);
+    });
+    el.chapterPop.classList.add('open');
+    el.chapterPop.setAttribute('aria-hidden', 'false');
+    el.chapterBtn.classList.add('on');
+    el.chapterBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function toggleChapterMenu() {
+    if (!el.chapterPop || !el.chapterBtn || !chapterSegs.length) return;
+    if (el.chapterPop.classList.contains('open')) closeChapterMenu();
+    else showChapterMenu();
+  }
+
+  // Hovering the chapter selector opens the list. The short grace period lets the
+  // pointer travel from the button to the floating list across the gap between them.
+  function scheduleChapterClose() {
+    cancelChapterClose();
+    chapterCloseTimer = setTimeout(function () {
+      chapterCloseTimer = 0;
+      closeChapterMenu();
+    }, 180);
+  }
+
+  // Rebuilds the track for the current chapter list: one rounded segment per chapter,
+  // separated by a 2px break, with a title label centered above each segment.
+  function renderChapterTrack(d) {
+    var active = chapterSegs.length > 0 && d > 0;
+    el.seekArea.classList.toggle('has-chapters', active);
+    el.track.classList.toggle('segmented', active);
+    Array.prototype.slice.call(el.track.querySelectorAll('.chap')).forEach(function (n) {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    });
+    chapterSegEls = [];
+    hotChapIndex = -1;
+    if (el.chapterLabels) el.chapterLabels.textContent = '';
+    if (el.chapterRow) el.chapterRow.hidden = !active;
+    if (el.chapterBtn) el.chapterBtn.hidden = !active;
+    closeChapterMenu();
+    lastPct = -1;
+    lastBufPct = -1;
+    if (!active) {
+      if (el.chapterPop) el.chapterPop.textContent = '';
+      if (d > 0) paintProgress(Number(video.currentTime) || 0, d);
+      return;
+    }
+    chapterSegs.forEach(function (seg, i) {
+      var leftPct = seg.from / d * 100, rightPct = seg.to / d * 100;
+      // Half of the 2px break is taken from each side of an interior boundary.
+      var inL = i === 0 ? 0 : 1, inR = i === chapterSegs.length - 1 ? 0 : 1;
+      var node = document.createElement('div');
+      node.className = 'chap';
+      node.style.left = 'calc(' + leftPct.toFixed(4) + '% + ' + inL + 'px)';
+      node.style.width = 'calc(' + (rightPct - leftPct).toFixed(4) + '% - ' + (inL + inR) + 'px)';
+      var buf = document.createElement('div');
+      buf.className = 'chap-buf';
+      var played = document.createElement('div');
+      played.className = 'chap-play';
+      node.appendChild(buf);
+      node.appendChild(played);
+      el.track.appendChild(node);
+      chapterSegEls.push({ from: seg.from, to: seg.to, buf: buf, play: played, node: node });
+      if (seg.title && el.chapterLabels) {
+        var lab = document.createElement('span');
+        lab.className = 'chapter-label';
+        var labText = document.createElement('span');
+        labText.className = 'chapter-label-text';
+        labText.textContent = seg.title;
+        lab.appendChild(labText);
+        lab.style.left = leftPct.toFixed(4) + '%';
+        lab.setAttribute('data-w', (rightPct - leftPct).toFixed(4));
+        el.chapterLabels.appendChild(lab);
+      }
+    });
+    fitChapterLabels();
+    paintProgress(Number(video.currentTime) || 0, d);
+  }
+
   function renderTicks() {
     el.ticks.textContent = '';
     var d = mediaDuration();
-    if (state.isLive || !(d > 0)) return;
+    chapterSegs = buildChapterSegments(d);
+    renderChapterTrack(d);
+    if (!(d > 0)) return;
+    // Chaptered videos use the segmented chapter bar (and its title row) instead of
+    // standalone boundary ticks; the high-energy curve is hidden for them as well.
+    if (chapterSegs.length) return;
     var seen = {};
     state.chapters.forEach(function (c) {
       if (!c) return;
@@ -2313,7 +2722,7 @@
   var liveChromeRevealed = false;
 
   function anyPopoverOpen() {
-    return [el.qualityPop, el.ratePop, el.dmPop].some(function (p) {
+    return [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.chapterPop].some(function (p) {
       return !!(p && p.classList.contains('open'));
     });
   }
@@ -2378,17 +2787,43 @@
     revealLiveChrome(!!onOverlay || pointerNearLiveControls(e.clientY));
   }
 
-  function openPop(which) {
-    // Playback quality and speed are independent dialogs. Only one is shown at a time.
+  // Quality and speed lists open on hover. A short grace period lets the pointer
+  // travel from the trigger up into the floating list (and back) without closing it.
+  var popHoverBtn = { quality: false, rate: false, dm: false, play: false };
+  var popHoverMenu = { quality: false, rate: false, dm: false, play: false };
+  var popCloseTimers = { quality: 0, rate: 0, dm: 0, play: 0 };
+
+  function popParts(which) {
+    if (which === 'rate') return { pop: el.ratePop, btn: el.rateBtn };
+    if (which === 'quality') return { pop: el.qualityPop, btn: el.qualityBtn };
+    if (which === 'play') return { pop: el.playSettingsPop, btn: el.playSettingsBtn };
+    return { pop: el.dmPop, btn: el.dmSettingsBtn };
+  }
+
+  function cancelPopClose(which) {
+    var t = popCloseTimers[which];
+    if (t) { clearTimeout(t); popCloseTimers[which] = 0; }
+  }
+
+  function schedulePopClose(which) {
+    cancelPopClose(which);
+    popCloseTimers[which] = setTimeout(function () {
+      popCloseTimers[which] = 0;
+      if (popHoverBtn[which] || popHoverMenu[which]) return;
+      var parts = popParts(which);
+      if (parts.pop && parts.pop.classList.contains('open')) closePops();
+    }, 240);
+  }
+
+  function showPop(which) {
+    if (which !== 'quality' && which !== 'rate' && which !== 'dm' && which !== 'play') return;
     if (state.isLive && which !== 'dm') return;
-    var pop = which === 'rate' ? el.ratePop : (which === 'quality' ? el.qualityPop : el.dmPop);
-    var btn = which === 'rate' ? el.rateBtn : (which === 'quality' ? el.qualityBtn : el.dmSettingsBtn);
+    var parts = popParts(which), pop = parts.pop, btn = parts.btn;
     if (!pop || !btn) return;
-    var willOpen = !pop.classList.contains('open');
     closePops();
-    if (!willOpen) return;
     if (which === 'rate') renderSpeeds();
     else if (which === 'quality') renderQualities();
+    else if (which === 'play') { syncPlaySettingsUI(); setPlayExpanded(false); }
     else { setDmExpanded(false); syncDmControls(); }
     pop.classList.add('open');
     pop.setAttribute('aria-hidden', 'false');
@@ -2397,18 +2832,58 @@
     wake();
   }
 
+  function bindHoverPop(which, btn, pop) {
+    if (btn) {
+      btn.addEventListener('pointerenter', function () {
+        popHoverBtn[which] = true;
+        var parts = popParts(which);
+        if (parts.pop && parts.pop.classList.contains('open')) { cancelPopClose(which); return; }
+        showPop(which);
+        popHoverBtn[which] = true;
+      });
+      btn.addEventListener('pointerleave', function () {
+        popHoverBtn[which] = false;
+        if (!popHoverMenu[which]) schedulePopClose(which);
+      });
+    }
+    if (pop) {
+      pop.addEventListener('pointerenter', function () {
+        popHoverMenu[which] = true;
+        cancelPopClose(which);
+      });
+      pop.addEventListener('pointerleave', function () {
+        popHoverMenu[which] = false;
+        if (!popHoverBtn[which]) schedulePopClose(which);
+      });
+    }
+  }
+
   function closePops() {
-    [el.qualityPop, el.ratePop, el.dmPop].forEach(function (p) {
+    cancelPopClose('quality');
+    cancelPopClose('rate');
+    cancelPopClose('dm');
+    cancelPopClose('play');
+    popHoverBtn.quality = false;
+    popHoverBtn.rate = false;
+    popHoverBtn.dm = false;
+    popHoverBtn.play = false;
+    popHoverMenu.quality = false;
+    popHoverMenu.rate = false;
+    popHoverMenu.dm = false;
+    popHoverMenu.play = false;
+    closeChapterMenu();
+    [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop].forEach(function (p) {
       if (!p) return;
       p.classList.remove('open');
       p.setAttribute('aria-hidden', 'true');
     });
-    [el.qualityBtn, el.rateBtn, el.dmSettingsBtn].forEach(function (b) {
+    [el.qualityBtn, el.rateBtn, el.dmSettingsBtn, el.playSettingsBtn].forEach(function (b) {
       if (!b) return;
       b.setAttribute('aria-expanded', 'false');
       b.classList.remove('on');
     });
     setDmExpanded(false);
+    setPlayExpanded(false);
   }
 
   var layoutRaf = 0;
@@ -2417,8 +2892,10 @@
     if (layoutRaf) return;
     layoutRaf = requestAnimationFrame(function () {
       layoutRaf = 0;
+      applyVideoPresentation();
       Danmaku.resize();
       Heat.draw();
+      fitChapterLabels();
     });
   }
 
@@ -2511,6 +2988,7 @@
   function onPlay() {
     state.playing = true;
     state.autoStarted = true;
+    resumeAudioGraph();
     updateTransportUI();
     setBuffering(false);
     sendState(true);
@@ -2622,6 +3100,41 @@
     return clamp((clientX - rect.left) / rect.width, 0, 1);
   }
 
+  /* Only the chapter segment under the pointer swells while hovering or dragging the
+     seek bar; the rest of the segmented track keeps its thin height. */
+  function clearChapterHover() {
+    if (hotChapIndex >= 0) {
+      for (var i = 0; i < chapterSegEls.length; i++) {
+        if (chapterSegEls[i].node) chapterSegEls[i].node.classList.remove('hot');
+      }
+    }
+    hotChapIndex = -1;
+  }
+
+  function updateChapterHover(t) {
+    if (!el.track.classList.contains('segmented') || !chapterSegEls.length) {
+      clearChapterHover();
+      return;
+    }
+    var idx = -1;
+    for (var i = 0; i < chapterSegEls.length; i++) {
+      var seg = chapterSegEls[i];
+      if (t >= seg.from && (t < seg.to || i === chapterSegEls.length - 1)) { idx = i; break; }
+    }
+    if (idx === hotChapIndex) return;
+    hotChapIndex = idx;
+    for (var j = 0; j < chapterSegEls.length; j++) {
+      chapterSegEls[j].node.classList.toggle('hot', j === idx);
+    }
+  }
+
+  function onSeekHover(e) {
+    if (state.isLive) { clearChapterHover(); return; }
+    var d = mediaDuration();
+    if (!(d > 0)) { clearChapterHover(); return; }
+    updateChapterHover(ratioFromClientX(e.clientX) * d);
+  }
+
   function onSeekDown(e) {
     if (state.isLive || !state.loaded) return;
     if (typeof e.button === 'number' && e.button !== 0) return;
@@ -2639,6 +3152,7 @@
     var d = mediaDuration();
     if (!(d > 0)) return;
     var t = ratioFromClientX(e.clientX) * d;
+    updateChapterHover(t);
     if (state.seeking) {
       state.seekTarget = t;
       paintProgress(t, d);
@@ -2667,10 +3181,46 @@
 
   function bindSeek() {
     el.seekArea.addEventListener('pointerdown', onSeekDown);
+    el.seekArea.addEventListener('pointerenter', onSeekHover);
     el.seekArea.addEventListener('pointermove', onSeekMove);
     el.seekArea.addEventListener('pointerup', onSeekUp);
     el.seekArea.addEventListener('pointercancel', onSeekUp);
-    el.seekArea.addEventListener('pointerleave', function () { if (!state.seeking) hidePreview(); });
+    el.seekArea.addEventListener('pointerleave', function () { clearChapterHover(); if (!state.seeking) hidePreview(); });
+    if (el.chapterBtn) {
+      el.chapterBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      // Hover is the primary way in; click still opens it for keyboard/touch without
+      // toggling closed on the click that follows an already-open hover.
+      el.chapterBtn.addEventListener('pointerenter', function () { chapterHoverBtn = true; showChapterMenu(); });
+      el.chapterBtn.addEventListener('pointerleave', function () { chapterHoverBtn = false; if (!chapterHoverPop) scheduleChapterClose(); });
+      el.chapterBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        showChapterMenu();
+        wake();
+      });
+    }
+    if (el.chapterPop) {
+      el.chapterPop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      el.chapterPop.addEventListener('pointerenter', function () { chapterHoverPop = true; cancelChapterClose(); });
+      el.chapterPop.addEventListener('pointerleave', function () { chapterHoverPop = false; if (!chapterHoverBtn) scheduleChapterClose(); });
+      el.chapterPop.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var item = (e.target && e.target.closest) ? e.target.closest('.chapter-item') : null;
+        if (!item) return;
+        var idx = Number(item.getAttribute('data-index'));
+        var seg = isFinite(idx) ? chapterSegs[idx] : null;
+        if (!seg) return;
+        closeChapterMenu();
+        hidePreview();
+        commitSeek(seg.from);
+        wake();
+      });
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (!el.chapterPop || !el.chapterPop.classList.contains('open')) return;
+      var t = e.target;
+      if (el.chapterPop.contains(t) || (el.chapterBtn && el.chapterBtn.contains(t))) return;
+      closeChapterMenu();
+    }, true);
   }
 
   var dmSendTimer = 0;
@@ -2696,9 +3246,35 @@
       setDanmakuEnabled(!state.settings.danmaku.enabled);
       wake();
     });
-    el.dmSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('dm'); });
-    el.qualityBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('quality'); });
-    el.rateBtn.addEventListener('click', function (e) { e.stopPropagation(); openPop('rate'); });
+    // All three control-bar panels (danmaku settings, quality, speed) open on hover and
+    // stay open while the pointer is on the trigger or its list; a click keeps them open
+    // for touch/keyboard use.
+    el.dmSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('dm'); });
+    el.qualityBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('quality'); });
+    el.rateBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('rate'); });
+    bindHoverPop('dm', el.dmSettingsBtn, el.dmPop);
+    bindHoverPop('quality', el.qualityBtn, el.qualityPop);
+    bindHoverPop('rate', el.rateBtn, el.ratePop);
+    if (el.playSettingsBtn) {
+      el.playSettingsBtn.addEventListener('click', function (e) { e.stopPropagation(); showPop('play'); });
+      bindHoverPop('play', el.playSettingsBtn, el.playSettingsPop);
+    }
+    if (el.setAutoplay) el.setAutoplay.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('autoPlay'); });
+    if (el.setMirror) el.setMirror.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('mirror'); });
+    if (el.setLoopSingle) el.setLoopSingle.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('loopSingle'); });
+    if (el.setLoopList) el.setLoopList.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('loopList'); });
+    if (el.setRounded) el.setRounded.addEventListener('click', function (e) { e.stopPropagation(); togglePlaySwitch('roundedCorners'); });
+    if (el.playMoreSettings) el.playMoreSettings.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setPlayExpanded(!el.playSettingsPop.classList.contains('expanded'));
+      wake();
+    });
+    if (el.playSettingsPop) el.playSettingsPop.addEventListener('click', function (e) {
+      var chip = e.target && e.target.closest ? e.target.closest('.play-chip') : null;
+      if (!chip || !el.playSettingsPop.contains(chip)) return;
+      e.stopPropagation();
+      setPlayChoice(chip.getAttribute('data-group'), chip.getAttribute('data-value'));
+    });
 
     el.theaterBtn.addEventListener('click', function () { setTheater(); });
     el.fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); });
@@ -2812,7 +3388,10 @@
     document.addEventListener('pointerdown', function (e) {
       if (!anyPopoverOpen()) return;
       var t = e.target;
-      if (t && t.closest && (t.closest('.popover') || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn'))) return;
+      // The chapter list is a popover too, but its own items must stay clickable: without
+      // this exemption its pointerdown closed the list before the click could select a row.
+      if (t && t.closest && (t.closest('.popover') || t.closest('#chapter-pop') || t.closest('#chapter-menu-btn')
+        || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn') || t.closest('#play-settings-btn'))) return;
       closePops();
       // The press that dismissed a panel over the video must only dismiss it,
       // not fall through as a click-to-pause on the player surface.
@@ -2949,6 +3528,7 @@
     Danmaku.resize();
     Danmaku.setEnabled(state.settings.danmaku.enabled);
     syncDmControls();
+    syncPlaySettingsUI();
     updateVolumeUI();
     updateRateUI();
     updateTransportUI();
@@ -2956,6 +3536,7 @@
     renderQualities();
     renderTicks();
     el.stage.classList.toggle('no-round', !state.settings.roundedCorners);
+    applyPlaybackPresentation();
     if (!Bridge.available) {
       el.idleHint.hidden = false;
       el.title.textContent = 'BiliAwA ' + Object.keys(window).filter(function (k) { return /awa|web|chrome|bridge/i.test(k); }).join(',');
@@ -3000,6 +3581,18 @@
         fullscreen: state.fullscreen,
         danmaku: Danmaku.count(),
         superChat: LiveSuperChat.count(),
+        mirror: !!state.settings.mirror,
+        loopSingle: !!state.settings.loopSingle,
+        loopList: !!state.settings.loopList,
+        playMode: state.settings.playMode,
+        aspectRatio: state.settings.aspectRatio,
+        playStrategy: state.settings.playStrategy,
+        volumeBalance: state.settings.volumeBalance,
+        audio: {
+          mode: state.settings.volumeBalance,
+          context: audioGraph.ctx ? audioGraph.ctx.state : 'none',
+          failed: audioGraph.failed,
+        },
       };
     },
     destroy: destroy,

@@ -81,7 +81,15 @@ public static class PlayerPayload
                 speed = settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
                 autoPlay = settings.Player.AutoPlay,
                 skipOpEd = settings.Player.SkipOpEd,
+                rememberTime = settings.Player.RememberTime,
                 roundedCorners = settings.Player.RoundedCorners,
+                mirror = settings.Player.Mirror,
+                loopSingle = settings.Player.LoopSingle,
+                loopList = settings.Player.LoopList,
+                playMode = settings.Player.PlayMode,
+                aspectRatio = settings.Player.AspectRatio,
+                playStrategy = settings.Player.PlayStrategy,
+                volumeBalance = settings.Player.VolumeBalance,
                 danmaku = new
                 {
                     enabled = settings.Danmaku.Enabled,

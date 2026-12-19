@@ -99,6 +99,9 @@
     private static string Str(string key, string value)
         => "{\"" + key + "\":" + JsonSerializer.Serialize(value) + "}";
 
+    private static string StrJson(string group, string field, string value)
+        => "{\"" + group + "\":{\"" + field + "\":" + JsonSerializer.Serialize(value) + "}}";
+
     private static string Bool(string group, string field, bool value)
     {
         var flag = value ? "true" : "false";
@@ -756,6 +759,45 @@
     </div>
     <div class="field">
       <div class="label">
+        <text class="t-b">镜像画面</text>
+        <span>左右翻转视频画面</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.Mirror ? " on" : ""))" @onclick="@(() => Save(Bool("player", "mirror", !Settings.Player.Mirror)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">单集循环</text>
+        <span>播完当前集后从头重播</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.LoopSingle ? " on" : ""))" @onclick="@(() => Save(Bool("player", "loopSingle", !Settings.Player.LoopSingle)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">列表循环</text>
+        <span>列表播完后回到第一集</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.LoopList ? " on" : ""))" @onclick="@(() => Save(Bool("player", "loopList", !Settings.Player.LoopList)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">播放方式</text>
+        <span>当前集播完后的处理方式</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayMode == "auto" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playMode", "auto")))">自动切集</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayMode == "pause" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playMode", "pause")))">播完暂停</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
         <text class="t-b">默认音量</text>
       </div>
       <div class="control">
@@ -796,6 +838,46 @@
       </div>
       <div class="control">
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.RoundedCorners ? " on" : ""))" @onclick="@(() => Save(Bool("player", "roundedCorners", !Settings.Player.RoundedCorners)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">视频比例</text>
+        <span>强制画面按所选比例显示</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "auto" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "auto")))">自动</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "4:3" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "4:3")))">4:3</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "16:9" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "16:9")))">16:9</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">播放策略</text>
+        <span>优先使用所选视频编码，不可用时自动回退</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "default" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "default")))">默认</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "av1" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "av1")))">AV1</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "hevc" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "hevc")))">HEVC</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "avc" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "avc")))">AVC</AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">音量均衡</text>
+        <span>实时均衡音量，关闭后保持原始响度</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "standard" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "standard")))">标准</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "high" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "high")))">高动态</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "off")))">关闭</AwAUI.UI.Button>
+        </div>
       </div>
     </div>
   </div>

@@ -160,7 +160,8 @@ else
                 <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" />
             }
         </div>
-        <div class="video-side" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
+        <div class="video-side">
+          <div class="video-side-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
             @if (_detail.Value is { } railOwner)
             {
                 <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" />
@@ -203,6 +204,7 @@ else
                     <text class="t-p hint">暂无相关推荐</text>
                 }
             </div>
+          </div>
         </div>
     </div>
 }
@@ -217,9 +219,15 @@ else
     private double _time;
     private double _beat;
     private string _loadedKey = "";
+    private string _loadedStrategy = "";
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _viewersCts;
     private long _viewerCount;
+    // Every page switch bumps _viewGeneration; every stream request bumps _playGeneration.
+    // A continuation only publishes when its own numbers are still current, so a slow response
+    // from the previous video can never overwrite the state of the one being opened now.
+    private int _viewGeneration;
+    private int _playGeneration;
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
@@ -285,7 +293,11 @@ else
     private void Start()
     {
         var route = Router.Current.Value;
+        var view = ++_viewGeneration;
+        ++_playGeneration;
         _bvid = route.Part(1);
+        _aid = 0;
+        _cid = 0;
         _detail.Value = null;
         _play.Value = null;
         _error.Value = "";
@@ -308,7 +320,11 @@ else
         _time = 0;
         _beat = 0;
         _loadedKey = "";
+        _loadedStrategy = "";
         _loadJson = "";
+        // Never let a freshly mounted player pick up the previous page's payload from the
+        // statically buffered host state while this page is still resolving its stream.
+        PlayerHost.ClearPendingLoad();
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
         _sideTab.Value = "info";
@@ -317,46 +333,55 @@ else
         if (string.IsNullOrEmpty(_bvid)) return;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
-        _ = LoadDetailAsync(ct);
+        _ = LoadDetailAsync(view, ct);
         _ = LoadRelatedAsync(ct, relatedGeneration);
     }
 
-    private async Task LoadDetailAsync(CancellationToken ct)
+    private async Task LoadDetailAsync(int view, CancellationToken ct)
     {
+        // Capture every value this request depends on. Reading the mutable fields again after an
+        // await would mix the old video with whatever route the user has opened in the meantime.
+        var bvid = _bvid;
+        var qn = _qn;
+        bool Current() => view == _viewGeneration && !ct.IsCancellationRequested;
         try
         {
-            var d = await AppServices.Bili.Detail(_bvid, ct).ConfigureAwait(false);
-            if (ct.IsCancellationRequested) return;
-            
-                _detail.Value = d;
-                _aid = d.Aid;
-                _cid = d.Cid;
-                StartViewers(_aid, _cid, ct);
-                if (Settings.Player.RememberTime)
+            var d = await AppServices.Bili.Detail(bvid, ct).ConfigureAwait(false);
+            if (!Current()) return;
+
+            _detail.Value = d;
+            _aid = d.Aid;
+            _cid = d.Cid;
+            StartViewers(d.Aid, d.Cid, ct);
+            var seek = 0.0;
+            if (Settings.Player.RememberTime)
+            {
+                var saved = VideoProgress.Get(bvid);
+                if (saved != null && (d.Pages.Count == 0 || saved.Value.Cid == d.Pages[0].Cid))
                 {
-                    var saved = VideoProgress.Get(_bvid);
-                    if (saved != null && (d.Pages.Count == 0 || saved.Value.Cid == d.Pages[0].Cid))
-                    {
-                        _seekTo = saved.Value.Time;
-                    }
-                    // Prefer the position Bilibili stored for this part; the local
-                    // value above remains a fallback when the account has none.
-                    try
-                    {
-                        var remote = await AppServices.Bili.LastPlayTime(_bvid, _aid, _cid, ct);
-                        if (!ct.IsCancellationRequested && remote > 0) _seekTo = remote;
-                    }
-                    catch (OperationCanceledException) { }
-                    catch { /* keep the local fallback */ }
+                    seek = saved.Value.Time;
                 }
-                _ = LoadPlayAsync(ct);
-                // Comments are keyed by aid, which only exists after the detail call returns.
-                _ = LoadCommentsAsync(1, ct);
-                    }
+                // Prefer the position Bilibili stored for this part; the local
+                // value above remains a fallback when the account has none.
+                try
+                {
+                    var remote = await AppServices.Bili.LastPlayTime(bvid, d.Aid, d.Cid, ct).ConfigureAwait(false);
+                    if (!Current()) return;
+                    if (remote > 0) seek = remote;
+                }
+                catch (OperationCanceledException) { }
+                catch { /* keep the local fallback */ }
+            }
+            if (!Current()) return;
+            _seekTo = seek;
+            BeginPlay(view, bvid, d.Cid, qn, seek, ct);
+            // Comments are keyed by aid, which only exists after the detail call returns.
+            _ = LoadCommentsAsync(1, ct);
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) _error.Value = ex.Message;
+            if (Current()) _error.Value = ex.Message;
         }
     }
 
@@ -541,23 +566,32 @@ else
         }
     }
 
-    private async Task LoadPlayAsync(CancellationToken ct)
+    /// <summary>Starts resolving the stream that the current fields describe, superseding any older request.</summary>
+    private void BeginPlay(int view, string bvid, long cid, long qn, double seekTo, CancellationToken ct)
     {
-        var key = $"{_bvid}:{_cid}:{_qn}";
+        if (view != _viewGeneration || ct.IsCancellationRequested) return;
+        var key = $"{bvid}:{cid}:{qn}";
         if (key == _loadedKey) return;
-        _loadedKey = key;
+        var request = ++_playGeneration;
+        _ = LoadPlayAsync(request, view, key, bvid, cid, qn, seekTo, ct);
+    }
+
+    private async Task LoadPlayAsync(int request, int view, string key, string bvid, long cid, long qn, double seekTo, CancellationToken ct)
+    {
+        bool Current() => request == _playGeneration && view == _viewGeneration && !ct.IsCancellationRequested;
         _play.Value = null;
         try
         {
-            var swP = System.Diagnostics.Stopwatch.StartNew();
-            var play = await AppServices.Bili.Play(_bvid, _cid, _qn, ct).ConfigureAwait(false);
+            var play = await AppServices.Bili.Play(bvid, cid, qn, ct).ConfigureAwait(false);
+            if (!Current()) return;
 
             // Danmaku and the hover storyboard are secondary: the player loads without them and
             // they are pushed in as soon as they arrive, so a slow CDN never delays playback.
-            var danmakuTask = AppServices.Bili.Danmaku(_cid, ct);
-            var heatTask = AppServices.Bili.Heat(_bvid, _aid, _cid, ct);
-            var marksTask = AppServices.Bili.Viewpoints(_bvid, _cid, ct);
-            var storyboardTask = AppServices.Bili.Storyboard(_bvid, _cid, ct);
+            var aid = _aid;
+            var danmakuTask = AppServices.Bili.Danmaku(cid, ct);
+            var heatTask = AppServices.Bili.Heat(bvid, aid, cid, ct);
+            var marksTask = AppServices.Bili.Viewpoints(bvid, cid, ct);
+            var storyboardTask = AppServices.Bili.Storyboard(bvid, cid, ct);
 
             var warm = TimeSpan.FromMilliseconds(1200);
             var danmaku = await Shortly(danmakuTask, warm);
@@ -565,26 +599,31 @@ else
             var marks = await Shortly(marksTask, warm);
             var storyboard = await Shortly(storyboardTask, warm);
 
-            if (ct.IsCancellationRequested) return;
+            if (!Current()) return;
             var detail = _detail.Value;
             var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard,
-                detail?.Title ?? "", detail, _seekTo, _qn, Settings);
+                detail?.Title ?? "", detail, seekTo, qn, Settings);
 
+            // _loadedKey is the mark that this exact stream reached the player. Publish it only
+            // after a successful resolve: committing it before an await let a cancelled request
+            // claim the key, so the real request for the new video saw "already loaded" and the
+            // player silently kept the previous video.
             _loadJson = payload;
+            _loadedKey = key;
+            _loadedStrategy = Settings.Player.PlayStrategy;
             PlayerHost.SetLoad(payload);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
             PlayerHost.PushViewerCount(_viewerCount);
             _play.Value = play;
-            _loadedKey = key;
 
             if (danmaku is null || storyboard is null || heat is null || marks is null)
-                _ = PushLateAsync(payload, danmaku, heat, marks, storyboard, danmakuTask, heatTask, marksTask, storyboardTask, ct);
+                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, danmakuTask, heatTask, marksTask, storyboardTask, ct);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) _error.Value = ex.Message;
+            if (Current()) _error.Value = ex.Message;
         }
     }
 
@@ -610,7 +649,8 @@ else
 
     /// <summary>Pushes whatever was still in flight once it lands.</summary>
     private async Task PushLateAsync(
-        string payload,
+        int request,
+        int view,
         List<Danmaku>? danmaku,
         HighEnergy? heat,
         List<ViewPoint>? marks,
@@ -621,19 +661,22 @@ else
         Task<Storyboard> storyboardTask,
         CancellationToken ct)
     {
+        // Late extras belong to the request that fetched them. A newer part/quality/video must
+        // not receive the previous stream's danmaku or storyboard.
+        bool Current() => request == _playGeneration && view == _viewGeneration && !ct.IsCancellationRequested;
         try
         {
             if (danmaku is null)
             {
                 danmaku = await Full(danmakuTask).ConfigureAwait(false);
-                if (danmaku is { Count: > 0 } && !ct.IsCancellationRequested)
+                if (danmaku is { Count: > 0 } && Current())
                     PlayerHost.PushDanmaku(PlayerPayload.DanmakuJson(danmaku));
             }
 
             if (storyboard is null)
             {
                 storyboard = await Full(storyboardTask).ConfigureAwait(false);
-                if (storyboard is not null && !ct.IsCancellationRequested)
+                if (storyboard is not null && Current())
                     PlayerHost.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
             }
 
@@ -652,8 +695,12 @@ else
         _time = 0;
         _loadedKey = "";
         _cid = cid;
-        if (_cts != null) StartViewers(_aid, _cid, _cts.Token);
-        if (_cts != null) _ = LoadPlayAsync(_cts.Token);
+        if (_cts == null) return;
+        StartViewers(_aid, _cid, _cts.Token);
+        // Sharing one token with the previous part left both requests alive; the older response
+        // could arrive last and replace the part the user actually selected. BeginPlay bumps the
+        // request number so only the latest part can publish.
+        BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
     }
 
     /// <summary>Stops polling for the previous room/part and immediately clears the player badge.</summary>
@@ -718,7 +765,7 @@ else
         _qn = qn;
         _loadedKey = "";
         _ = AppState.UpdateSettingsJsonAsync($"{{\"player\":{{\"quality\":{qn}}}}}");
-        if (_cts != null) _ = LoadPlayAsync(_cts.Token);
+        if (_cts != null) BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
     }
 
     private void OnPlayerMessage(string raw)
@@ -732,23 +779,40 @@ else
             switch (type)
             {
                 case "progress":
+                    // While a new stream resolves the previous video is still inside the player;
+                    // its clock must not be heartbeated or saved under the video being opened.
+                    if (_loadedKey.Length == 0) break;
                     if (root.TryGetProperty("time", out var tEl) && tEl.TryGetDouble(out var t))
                     {
                         OnProgress(t);
                     }
                     break;
                 case "state":
+                    if (_loadedKey.Length == 0) break;
                     // Only the periodic clock: a qn echo here is the player reporting the track it
                     // is already playing, and treating it as a request would re-fetch the stream.
                     if (root.TryGetProperty("time", out var stEl) && stEl.TryGetDouble(out var st)) _time = st;
                     break;
+                case "ended":
+                    HandleEnded();
+                    break;
                 case "quality-change":
+                    if (_loadedKey.Length == 0) break;
                     if (root.TryGetProperty("qn", out var qcEl) && qcEl.TryGetInt64(out var qc)) SwitchQuality(qc);
                     break;
                 case "danmaku-settings":
                     if (root.TryGetProperty("settings", out var ds))
                     {
                         _ = AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{ds.GetRawText()}}}");
+                    }
+                    break;
+                case "play-settings":
+                    if (root.TryGetProperty("settings", out var ps) && ps.ValueKind == JsonValueKind.Object)
+                    {
+                        var strategy = ps.TryGetProperty("playStrategy", out var stratEl) && stratEl.ValueKind == JsonValueKind.String
+                            ? stratEl.GetString() ?? ""
+                            : "";
+                        _ = ApplyPlaySettingsAsync(ps.GetRawText(), strategy);
                     }
                     break;
                 case "theater-change":
@@ -778,6 +842,75 @@ else
             }
         }
         catch { /* malformed bridge message */ }
+    }
+
+    /// <summary>Persists a panel change and re-resolves the stream when the codec strategy changed.</summary>
+    private async Task ApplyPlaySettingsAsync(string settingsJson, string requestedStrategy)
+    {
+        var view = _viewGeneration;
+        var cid = _cid;
+        await AppState.UpdateSettingsJsonAsync($"{{\"player\":{settingsJson}}}");
+        if (string.IsNullOrEmpty(requestedStrategy) || requestedStrategy == _loadedStrategy) return;
+        if (view != _viewGeneration || cid != _cid) return;
+        if (_cts is null || _cts.IsCancellationRequested || _cid <= 0) return;
+        if (Router.Current.Value.Name != "video") return;
+        // Codec preference is consumed when the stream is resolved, so pick the new track
+        // now and resume from the position the player last reported.
+        _loadedKey = "";
+        _seekTo = _time;
+        BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
+    }
+
+    /// <summary>Applies 单集循环 / 列表循环 / 播放方式 when the player reports the end of a stream.</summary>
+    private void HandleEnded()
+    {
+        if (_cts is null || _cts.IsCancellationRequested) return;
+        var p = Settings.Player;
+        if (p.LoopSingle)
+        {
+            PlayerHost.Replay();
+            return;
+        }
+        if (p.PlayMode != "auto" && !p.LoopList) return;
+
+        var detail = _detail.Value;
+        if (detail?.Collection is { Episodes.Count: > 0 } collection)
+        {
+            var idx = collection.Episodes.FindIndex(ep => IsCurrentEpisode(ep));
+            if (idx >= 0)
+            {
+                var nextIndex = idx + 1 < collection.Episodes.Count ? idx + 1 : (p.LoopList ? 0 : -1);
+                if (nextIndex >= 0)
+                {
+                    var next = collection.Episodes[nextIndex];
+                    if (IsCurrentEpisode(next)) PlayerHost.Replay();
+                    else OpenEpisode(next);
+                }
+                return;
+            }
+        }
+        if (detail is { Pages.Count: > 1 })
+        {
+            var idx = detail.Pages.FindIndex(page => page.Cid == _cid);
+            if (idx >= 0)
+            {
+                if (idx + 1 < detail.Pages.Count) SwitchPart(detail.Pages[idx + 1].Cid);
+                else if (p.LoopList) SwitchPart(detail.Pages[0].Cid);
+                return;
+            }
+        }
+        // A standalone video behaves as a list of one: 列表循环 replays it.
+        if (p.LoopList) PlayerHost.Replay();
+    }
+
+    private bool IsCurrentEpisode(VideoCollectionEpisode ep)
+        => (_aid > 0 && ep.Aid == _aid)
+            || (ep.Bvid.Length > 0 && string.Equals(ep.Bvid, _bvid, StringComparison.OrdinalIgnoreCase));
+
+    private void OpenEpisode(VideoCollectionEpisode ep)
+    {
+        if (ep.Bvid.Length > 0) Router.Navigate($"/video/{ep.Bvid}");
+        else if (ep.Aid > 0) Router.Navigate($"/video/av{ep.Aid}");
     }
 
     private void OnProgress(double t)

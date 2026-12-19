@@ -44,6 +44,11 @@ else
 
     private bool _ready;
     private bool _revealed;
+    // WebView2's PostWebMessage goes straight to a STA COM call. Called from a worker thread
+    // (playback payloads resolve on the thread pool) it fails without a trace, so every message
+    // to the page has to be marshalled back onto the UI thread this host was mounted on.
+    private AwAUI.Threading.IDispatcher? _ui;
+    private int _uiThreadId;
 
     // Keep the CSS spinner's rotation keyed to the same wall clock in AwAUI and WebKit.
     private string GateSpinnerPhase =>
@@ -102,6 +107,8 @@ else
     protected override void OnMount()
     {
         base.OnMount();
+        _ui = Reactive.CurrentThreadDispatcher ?? Reactive.DefaultDispatcher;
+        _uiThreadId = Environment.CurrentManagedThreadId;
         s_live = this;
         AppState.SettingsChanged += OnSettingsChanged;
         _ctl = CreateController();
@@ -292,13 +299,22 @@ else
         _h = LiveRoom ? 480f : (float)Math.Round(_w * 9d / 16d, 2);
     }
 
+    /// <summary>Queues work on the UI thread; true when the caller should stop and let the queued copy run.</summary>
+    private bool MarshalToUi(Action work)
+    {
+        if (Environment.CurrentManagedThreadId == _uiThreadId || _ui is null) return false;
+        _ui.Post(() => { work(); });
+        return true;
+    }
+
     /// <summary>
     /// Delivers the newest prop payload to the page. Props arrive without a change callback, and
     /// a re-render may hand the same instance a value it already holds, so the host remembers what
-    /// it has sent instead of diffing against the previous props.
+    /// it has sent instead of diffing against the previous props. Always runs on the UI thread.
     /// </summary>
     private void Pump()
     {
+        if (MarshalToUi(Pump)) return;
         if (!_ready || _ctl is null) return;
 
         var surface = SurfaceMessage();
@@ -338,7 +354,9 @@ else
 
     private void Send(string json)
     {
-        if (string.IsNullOrEmpty(json) || !_ready || _ctl is null) return;
+        if (string.IsNullOrEmpty(json)) return;
+        if (MarshalToUi(() => Send(json))) return;
+        if (!_ready || _ctl is null) return;
         _ctl.PostWebMessage(json);
     }
 
@@ -348,6 +366,15 @@ else
         if (string.IsNullOrEmpty(json)) return;
         s_pendingLoad = json;
         s_live?.Pump();
+    }
+
+    /// <summary>
+    /// Drops a payload that belonged to the page being left. A player host mounted later starts
+    /// empty and waits for its own page's SetLoad instead of replaying the previous video.
+    /// </summary>
+    public static void ClearPendingLoad()
+    {
+        s_pendingLoad = "";
     }
 
     /// <summary>
@@ -378,6 +405,10 @@ else
     /// <summary>Closes any open quality, speed or danmaku panel on the player page.</summary>
     public static void DismissPlayerPanels() =>
         s_live?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
+
+    /// <summary>Restarts the current stream from its first frame (单集循环 / 列表循环).</summary>
+    public static void Replay() =>
+        s_live?.Send("{\"type\":\"cmd\",\"name\":\"replay\"}");
 
     private void OnNativeMessage(WebMessageReceivedEventArgs e) => Handle(e.Message);
 
