@@ -7,10 +7,6 @@
   {
     <AwAUI.UI.Button class="btn-el btn small" @onclick="Retry"><text>加载失败，重试</text></AwAUI.UI.Button>
   }
-  else if (Pager.HasMore)
-  {
-    <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="More"><text>加载更多</text></AwAUI.UI.Button>
-  }
   else if (Pager.Items.Count > 0)
   {
     <div class="end-tail"><text>已经到底啦</text></div>

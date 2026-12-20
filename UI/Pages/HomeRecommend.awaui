@@ -23,27 +23,63 @@ else
 {
   var shown = Feed.Items;
   var heroCount = Settings.Recommend.HideHero ? 0 : Math.Min(5, shown.Count);
+  var sideCols = heroCount > 0 ? _sideCols : 0;
+  var sideShown = Math.Min(sideCols * HeroRows, Math.Max(0, shown.Count - heroCount));
+  var gridStart = heroCount + sideShown;
   @if (heroCount > 0)
   {
-    <HomeHero Items="@shown.GetRange(0, heroCount)" />
-  }
-  <div class="grid" @ref="_grid">
-    @for (var i = heroCount; i < shown.Count; i++)
-    {
-      var v = shown[i];
-      <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
-        <VideoTile Card="@v" Motion="lift" Index="@(i - heroCount)" @key="@($"{v.Bvid}{i}")" />
+    @* The "为你推荐" hero card is capped at a 3-column x 2-row block of small
+       cards: three grid columns wide and two card rows tall. The cards that would
+       sit below fill the remaining columns x two rows to its right, so the whole
+       top block lines up with the columns and rows of the main grid underneath. *@
+    <div class="home-top" @ref="_topRow">
+      <div class="home-top-hero" style="@(_heroCapped ? $"flex:0 0 {_heroWidth.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}px;width:{_heroWidth.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}px;" : "flex:1 1 0;")">
+        <HomeHero Items="@shown.GetRange(0, heroCount)" Height="@_heroHeight" />
       </div>
-    }
-  </div>
+      @if (sideCols > 0)
+      {
+        <div class="home-top-side" @ref="_sideRow" style="@($"grid-template-columns:repeat({sideCols},minmax(0,1fr));")">
+          @for (var i = 0; i < sideShown; i++)
+          {
+            var cardIndex = heroCount + i;
+            var card = shown[cardIndex];
+            var key = SideKey(card, cardIndex);
+            <div class="home-top-side-cell" @key="key">
+              <VideoTile Card="@card" Poster="@false" Motion="lift" Index="@cardIndex" CoverActive="@true" ThumbHeight="@(_colWidth * 9.6 / 16.0)" @key="key" />
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+  <VirtualCardGrid Items="@shown" StartIndex="@gridStart" Version="@(shown.Count - gridStart)" Poster="@false" Motion="lift" AriaLabel="推荐视频" />
   <HomePagerFooter Pager="_pager" OnMore="LoadMore" />
 }
 
 @code {
     private Pager<VideoCard>? _pager;
-    private readonly Ref<Element> _grid = new();
-    private HomeGridMotion? _gridMotion;
-    private HomeGridMotion GridMotion => _gridMotion ??= new(_grid);
+
+    // Top "为你推荐" card is a 3-column block of landscape grid cards: three card
+    // widths plus the two gaps between them. Its height is two card rows while the
+    // grid has at least 4 columns (so the spare column(s) beside it can be filled);
+    // when the width only fits fewer than 4 cards, the height shrinks with the
+    // column count (3 cols -> 1.5 rows, 2 cols -> 1 row, 1 col -> clamped at the
+    // minimum of 1 card row).
+    private const int HeroColumns = 3;
+    private const int HeroRows = 2;
+    private const double GridGap = 16;
+    private const double RowGap = 20;
+    private readonly Ref<Element> _topRow = new();
+    private readonly Ref<Element> _sideRow = new();
+    private double _topWidth;
+    private double _heroWidth;
+    private double _heroHeight;
+    private double _colWidth;
+    private double _heroRows = HeroRows;
+    private double _cardTextHeight = 78;
+    private double _stableWidth = -1;
+    private int _sideCols;
+    private bool _heroCapped;
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
     private const int CardsPerPage = 12;
@@ -59,15 +95,96 @@ else
     protected override void OnMount()
     {
         base.OnMount();
-        GridMotion.Attach(Root);
         HomeRefresh.Bumped += OnRefresh;
+        if (Root is { } root) root.LayoutCompleted += OnLayout;
     }
 
     protected override void OnUnmount()
     {
-        _gridMotion?.Detach();
+        if (Root is { } root) root.LayoutCompleted -= OnLayout;
         HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (!IsMounted) return;
+        if (_topRow.Current is { IsAttached: true } row)
+        {
+            var width = row.BoundingRect.Width;
+            if (width > 1) RefreshTopGeometry(width);
+        }
+        UpdateHeroHeight();
+    }
+
+    private void RefreshTopGeometry(double width)
+    {
+        var available = Math.Max(0, Feed.Items.Count - LeadingCards);
+        var cols = VirtualCardGrid.LandscapeColumns(width, out var colWidth);
+        var capped = cols > HeroColumns;
+        var heroWidth = capped ? HeroColumns * colWidth + (HeroColumns - 1) * GridGap : width;
+        var sideCols = capped && available > 0 ? cols - HeroColumns : 0;
+        // On widths that only fit fewer than 4 cards, the hero height follows the
+        // column count, never dropping below one card row.
+        var heroRows = Math.Clamp(cols / 2.0, 1.0, HeroRows);
+        if (Math.Abs(width - _topWidth) <= 0.25 && Math.Abs(heroWidth - _heroWidth) <= 0.25
+            && capped == _heroCapped && sideCols == _sideCols && heroRows == _heroRows) return;
+        _topWidth = width;
+        _heroWidth = heroWidth;
+        _colWidth = colWidth;
+        _heroRows = heroRows;
+        _heroCapped = capped;
+        _sideCols = sideCols;
+        Invalidate();
+    }
+
+    private void UpdateHeroHeight()
+    {
+        if (_topRow.Current is not { IsAttached: true }) return;
+        // Only calibrate the text-block height once the width has stopped changing;
+        // during a live drag the side block's measured height still belongs to the
+        // previous frame's column width and would skew the estimate.
+        var stable = Math.Abs(_topWidth - _stableWidth) <= 0.25;
+        _stableWidth = _topWidth;
+        var available = Math.Max(0, Feed.Items.Count - LeadingCards);
+        var sideShown = _sideCols > 0 ? Math.Min(_sideCols * HeroRows, available) : 0;
+        var twoRowsMeasured = 0.0;
+        if (sideShown > 0 && _sideRow.Current is { IsAttached: true, IsVisible: true } side)
+        {
+            var measured = side.BoundingRect.Height;
+            if (measured > 1)
+            {
+                var oneRow = sideShown > _sideCols ? (measured - RowGap) / 2 : measured;
+                if (stable && oneRow > 40) _cardTextHeight = Math.Max(0, oneRow - _colWidth * 0.6);
+                if (sideShown > _sideCols) twoRowsMeasured = measured;
+            }
+        }
+        // Accurate card height: two measured side rows when available, otherwise
+        // the column-width-proportional cover plus the calibrated text block height.
+        // This also covers widths with fewer than 4 columns, where no side cards exist.
+        var cardHeight = twoRowsMeasured > 1
+            ? (twoRowsMeasured - RowGap) / 2
+            : _colWidth * 0.6 + _cardTextHeight;
+        if (cardHeight <= 1) return;
+        var target = _heroRows * cardHeight + Math.Max(0, _heroRows - 1) * RowGap;
+        if (Math.Abs(target - _heroHeight) <= 0.5) return;
+        _heroHeight = target;
+        Invalidate();
+    }
+
+    private int ExtraSideCards()
+    {
+        if (_skeletonGrid is not { IsAttached: true } grid) return 0;
+        var width = grid.BoundingRect.Width;
+        if (width <= 1) return 0;
+        var cols = VirtualCardGrid.LandscapeColumns(width, out _);
+        return cols > HeroColumns ? (cols - HeroColumns) * HeroRows : 0;
+    }
+
+    private static string SideKey(VideoCard card, int sourceIndex)
+    {
+        var id = string.IsNullOrEmpty(card.Bvid) ? "av:" + card.Aid : "bv:" + card.Bvid;
+        return id + "@" + sourceIndex;
     }
 
     private void OnChanged()
@@ -80,7 +197,7 @@ else
     private void OnSkeletonReady(Element grid)
     {
         _skeletonGrid = grid;
-        _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch);
+        _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch, ExtraSideCards());
         // The first render waits for the real skeleton layout, then commits every page
         // needed to cover the window as one batch. Later refreshes reuse the measurement.
         if (_initialRequested || !IsMounted || Feed.Loading || !Feed.Initial) return;
@@ -92,17 +209,12 @@ else
     {
         _initialRequested = true;
         var pages = _lastPages;
-        if (!Feed.Initial && _grid.Current is { IsAttached: true, IsRendered: true } loadedGrid)
+        if (_skeletonGrid is { IsAttached: true, IsRendered: true } skeleton)
         {
-            pages = HomeFeedBatch.PagesForGrid(loadedGrid, LeadingCards, CardsPerPage, LoadedRowPitch);
+            pages = HomeFeedBatch.PagesForGrid(skeleton, LeadingCards, CardsPerPage, LoadedRowPitch, ExtraSideCards());
             _lastPages = pages;
         }
-        else if (_skeletonGrid is { IsAttached: true, IsRendered: true } skeleton)
-        {
-            pages = HomeFeedBatch.PagesForGrid(skeleton, LeadingCards, CardsPerPage, LoadedRowPitch);
-            _lastPages = pages;
-        }
-        BeginLoad(pages);
+        BeginLoad(Math.Max(1, pages));
     }
 
     private void BeginLoad(int pages)

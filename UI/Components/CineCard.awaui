@@ -1,0 +1,40 @@
+<div class="cine-card" style="@($"--i:{Index}")" @onclick="Open">
+  <div class="cine-cover" style="@ThumbHeightStyle">
+    @if (CoverActive)
+    {
+      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
+    }
+    @if (!string.IsNullOrEmpty(Card.Score))
+    {
+      <span class="cine-badge-score">@Card.Score<span class="t-i">分</span></span>
+    }
+    else
+    {
+      <span class="cine-badge-score muted">@(string.IsNullOrEmpty(Card.Badge) ? "独播" : Card.Badge)</span>
+    }
+    <span class="cine-badge-kind">@(string.IsNullOrEmpty(Card.Desc) ? "热播中" : Card.Desc)</span>
+  </div>
+  <div class="cine-title">@Card.Title</div>
+  <div class="cine-sub">@(!string.IsNullOrEmpty(Card.SubTitle) ? Card.SubTitle : Card.Reason)</div>
+</div>
+
+@code {
+    public VideoCard Card { get; set; } = new();
+    public int Index { get; set; }
+    public bool CoverActive { get; set; } = true;
+    /// <summary>Explicit cover height matching the 16:9 source ratio at the current column width.</summary>
+    public double ThumbHeight { get; set; }
+
+    private string ThumbHeightStyle => ThumbHeight > 1
+        ? $"height:{ThumbHeight.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}px;"
+        : string.Empty;
+
+    private void Open()
+    {
+        var page = Card.SeasonId > 0 ? $"ss{Card.SeasonId}" : Card.Epid > 0 ? $"ep{Card.Epid}" : "";
+        var url = page.Length > 0
+            ? $"https://www.bilibili.com/bangumi/play/{page}"
+            : "https://www.bilibili.com/video";
+        SystemLauncher.OpenUrl(url, Root);
+    }
+}

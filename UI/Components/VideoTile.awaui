@@ -4,7 +4,7 @@
     @if (ShowTileSkeleton)
     {
       <div class="tile-skeleton" aria-hidden="true">
-        <div class="@SkeletonThumbClass"></div>
+        <div class="@SkeletonThumbClass" style="@ThumbHeightStyle"></div>
         <div class="sk line"></div>
         <div class="sk line short"></div>
       </div>
@@ -83,8 +83,11 @@
     }
     else
     {
-        <div class="thumb" style="@MotionThumbStyle">
-          <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
+        <div class="thumb" style="@ThumbBoxStyle">
+          @if (CoverActive)
+          {
+            <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
+          }
           @if (Card.Duration > 0 && !History)
           {
             <span class="badge-time">@Fmt.Duration(Card.Duration)</span>
@@ -211,6 +214,14 @@
     /// <summary>History cards annotate the thumbnail with the watch date and progress instead
     /// of the duration badge and publish date.</summary>
     public bool History { get; set; }
+    /// <summary>False while a virtualized home card is outside the viewport gate: the cover
+    /// element is not mounted so AwAUI releases its decoded content, and the pending
+    /// skeleton (and its shimmer animation) is skipped for the static placeholder.</summary>
+    public bool CoverActive { get; set; } = true;
+    /// <summary>Explicit cover height in px so the tile keeps its source aspect ratio
+    /// at any grid column width (AwAUI on macOS has no CSS aspect-ratio). 0 keeps the
+    /// fixed legacy height for non-virtualized lists.</summary>
+    public double ThumbHeight { get; set; }
     public int Index { get; set; }
     public string? Badge { get; set; }
     public Action<VideoCard>? OnDelete { get; set; }
@@ -228,12 +239,14 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "");
-    private bool ShowTileSkeleton => !Related && !Compact && !History && !_coverLoaded.Value;
+    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "");
+    private bool ShowTileSkeleton => !Related && !Compact && !History && CoverActive && !_coverLoaded.Value;
     private string SkeletonThumbClass => Poster ? "sk poster" : "sk thumb";
     private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
     private string MotionThumbStyle => MotionActive ? CardMotionPaint.Thumb(_motion.Pose) : string.Empty;
+    private string ThumbHeightStyle => ThumbHeight > 1 ? $"height:{ThumbHeight.ToString("0.###", Inv)}px;" : string.Empty;
+    private string ThumbBoxStyle => ThumbHeightStyle + MotionThumbStyle;
     private string MotionImageStyle => MotionActive ? CardMotionPaint.Cover(_motion.Pose) : string.Empty;
     // Related rows only zoom their artwork; the tile itself stays quiet and never lifts.
     private string RelatedCoverStyle
@@ -304,7 +317,7 @@
             root.Input.PreviewPointerDown += OnPreviewPointerDown;
             root.Input.PreviewKeyDown += OnPreviewKey;
         }
-        if (!Related && !Compact && !History)
+        if (!Related && !Compact)
         {
             if (string.IsNullOrWhiteSpace(Card.Cover))
             {

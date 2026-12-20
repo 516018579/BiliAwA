@@ -2,7 +2,7 @@
   @if (Items.Count > 0)
   {
     var v = Items[Math.Clamp(_idx.Value, 0, Items.Count - 1)];
-    <div class="hero" @onclick="@(() => Open(v))">
+    <div class="hero" style="@HeroStyle" @onclick="@(() => Open(v))">
       <img src="@Fmt.Img(v.Cover, 1600)" alt="" />
       <div class="veil"></div>
       <div class="content">
@@ -51,32 +51,65 @@
 
 @code {
     public List<VideoCard> Items { get; set; } = new();
+    /// <summary>Explicit hero card height in px; 0 keeps the default 300px CSS height.</summary>
+    public double Height { get; set; }
+
+    private string HeroStyle => Height > 1
+        ? $"height:{Height.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}px;"
+        : "";
+
+    // The hero swap repaints the whole card, so keep the automatic cadence calm.
+    private static readonly TimeSpan CarouselInterval = TimeSpan.FromSeconds(8);
 
     private readonly State<int> _idx = new(0);
     private readonly State<bool> _hover = new(false);
     private readonly Ref<Element> _root = new();
-    private System.Timers.Timer? _timer;
+    private UIRoot? _ui;
+    private IDisposable? _tick;
 
     protected override void OnMount()
     {
         base.OnMount();
-        _timer = new System.Timers.Timer(5200);
-        _timer.Elapsed += (_, _) =>
-        {
-            // Home stays mounted while another route is open; don't rotate the
-            // carousel (and rebuild its VDOM) while it is hidden.
-            if (_root.Current?.IsRendered == false) return;
-            if (!_hover.Value && Items.Count > 1) _idx.Value = (_idx.Value + 1) % Items.Count;
-        };
-        _timer.AutoReset = true;
-        _timer.Start();
+        _ui = Root;
+        ScheduleTick();
     }
 
     protected override void OnUnmount()
     {
-        _timer?.Dispose();
-        _timer = null;
+        _tick?.Dispose();
+        _tick = null;
+        _ui = null;
         base.OnUnmount();
+    }
+
+    private void ScheduleTick()
+    {
+        if (!IsMounted || _tick is not null) return;
+        if ((_ui ?? Root)?.Clock is not { } clock) return;
+        _tick = clock.Schedule(CarouselInterval, OnTick);
+    }
+
+    private void OnTick()
+    {
+        _tick = null;
+        if (!IsMounted) return;
+        var canRotate = Items.Count > 1 && !_hover.Value && IsInViewport();
+        if (canRotate) _idx.Value = (_idx.Value + 1) % Items.Count;
+        ScheduleTick();
+    }
+
+    // Home stays mounted while another route is open and the hero also scrolls
+    // with the feed, so only advance while the card actually intersects the
+    // page viewport (a hidden tab / scrolled-away hero pauses the carousel).
+    private bool IsInViewport()
+    {
+        if (_root.Current is not { IsAttached: true, IsVisible: true, IsRendered: true } el) return false;
+        var rect = el.GetBoundingClientRect();
+        if (rect.Width <= 1 || rect.Height <= 1) return false;
+        var viewport = el.GetScrollContainer()?.Element?.GetBoundingClientRect() ?? default;
+        if (viewport.Width <= 1 || viewport.Height <= 1) return true;
+        var overlap = Math.Min(rect.Bottom, viewport.Bottom) - Math.Max(rect.Top, viewport.Top);
+        return overlap > 0.5;
     }
 
     private void Step(int d)

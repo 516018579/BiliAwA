@@ -80,8 +80,11 @@ public static class Program
                 MinWidth = 390,
                 MinHeight = 844,
                 Decorations = WindowDecorations.None,
-                // macOS composites transparent pixels; Windows is clipped natively instead.
-                TransparentBackground = OperatingSystem.IsMacOS(),
+                // Keep the host window opaque. A maximized transparent 5K window
+                // makes WindowServer composite the whole display continuously
+                // (GPU pinned at 100% while idle), so trade the rounded window
+                // corners for idle GPU and use the opaque desktop backdrop.
+                TransparentBackground = false,
                 // Opt into subpixel (LCD) glyph coverage where the renderer can
                 // honour it; AwAUI still falls back to grayscale otherwise.
                 TextAntialiasing = TextAntialiasingMode.Auto,
@@ -174,16 +177,14 @@ public sealed class BiliApplication : Application
                     MinWidth = 390,
                     MinHeight = 844,
                     Decorations = WindowDecorations.None,
-                    TransparentBackground = OperatingSystem.IsMacOS(),
+                    // Opaque on every platform: see the note at UseWindowOptions.
+                    TransparentBackground = false,
                     TextAntialiasing = TextAntialiasingMode.Auto,
                     ShowInTaskbar = true,
                 })
                 {
                     Content = new Shell(),
                 };
-                // The native surface is created when the window opens, so its host
-                // is not available until the Opened callback runs.
-                window.Opened += ConfigureTransparentWindow;
                 // A later launch signals this instance; it raises its own window
                 // (restoring it first if it was minimized).
                 window.Opened += _ => SingleInstance.EnableActivation(window.BringToFront);
@@ -195,20 +196,4 @@ public sealed class BiliApplication : Application
         }
     }
 
-    // AwAUI clears every frame to opaque white by default. macOS clears
-    // transparently and clips the native backing layer to the rounded shell;
-    // Windows keeps the default rectangular window.
-    internal static void ConfigureTransparentWindow(Window window)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            if (window.Host is { } host)
-            {
-                host.ClearColor = AwAUI.Color.Transparent;
-            }
-#if BILIAWA_MACOS
-            MacWindowShape.Apply(window);
-#endif
-        }
-    }
 }

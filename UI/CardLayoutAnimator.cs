@@ -11,6 +11,7 @@ internal static class WindowResizeTracker
 {
     private const long NoFrame = long.MinValue;
     private static readonly ConditionalWeakTable<RenderPipeline, State> States = new();
+    private static long s_instantResizeUntilTick;
 
     private sealed class State
     {
@@ -37,6 +38,18 @@ internal static class WindowResizeTracker
         state.HasViewport = true;
         return resized;
     }
+
+    /// <summary>
+    /// Title bar maximize / restore lands in a single frame because the native zoom
+    /// animation is disabled on macOS; the grid can reflow immediately instead of waiting
+    /// for the settle timer that exists for continuous live-resize frames.
+    /// </summary>
+    public static void MarkInstantResize()
+    {
+        Interlocked.Exchange(ref s_instantResizeUntilTick, Environment.TickCount64 + 220);
+    }
+
+    public static bool IsInstantResize() => Environment.TickCount64 < Interlocked.Read(ref s_instantResizeUntilTick);
 }
 
 /// <summary>

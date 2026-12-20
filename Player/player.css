@@ -41,7 +41,8 @@ html,
 body { height: 100%; }
 
 /* The native web view is an opaque rectangle above the AwAUI scene. Paint the panel colours
-   that surround it behind the rounded frame so the antialiased corners have no dark rim. */
+   that surround it behind the rounded frame so the antialiased corners have no dark rim;
+   the video's letterbox backing is painted black inside .frame instead. */
 html {
   --surface-tl: #fcf7fa;
   --surface-tr: #fafafd;
@@ -92,10 +93,10 @@ body {
   contain: layout paint;
 }
 
-/* On VOD the native host already paints the surrounding panel on html/body. Keep the
-   rounded layers transparent and let .frame's antialiased clip do the rounding: an opaque
-   black backing on either layer leaks a dark rim along the outside of the curve. */
-.stage:not(.is-live) .frame { background: transparent; }
+/* On VOD the host paints the surrounding panel on html/body, so the area outside this
+   clipped frame stays panel-coloured and the corners read as rounded. Only the inside of
+   the rounded frame is black, keeping the video letterbox black in both themes. */
+.stage:not(.is-live) .frame { background: #000; }
 
 .stage.is-live .frame { border-radius: 24px; }
 .stage.no-round .frame { border-radius: 0; }

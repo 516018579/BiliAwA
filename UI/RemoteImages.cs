@@ -29,7 +29,15 @@ public static class RemoteImages
             Http.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36");
         }
-        if (root?.Images is { } cache) cache.ResourceResolver = Resolve;
+        if (root?.Images is { } cache)
+        {
+            cache.ResourceResolver = Resolve;
+            // Cover images are decoded on demand and released when they leave
+            // the virtual viewport; keep only a small LRU instead of the 32 MB
+            // decoded + 64 MB encoded defaults.
+            cache.MaxRetainedDecodedBytes = 16L * 1024 * 1024;
+            cache.MaxEncodedBytes = 32L * 1024 * 1024;
+        }
     }
 
     private static Stream Resolve(string key)
@@ -70,7 +78,7 @@ public static class RemoteImages
     private static void Remember(string key, byte[] data)
     {
         // Bounded, FIFO-ish cache: covers are tiny and revisiting a page should not re-download.
-        if (Interlocked.Add(ref _cachedBytes, data.Length) > 96 * 1024 * 1024 || Cache.Count > 400)
+        if (Interlocked.Add(ref _cachedBytes, data.Length) > 24 * 1024 * 1024 || Cache.Count > 160)
         {
             Cache.Clear();
             Interlocked.Exchange(ref _cachedBytes, 0);

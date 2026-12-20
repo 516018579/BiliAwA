@@ -74,15 +74,7 @@
   }
   else
   {
-  <div class="grid" @ref="_grid">
-      @for (var i = 0; i < Feed.Items.Count; i++)
-      {
-        var v = Feed.Items[i];
-        <div class="card-cell" @key="@($"cell-{v.Bvid}{i}")">
-          <VideoTile Card="@v" Motion="lift" Index="@i" @key="@($"{v.Bvid}{i}")" />
-        </div>
-      }
-    </div>
+    <VirtualCardGrid Items="@Feed.Items" Version="@Feed.Items.Count" Poster="@false" Motion="lift" AriaLabel="热门视频" />
   }
 
   <HomePagerFooter Pager="_pager" OnMore="More" />
@@ -99,9 +91,6 @@
     private List<WeeklyIssue>? _issues;
 
     private Pager<VideoCard>? _pager;
-    private readonly Ref<Element> _grid = new();
-    private HomeGridMotion? _gridMotion;
-    private HomeGridMotion GridMotion => _gridMotion ??= new(_grid);
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
 
@@ -118,14 +107,12 @@
     protected override void OnMount()
     {
         base.OnMount();
-        GridMotion.Attach(Root);
         HomeRefresh.Bumped += Load;
         Load();
     }
 
     protected override void OnUnmount()
     {
-        _gridMotion?.Detach();
         HomeRefresh.Bumped -= Load;
         base.OnUnmount();
     }

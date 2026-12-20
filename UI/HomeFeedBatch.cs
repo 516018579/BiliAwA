@@ -17,7 +17,7 @@ public static class HomeFeedBatch
     /// <param name="leadingCards">Hero/feature cards rendered outside the grid.</param>
     /// <param name="cardsPerPage">Visible cards a normal API page supplies.</param>
     /// <param name="actualRowPitch">Loaded-grid row pitch; skeletons can be shorter than real cards.</param>
-    public static int PagesForGrid(Element grid, int leadingCards, int cardsPerPage, double actualRowPitch = 0)
+    public static int PagesForGrid(Element grid, int leadingCards, int cardsPerPage, double actualRowPitch = 0, int extraCards = 0)
     {
         if (cardsPerPage <= 0 || !grid.IsAttached || !grid.IsRendered) return 1;
         var controller = grid.GetScrollContainer();
@@ -72,7 +72,7 @@ public static class HomeFeedBatch
         var rows = (int)Math.Ceiling(remaining / rowPitch);
         rows = Math.Clamp(rows, 1, 64);
         var slots = rows * cols;
-        var pages = (int)Math.Ceiling((leadingCards + slots) / (double)cardsPerPage);
+        var pages = (int)Math.Ceiling((leadingCards + Math.Max(0, extraCards) + slots) / (double)cardsPerPage);
         return Math.Clamp(pages, 1, MaxInitialPages);
     }
 }

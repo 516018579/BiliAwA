@@ -26,9 +26,14 @@
 
 @code {
     private static readonly string[] Tabs = { "recommend", "popular", "bangumi", "cinema", "channel" };
+    // Inactive tabs stay mounted briefly so quick back-and-forth switching keeps
+    // its loaded feed; after this idle period the hidden tab unmounts and frees
+    // its cards and decoded covers. Revisiting it loads fresh.
+    private static readonly TimeSpan InactiveUnloadDelay = TimeSpan.FromMinutes(2);
 
     private readonly State<string> _tab = new("recommend");
     private readonly HashSet<string> _visited = new() { "recommend" };
+    private readonly Dictionary<string, IDisposable> _idleTimers = new();
     private int _mark;
 
     protected override void OnMount()
@@ -42,6 +47,8 @@
     protected override void OnUnmount()
     {
         Router.Changed -= OnRoute;
+        foreach (var timer in _idleTimers.Values) timer.Dispose();
+        _idleTimers.Clear();
         base.OnUnmount();
     }
 
@@ -57,11 +64,39 @@
         if (next == _tab.Value && _mark == next.GetHashCode()) return;
         if (_tab.Value != next)
         {
-            _tab.Value = next;
+            var prev = _tab.Value;
+            CancelUnload(next);
             _visited.Add(next);
+            _tab.Value = next;
+            ScheduleUnload(prev);
+            Root?.Images?.ClearRetained();
             _mark = next.GetHashCode();
         }
         Invalidate();
+    }
+
+    private void ScheduleUnload(string tab)
+    {
+        CancelUnload(tab);
+        if (tab == _tab.Value) return;
+        if (Root?.Clock is not { } clock) return;
+        _idleTimers[tab] = clock.Schedule(InactiveUnloadDelay, () => OnIdleUnload(tab));
+    }
+
+    private void CancelUnload(string tab)
+    {
+        if (_idleTimers.Remove(tab, out var timer)) timer.Dispose();
+    }
+
+    private void OnIdleUnload(string tab)
+    {
+        _idleTimers.Remove(tab);
+        if (!IsMounted || tab == _tab.Value) return;
+        if (_visited.Remove(tab))
+        {
+            Root?.Images?.ClearRetained();
+            Invalidate();
+        }
     }
 
     private void Refresh() => HomeRefresh.Bump();

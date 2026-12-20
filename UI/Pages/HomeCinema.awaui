@@ -64,29 +64,7 @@
       </div>
     </div>
 
-    <div class="cine-grid">
-      @for (var i = 1; i < Feed.Items.Count; i++)
-      {
-        var v = Feed.Items[i];
-        var n = i - 1;
-        <div class="cine-card" style="@($"--i:{n}")" @onclick="@(() => OpenPgc(v))">
-          <div class="cine-cover">
-            <img src="@Fmt.Img(v.Cover, 640)" alt="" loading="lazy" />
-            @if (!string.IsNullOrEmpty(v.Score))
-            {
-              <span class="cine-badge-score">@v.Score<span class="t-i">分</span></span>
-            }
-            else
-            {
-              <span class="cine-badge-score muted">@(string.IsNullOrEmpty(v.Badge) ? "独播" : v.Badge)</span>
-            }
-            <span class="cine-badge-kind">@(string.IsNullOrEmpty(v.Desc) ? "热播中" : v.Desc)</span>
-          </div>
-          <div class="cine-title">@v.Title</div>
-          <div class="cine-sub">@(!string.IsNullOrEmpty(v.SubTitle) ? v.SubTitle : v.Reason)</div>
-        </div>
-      }
-    </div>
+    <VirtualCardGrid Items="@Feed.Items" StartIndex="1" Version="@(Feed.Items.Count - 1)" Cine="@true" AriaLabel="影视推荐" />
     <HomePagerFooter Pager="_pager" OnMore="More" />
   }
 </div>

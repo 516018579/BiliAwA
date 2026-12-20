@@ -196,6 +196,11 @@
     private const double FallbackDoubleClickMs = 500;
     private const double FallbackDoubleClickDistance = 6;
     private bool _hasTitlePress;
+    private long _lastMaximizeToggleAt;
+    // macOS is still running its zoom animation for ~0.25s. Re-entering zoom
+    // during that animation can leave AppKit's window event loop stuck, so
+    // ignore repeated maximize/restore requests until it has settled.
+    private const long MaximizeToggleGuardMs = 450;
     private TimeSpan _lastTitlePressAt;
     private double _lastTitlePressX;
     private double _lastTitlePressY;
@@ -209,6 +214,8 @@
     private int _searchMotionVersion;
     private bool _searchAnimating;
     private bool _searchTargetOpen;
+    private double _lastClientWidth = -1;
+    private bool _resizingWindow;
     // A portal draws over the native player by replacing it with a still. Take that
     // still while the live surface is visible, and mount the menu only once it is ready.
     private bool _playerFreezeReady = true;
@@ -261,16 +268,22 @@
             _lightWindow = hostWindow;
             _windowActive.Value = hostWindow.IsActive;
             hostWindow.IsActiveChanged += OnWindowActiveChanged;
-            if (UseWindowsChrome)
-            {
-                _captionWindow = hostWindow;
-                _maximized.Value = hostWindow.IsMaximized;
-                hostWindow.StateChanged += OnWindowStateChanged;
-            }
+            // Track the live maximized state on every platform: macOS needs it
+            // for the custom traffic lights, double-click restore guidance and
+            // the maximize-toggle guard while the zoom animation settles.
+            _captionWindow = hostWindow;
+            _maximized.Value = hostWindow.IsMaximized;
+            hostWindow.StateChanged += OnWindowStateChanged;
+            MacWindowAnimation.DisableZoomAnimation(hostWindow);
         }
         Router.Changed += OnRouteChanged;
         AppState.SearchDismissRequested += OnSearchDismissRequested;
         Root.Input.PreviewKeyDown += OnPreviewKey;
+        if (Root is { } layoutRoot)
+        {
+            _lastClientWidth = HostWindow?.ClientSize.Width ?? 0;
+            layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        }
     }
 
     protected override void OnUnmount()
@@ -289,6 +302,7 @@
         Router.Changed -= OnRouteChanged;
         AppState.SearchDismissRequested -= OnSearchDismissRequested;
         Root.Input.PreviewKeyDown -= OnPreviewKey;
+        if (Root is { } layoutRoot) layoutRoot.LayoutCompleted -= OnLayoutCompleted;
         CancelSearchSettle();
         ReleasePlayerFreeze();
         _chipHover.Dispose();
@@ -409,8 +423,22 @@
         var idleLeft = clientW - (UseWindowsChrome ? WindowsCaptionWidth : 16.0) - idleWidth;
         var width = expanded ? expandedWidth : idleWidth;
         var left = expanded ? (clientW - expandedWidth) / 2.0 : idleLeft;
-        var motion = MotionEnabled ? $"transition:left {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1),width {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1);" : "transition:none;";
+        var motion = MotionEnabled && !_resizingWindow ? $"transition:left {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1),width {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1);" : "transition:none;";
         return $"position:absolute; left:{left.ToString("0.##", inv)}px; top:0; bottom:0; width:{width.ToString("0.##", inv)}px; display:flex; align-items:center; z-index:40; {motion}";
+    }
+
+    // The idle and expanded search geometries are inline pixels anchored to the
+    // titlebar width. Re-render whenever the window size changes so maximize /
+    // restore never leaves the box at its previous width; suppress the glide
+    // transition during resize frames so it does not trail the window edge.
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        double width = HostWindow?.ClientSize.Width ?? 0;
+        if (width <= 0) return;
+        _resizingWindow = WindowResizeTracker.IsResizeFrame(root);
+        if (width == _lastClientWidth) return;
+        _lastClientWidth = width;
+        Invalidate();
     }
 
     private string SearchPillStyle()
@@ -711,6 +739,11 @@
         _lastTitlePressAt = e.Timestamp;
         _lastTitlePressX = screenX;
         _lastTitlePressY = screenY;
+        // A zoomed window cannot be moved by its titlebar; calling the native
+        // drag loop here only logs "move completed without beginning" and can
+        // wedge the zoom/drag transition. Keep the press so a second click
+        // still restores the window through the double-click path above.
+        if (_maximized.Value || HostWindow.WindowState != AwAUI.Platform.WindowState.Normal) return;
         HostWindow.BeginDragMove();
     }
 
@@ -737,10 +770,15 @@
     private void ToggleMaximize()
     {
         if (HostWindow is null) return;
-        HostWindow.WindowState = HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized
-            ? AwAUI.Platform.WindowState.Normal
-            : AwAUI.Platform.WindowState.Maximized;
-        _maximized.Value = HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized;
+        var now = Environment.TickCount64;
+        if (now - _lastMaximizeToggleAt < MaximizeToggleGuardMs) return;
+        _lastMaximizeToggleAt = now;
+        var maximize = !_maximized.Value;
+        if (OperatingSystem.IsMacOS()) WindowResizeTracker.MarkInstantResize();
+        HostWindow.WindowState = maximize
+            ? AwAUI.Platform.WindowState.Maximized
+            : AwAUI.Platform.WindowState.Normal;
+        _maximized.Value = maximize;
     }
 
     private void Back() => Router.Back();
