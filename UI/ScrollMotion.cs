@@ -4,21 +4,37 @@ namespace BiliAwA.UI;
 
 /// <summary>
 /// Smooth scrolling for AwAUI scroll containers. Mirrors BiliSail's
-/// WheelScrollAnimation modes: spring (damped spring), chromium (eased duration)
-/// and multiplatform (easeOutQuart, 380ms base, 2x distance). Handles both mouse
-/// wheel and precise trackpad scrolling; modifier chords and non-scrollable
-/// targets stay on the native path.
+/// WheelScrollAnimation modes: spring (damped spring), chromium (Chromium's
+/// inverse-delta ease-in-out / distance-based impulse with velocity-preserving
+/// retargeting) and multiplatform (easeOutQuart, 380ms base, 2x distance).
+/// Handles both mouse wheel and precise trackpad scrolling; modifier chords and
+/// non-scrollable targets stay on the native path.
 /// </summary>
 internal static class ScrollMotion
 {
-    private const double FrameMs = 15;
     private const double MaxPendingPx = 1500;
     private const double SpringMass = 1;
     private const double SpringStiffness = 1600;
     private const double SpringRestDistance = 0.25;
     private const double SpringRestVelocity = 2;
     private const double SpringMaxSubstepSeconds = 0.004;
-    private const double ChromiumBaseMs = 280;
+    // Constants ported from Chromium's ScrollOffsetAnimationCurve via scroll_animator 0.3.0.
+    private const double ChromiumInverseDeltaOffset = 14.0;
+    private const double ChromiumInverseDeltaSlope = 1.0 / 60.0;
+    private const double ChromiumMinDurationFrames = 6.0;
+    private const double ChromiumMaxDurationFrames = 12.0;
+    private const double ChromiumImpulseMsPerPx = 1.5;
+    private const double ChromiumImpulseMinMs = 200.0;
+    private const double ChromiumImpulseMaxMs = 500.0;
+    private const double ChromiumDurationDivisor = 60.0;
+    // A trackpad already streams pixel deltas at display rate; full wheel-sized
+    // durations (200ms+) feel like the content is trailing the fingers. Keep the
+    // Chromium retargeting math but shorten its clock for precise input.
+    private const double PreciseDurationScale = 0.4;
+    // Chromium's stock ease-in-out starts with zero slope, which reads as input
+    // latency on a discrete wheel notch. Starting at average speed keeps the
+    // eased deceleration while moving on the first frame.
+    private const double EaseInOutFreshSlope = 1.0;
     private const double MultiplatformBaseMs = 380;
     private const double MultiplatformSpeed = 2.0;
     private const double ExternalScrollTolerance = 0.75;
@@ -28,9 +44,12 @@ internal static class ScrollMotion
 
     private static UIRoot? _root;
     private static ScrollController? _ctl;
-    private static IDisposable? _frame;
     private static bool _running;
     private static string _mode = "spring";
+    private static bool _frameHooked;
+    private static bool _keepAliveQueued;
+    private static int _generation;
+    private static long _lastTickFrame = -1;
 
     // Position state shared by all modes. Spring integrates _current/_velocity;
     // timed modes interpolate _from -> _target between _startedAt and duration.
@@ -42,11 +61,20 @@ internal static class ScrollMotion
     private static double _lastWheelDelta;
     private static double _dampingRatio = 1.3;
     private static double _durationMs;
+    private static double _durationMultiplier = 1.3;
     private static TimeSpan _startedAt;
     private static TimeSpan _lastTick;
 
-    // Chromium cubic-bezier control points; multiplatform uses easeOutQuart.
-    private static bool _easeOutQuart;
+    // Chromium animation state (times in unscaled seconds; clock time is divided
+    // by the duration multiplier, so real duration = base duration x multiplier).
+    private static double _chronInit;
+    private static double _chronTarget;
+    private static double _chronTotal;
+    private static double _chronLastRetarget;
+    private static bool _impulse;
+    private static bool _preciseInput;
+
+    // Chromium cubic-bezier control points.
     private static double _x1, _y1, _x2, _y2;
 
     public static bool IsAnimating => _running;
@@ -71,6 +99,7 @@ internal static class ScrollMotion
             return false;
         }
         if (e.DeltaY == 0) return false;
+        _preciseInput = e.IsPrecise;
 
         var ctl = FindVerticalScroller(e.Target);
         if (ctl is null) return false;
@@ -118,14 +147,31 @@ internal static class ScrollMotion
 
         if (_running)
         {
-            if (reversing) _velocity = 0;
-            _current = position;
-            _from = position;
-            _target = nextTarget;
-            _startedAt = now;
-            _durationMs = DurationFor(mode, settings.ScrollDurationMultiplier);
-            _dampingRatio = Math.Clamp(settings.ScrollDampingRatio, 0.5, 2);
-            ApplyCurve(mode, settings.ChromiumScrollCurve);
+            if (mode == "chromium" && !reversing)
+            {
+                var tScaled = (now - _startedAt).TotalSeconds / _durationMultiplier;
+                ChromiumUpdateTarget(tScaled, nextTarget);
+                _current = position;
+            }
+            else
+            {
+                if (reversing) _velocity = 0;
+                _current = position;
+                _target = nextTarget;
+                if (mode == "chromium")
+                {
+                    InitChromium(position, nextTarget, settings.ChromiumScrollCurve, now);
+                }
+                else
+                {
+                    _from = position;
+                    _startedAt = now;
+                    _durationMultiplier = ClampMultiplier(settings.ScrollDurationMultiplier);
+                    _durationMs = DurationFor(mode, settings.ScrollDurationMultiplier);
+                    _dampingRatio = Math.Clamp(settings.ScrollDampingRatio, 0.5, 2);
+                    ApplyCurve(mode, settings.ChromiumScrollCurve);
+                }
+            }
         }
         else
         {
@@ -139,7 +185,7 @@ internal static class ScrollMotion
     /// <summary>Stops any in-flight scroll animation without moving the container.</summary>
     public static void Cancel()
     {
-        if (!_running && _frame is null) return;
+        if (!_running && !_frameHooked) return;
         Stop();
     }
 
@@ -152,37 +198,94 @@ internal static class ScrollMotion
         _ctl = ctl;
         _mode = mode;
         _current = position;
-        _from = position;
-        _target = target;
         _velocity = 0;
         _lastApplied = ctl.OffsetY;
         _lastWheelDelta = 0;
         _dampingRatio = Math.Clamp(settings.ScrollDampingRatio, 0.5, 2);
-        _durationMs = DurationFor(mode, settings.ScrollDurationMultiplier);
+        _durationMultiplier = ClampMultiplier(settings.ScrollDurationMultiplier);
         ApplyCurve(mode, settings.ChromiumScrollCurve);
-        _startedAt = now;
+        if (mode == "chromium")
+        {
+            InitChromium(position, target, settings.ChromiumScrollCurve, now);
+        }
+        else
+        {
+            _from = position;
+            _target = target;
+            _durationMs = DurationFor(mode, settings.ScrollDurationMultiplier);
+            _startedAt = now;
+        }
         _lastTick = now;
+        _lastTickFrame = -1;
+        _generation++;
+        _keepAliveQueued = false;
         _running = true;
-        _frame?.Dispose();
-        _frame = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Tick);
+        if (!_frameHooked)
+        {
+            root.FrameRequested += OnFrameRequested;
+            _frameHooked = true;
+        }
+        EnsureKeepAlive(root);
     }
 
     private static void Stop()
     {
         _running = false;
-        _frame?.Dispose();
-        _frame = null;
+        _generation++;
+        _keepAliveQueued = false;
+        if (_frameHooked && _root is not null)
+        {
+            _root.FrameRequested -= OnFrameRequested;
+        }
+        _frameHooked = false;
         _ctl = null;
         _root = null;
         _velocity = 0;
         _lastWheelDelta = 0;
+        _lastTickFrame = -1;
     }
 
-    private static void Tick()
+    /// <summary>
+    /// Keeps the host displaying frames for the duration of the animation. AwAUI only
+    /// starts a new vsync frame when the tree still has pending work, so one tiny
+    /// after-layout callback stays queued until the scroll settles.
+    /// </summary>
+    private static void EnsureKeepAlive(UIRoot root)
     {
-        _frame = null;
+        if (_keepAliveQueued) return;
+        _keepAliveQueued = true;
+        var generation = _generation;
+        root.RequestAfterLayout(() => KeepAliveTick(generation));
+    }
+
+    private static void KeepAliveTick(int generation)
+    {
+        if (generation != _generation) return;
+        _keepAliveQueued = false;
+        if (!_running || _root is null) return;
+        EnsureKeepAlive(_root);
+    }
+
+    /// <summary>
+    /// Advances the animation on AwAUI's frame clock (vsync) instead of a timer, at
+    /// most once per rendered frame, and requests the next frame while still moving.
+    /// </summary>
+    private static void OnFrameRequested(UIRoot root)
+    {
+        if (!_running || !ReferenceEquals(root, _root)) return;
+        if (root.FrameNumber == _lastTickFrame)
+        {
+            EnsureKeepAlive(root);
+            return;
+        }
+        _lastTickFrame = root.FrameNumber;
+        Advance(root);
+        if (_running) EnsureKeepAlive(root);
+    }
+
+    private static void Advance(UIRoot root)
+    {
         if (!_running) return;
-        var root = _root;
         var ctl = _ctl;
         if (root is null || ctl is null || ctl.Element is null || !ctl.Element.IsAttached)
         {
@@ -246,6 +349,19 @@ internal static class ScrollMotion
                 _velocity = 0;
             }
         }
+        else if (_mode == "chromium")
+        {
+            var tScaled = (now - _startedAt).TotalSeconds / _durationMultiplier;
+            if (tScaled >= _chronTotal)
+            {
+                y = _chronTarget;
+                done = true;
+            }
+            else
+            {
+                y = ChromiumValueAt(tScaled);
+            }
+        }
         else
         {
             var elapsedMs = (now - _startedAt).TotalMilliseconds;
@@ -257,9 +373,7 @@ internal static class ScrollMotion
             }
             else
             {
-                var eased = _easeOutQuart
-                    ? 1 - Math.Pow(1 - p, 4)
-                    : CubicBezier(p, _x1, _y1, _x2, _y2);
+                var eased = 1 - Math.Pow(1 - p, 4);
                 y = _from + (_target - _from) * eased;
             }
         }
@@ -281,9 +395,7 @@ internal static class ScrollMotion
         if (done)
         {
             Stop();
-            return;
         }
-        _frame = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Tick);
     }
 
     private static void StepSpring(double dtSeconds)
@@ -303,42 +415,187 @@ internal static class ScrollMotion
     private static double CurrentAt(TimeSpan now)
     {
         if (_mode == "spring") return _current;
+        if (_mode == "chromium")
+        {
+            var tScaled = (now - _startedAt).TotalSeconds / _durationMultiplier;
+            return tScaled >= _chronTotal ? _chronTarget : ChromiumValueAt(tScaled);
+        }
         if (_durationMs <= 0) return _target;
         var p = Math.Clamp((now - _startedAt).TotalMilliseconds / _durationMs, 0, 1);
         if (p >= 1) return _target;
-        var eased = _easeOutQuart
-            ? 1 - Math.Pow(1 - p, 4)
-            : CubicBezier(p, _x1, _y1, _x2, _y2);
+        var eased = 1 - Math.Pow(1 - p, 4);
         return _from + (_target - _from) * eased;
     }
 
     private static double DurationFor(string mode, double multiplier)
     {
-        var m = double.IsFinite(multiplier) && multiplier > 0 ? Math.Clamp(multiplier, 0.25, 3) : 1.3;
-        return mode switch
-        {
-            "chromium" => ChromiumBaseMs * m,
-            "multiplatform" => MultiplatformBaseMs * m,
-            _ => 0,
-        };
+        return mode == "multiplatform" ? MultiplatformBaseMs * ClampMultiplier(multiplier) : 0;
     }
 
     private static void ApplyCurve(string mode, string curve)
     {
-        if (mode == "multiplatform")
+        _impulse = mode == "chromium" && curve == "impulse";
+    }
+
+    private static double ClampMultiplier(double multiplier)
+        => double.IsFinite(multiplier) && multiplier > 0 ? Math.Clamp(multiplier, 0.25, 3) : 1.3;
+
+    private static void InitChromium(double position, double target, string curve, TimeSpan now)
+    {
+        _startedAt = now;
+        _chronInit = position;
+        _chronTarget = target;
+        _chronLastRetarget = 0;
+        var impulse = curve == "impulse";
+        SetChronTiming(impulse, impulse ? 0 : EaseInOutFreshSlope);
+        var delta = Math.Abs(target - position);
+        _chronTotal = _impulse
+            ? ImpulseSegmentDuration(delta, 0)
+            : EaseInOutSegmentDuration(delta, 0);
+        _target = target;
+    }
+
+    /// <summary>Builds Chromium's DifferentiableCubic timing with a given initial slope.</summary>
+    private static void SetChronTiming(bool impulse, double slope)
+    {
+        _impulse = impulse;
+        if (impulse)
         {
-            _easeOutQuart = true;
-            return;
-        }
-        _easeOutQuart = false;
-        if (mode == "chromium" && curve == "impulse")
-        {
-            _x1 = 0.25; _y1 = 0.1; _x2 = 0.25; _y2 = 1;
+            if (!(slope >= 0) || double.IsInfinity(slope)) slope = 0;
+            var x1 = 0.25;
+            var y1 = 1.0;
+            if (x1 * slope < 1.0) y1 = x1 * slope;
+            else x1 = y1 / slope;
+            _x1 = x1; _y1 = y1; _x2 = 0.0; _y2 = 1.0;
         }
         else
         {
-            _x1 = 0.42; _y1 = 0; _x2 = 0.58; _y2 = 1;
+            slope = double.IsFinite(slope) ? Math.Clamp(slope, -1000.0, 1000.0) : 0;
+            _x1 = 0.42; _y1 = slope * 0.42; _x2 = 0.58; _y2 = 1.0;
         }
+    }
+
+    private static double EaseInOutSegmentDuration(double deltaAbs, double delayedBy)
+    {
+        var frames = Math.Clamp(
+            ChromiumInverseDeltaOffset + deltaAbs * -ChromiumInverseDeltaSlope,
+            ChromiumMinDurationFrames,
+            ChromiumMaxDurationFrames);
+        var seconds = frames / ChromiumDurationDivisor;
+        if (_preciseInput) seconds *= PreciseDurationScale;
+        return Math.Max(0, seconds - delayedBy);
+    }
+
+    private static double ImpulseSegmentDuration(double deltaAbs, double delayedBy)
+    {
+        var ms = Math.Clamp(deltaAbs * ChromiumImpulseMsPerPx, ChromiumImpulseMinMs, ChromiumImpulseMaxMs);
+        if (_preciseInput) ms *= PreciseDurationScale;
+        return Math.Max(0, ms / 1000.0 - delayedBy);
+    }
+
+    private static double ChromiumValueAt(double tScaled)
+    {
+        var duration = _chronTotal - _chronLastRetarget;
+        var t = tScaled - _chronLastRetarget;
+        if (duration <= 1e-9 || t >= duration) return _chronTarget;
+        if (t <= 0) return _chronInit;
+        var progress = BezierValue(t / duration, _x1, _y1, _x2, _y2);
+        return _chronInit + (_chronTarget - _chronInit) * progress;
+    }
+
+    private static double ChromiumVelocityAt(double tScaled)
+    {
+        var duration = _chronTotal - _chronLastRetarget;
+        if (duration <= 1e-9) return 0;
+        var t = tScaled - _chronLastRetarget;
+        if (t <= 0)
+            return (_x1 > 1e-9 ? _y1 / _x1 : 0) * ((_chronTarget - _chronInit) / duration);
+        if (t >= duration) return 0;
+        var slope = BezierSlope(t / duration, _x1, _y1, _x2, _y2);
+        return slope * ((_chronTarget - _chronInit) / duration);
+    }
+
+    /// <summary>
+    /// Port of Chromium ScrollOffsetAnimationCurve.UpdateTarget: keeps the existing
+    /// timeline, preserves velocity by adjusting the new segment's initial slope, and
+    /// picks the duration from the new delta (inverse-delta for easeInOut / px-based
+    /// for impulse). Scaling by durationMultiplier happens in the clock conversion.
+    /// </summary>
+    private static void ChromiumUpdateTarget(double tScaled, double newTarget)
+    {
+        var delayed = Math.Max(0, _chronLastRetarget - tScaled);
+        var t = Math.Max(tScaled, _chronLastRetarget);
+        if (!_impulse && Math.Abs(_chronTarget - newTarget) < 0.01)
+        {
+            _chronTarget = newTarget;
+            _target = newTarget;
+            return;
+        }
+        var current = ChromiumValueAt(t);
+        var newDelta = newTarget - current;
+        if (Math.Abs(newDelta) < 0.01)
+        {
+            _chronLastRetarget = t;
+            _chronTotal = t;
+            _chronTarget = newTarget;
+            _target = newTarget;
+            _current = current;
+            return;
+        }
+        var oldDuration = _chronTotal - _chronLastRetarget;
+        if (oldDuration <= 1e-9)
+        {
+            SetChronTiming(_impulse, _impulse ? 0 : EaseInOutFreshSlope);
+            _chronInit = current;
+            _chronTarget = newTarget;
+            _target = newTarget;
+            _chronTotal = t + (_impulse
+                ? ImpulseSegmentDuration(Math.Abs(newDelta), delayed)
+                : EaseInOutSegmentDuration(Math.Abs(newDelta), delayed));
+            _current = current;
+            return;
+        }
+        double newDuration;
+        if (_impulse)
+        {
+            newDuration = ImpulseSegmentDuration(Math.Abs(newDelta), delayed);
+        }
+        else
+        {
+            var baseDuration = EaseInOutSegmentDuration(Math.Abs(newDelta), delayed);
+            var velocity = ChromiumVelocityAt(t);
+            var bound = double.PositiveInfinity;
+            if (Math.Abs(velocity) >= 0.01)
+            {
+                var estimate = newDelta / velocity * 2.5;
+                if (estimate >= 0) bound = estimate;
+            }
+            newDuration = Math.Min(baseDuration, bound);
+        }
+        if (newDuration < 0.01)
+        {
+            _chronTarget = newTarget;
+            _target = newTarget;
+            _chronTotal = t;
+            _current = current;
+            return;
+        }
+        var oldVelocity = ChromiumVelocityAt(t);
+        // Chromium uses the signed maximum delta here: downward and upward travel
+        // both keep the new segment moving in the same direction as the velocity.
+        var newSlope = oldVelocity * (newDuration / newDelta);
+        if (_impulse)
+        {
+            var oldDelta = _chronTarget - current;
+            if ((oldDelta >= 0) != (newDelta >= 0)) newSlope = 0;
+        }
+        SetChronTiming(_impulse, newSlope);
+        _chronInit = current;
+        _chronTarget = newTarget;
+        _target = newTarget;
+        _chronTotal = t + newDuration;
+        _chronLastRetarget = t;
+        _current = current;
     }
 
     private static double ToPixels(WheelEvent e, ScrollController ctl)
@@ -376,7 +633,7 @@ internal static class ScrollMotion
         return null;
     }
 
-    private static double CubicBezier(double p, double x1, double y1, double x2, double y2)
+    private static double SolveBezierU(double p, double x1, double x2)
     {
         if (p <= 0) return 0;
         if (p >= 1) return 1;
@@ -385,12 +642,12 @@ internal static class ScrollMotion
         {
             var x = BezierAxis(u, x1, x2);
             var dx = BezierDerivative(u, x1, x2);
-            if (Math.Abs(dx) < 1e-6) break;
+            if (Math.Abs(dx) < 1e-7) break;
             var next = u - (x - p) / dx;
             if (next < 0 || next > 1) break;
             u = next;
         }
-        if (Math.Abs(BezierAxis(u, x1, x2) - p) > 1e-4)
+        if (Math.Abs(BezierAxis(u, x1, x2) - p) > 1e-5)
         {
             var lo = 0.0;
             var hi = 1.0;
@@ -401,7 +658,24 @@ internal static class ScrollMotion
                 else hi = u;
             }
         }
-        return BezierAxis(u, y1, y2);
+        return u;
+    }
+
+    private static double BezierValue(double p, double x1, double y1, double x2, double y2)
+    {
+        if (p <= 0) return 0;
+        if (p >= 1) return 1;
+        return BezierAxis(SolveBezierU(p, x1, x2), y1, y2);
+    }
+
+    private static double BezierSlope(double p, double x1, double y1, double x2, double y2)
+    {
+        if (p <= 0) return x1 > 1e-9 ? y1 / x1 : 0;
+        if (p >= 1) return x2 < 1 - 1e-9 ? (1 - y2) / (1 - x2) : 0;
+        var u = SolveBezierU(p, x1, x2);
+        var dx = BezierDerivative(u, x1, x2);
+        if (Math.Abs(dx) < 1e-9) return 0;
+        return BezierDerivative(u, y1, y2) / dx;
     }
 
     private static double BezierAxis(double u, double a1, double a2)

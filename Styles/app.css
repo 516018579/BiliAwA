@@ -840,7 +840,6 @@ img {
   line-height: 1.35;
   color: #fff;
   background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(8px);
   
   font-variant-numeric: tabular-nums;
 }
@@ -5779,7 +5778,6 @@ img {
   align-items: center; justify-content: center;
   color: #fff;
   background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
   opacity: 0;
   transform: translateY(-4px);
   transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), background 0.2s var(--ease);
@@ -5813,7 +5811,6 @@ img {
   padding: 2px 8px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(8px);
   color: #fff;
   font-size: 13.5px;
   line-height: 1.2;

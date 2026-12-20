@@ -494,7 +494,7 @@
 
     private string ScrollModeHint => Settings.ScrollAnimation switch
     {
-        "chromium" => "Chromium 平滑：按所选曲线在设定时长内过渡，默认时长倍率 1.30。",
+        "chromium" => "Chromium 平滑：EaseInOut 缓停 / Impulse 快启，时长随距离自适应，触控板自动缩短以保持跟手。",
         "multiplatform" => "多平台平滑：基础时长 380 毫秒、距离 2 倍；上方倍率在此基础上调整。",
         "off" => "已关闭平滑滚动，鼠标滚轮与触控板使用 AwAUI 原生滚动。",
         _ => "原有弹簧：模拟受阻尼的弹簧收尾，默认阻尼比 1.30；适用于鼠标滚轮与触控板。",
