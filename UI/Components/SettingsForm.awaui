@@ -27,6 +27,16 @@
         ("web", "网页"), ("client", "客户端"),
     };
 
+    private static readonly (string Key, string Label)[] ScrollAnimations =
+    {
+        ("spring", "原有弹簧"), ("chromium", "Chromium 平滑"), ("multiplatform", "多平台平滑"), ("off", "关闭（原生）"),
+    };
+
+    private static readonly (string Key, string Label)[] ChromiumCurves =
+    {
+        ("easeInOut", "EaseInOut"), ("impulse", "Impulse"),
+    };
+
     private static readonly (int Quality, string Label)[] Qualities =
     {
         (120, "4K"), (80, "1080P"), (64, "720P"), (32, "480P"),
@@ -476,6 +486,24 @@
         Save(NumJson(group, field, raw, integer));
     }
 
+    private bool ScrollParamsDefault =>
+        Settings.ChromiumScrollCurve == "easeInOut"
+        && Math.Abs(Settings.ScrollDistanceMultiplier - 1) < 0.0001
+        && Math.Abs(Settings.ScrollDurationMultiplier - 1.3) < 0.0001
+        && Math.Abs(Settings.ScrollDampingRatio - 1.3) < 0.0001;
+
+    private string ScrollModeHint => Settings.ScrollAnimation switch
+    {
+        "chromium" => "Chromium 平滑：按所选曲线在设定时长内过渡，默认时长倍率 1.30。",
+        "multiplatform" => "多平台平滑：基础时长 380 毫秒、距离 2 倍；上方倍率在此基础上调整。",
+        "off" => "已关闭平滑滚动，鼠标滚轮与触控板使用 AwAUI 原生滚动。",
+        _ => "原有弹簧：模拟受阻尼的弹簧收尾，默认阻尼比 1.30；适用于鼠标滚轮与触控板。",
+    };
+
+    private void ResetScrollParams()
+        => Save("{\"chromiumScrollCurve\":\"easeInOut\",\"scrollDistanceMultiplier\":1,"
+            + "\"scrollDurationMultiplier\":1.3,\"scrollDampingRatio\":1.3}");
+
     private async Task LogoutAsync() => await AppState.LogoutAsync();
 }
 
@@ -565,6 +593,110 @@
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Motion ? " on" : ""))" @onclick="@(() => Save(Bool("", "motion", !Settings.Motion)))"></AwAUI.UI.Button>
       </div>
     </div>
+
+    <div class="section-head" style="margin-top:22px">
+      <div class="t-h2">滚动动画</div>
+      <div class="hint">参考 BiliSail 的平滑滚动</div>
+    </div>
+
+    <div class="field">
+      <div class="label">
+        <text class="t-b">滚动动画模式</text>
+        <span>作用于鼠标滚轮与触控板两指滚动；Ctrl / Alt / Meta 组合键保持原生</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var item in ScrollAnimations)
+          {
+            <AwAUI.UI.Button @key="item.Key" class="@("btn-el" + (Settings.ScrollAnimation == item.Key ? " on" : ""))" @onclick="@(() => Save(Str("scrollAnimation", item.Key)))">@item.Label</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+
+    @if (Settings.ScrollAnimation == "chromium")
+    {
+      <div class="field">
+        <div class="label">
+          <text class="t-b">Chromium 动画类型</text>
+          <span>EaseInOut 起步与收尾更平稳，Impulse 响应更直接</span>
+        </div>
+        <div class="control">
+          <div class="seg">
+            @foreach (var curve in ChromiumCurves)
+            {
+              <AwAUI.UI.Button @key="curve.Key" class="@("btn-el" + (Settings.ChromiumScrollCurve == curve.Key ? " on" : ""))" @onclick="@(() => Save(Str("chromiumScrollCurve", curve.Key)))">@curve.Label</AwAUI.UI.Button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (Settings.ScrollAnimation != "off")
+    {
+      <div class="field">
+        <div class="label">
+          <text class="t-b">滚动距离倍率</text>
+          <span>每次滚轮输入移动的距离（默认 1.00×，范围 0.25–4）</span>
+        </div>
+        <div class="control">
+          <div class="range-wrap2">
+            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDistanceMultiplier", 0.25, 4, 0.05, false))">
+              <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDistanceMultiplier, 0.25, 4)}px")"></div>
+            </AwAUI.UI.Button>
+            <span class="range-val2">@NumLabel(Settings.ScrollDistanceMultiplier, 0.05, "×")</span>
+          </div>
+        </div>
+      </div>
+
+      @if (Settings.ScrollAnimation != "spring")
+      {
+        <div class="field">
+          <div class="label">
+            <text class="t-b">动画时长倍率</text>
+            <span>默认 1.30×；1.00 为原始时长，越大过渡越舒缓（范围 0.25–3）</span>
+          </div>
+          <div class="control">
+            <div class="range-wrap2">
+              <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDurationMultiplier", 0.25, 3, 0.05, false))">
+                <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDurationMultiplier, 0.25, 3)}px")"></div>
+              </AwAUI.UI.Button>
+              <span class="range-val2">@NumLabel(Settings.ScrollDurationMultiplier, 0.05, "×")</span>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (Settings.ScrollAnimation == "spring")
+      {
+        <div class="field">
+          <div class="label">
+            <text class="t-b">滚轮阻尼比</text>
+            <span>默认 1.30；小于 1 更有弹性，大于 1 收尾更缓和（范围 0.5–2）</span>
+          </div>
+          <div class="control">
+            <div class="range-wrap2">
+              <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDampingRatio", 0.5, 2, 0.05, false))">
+                <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDampingRatio, 0.5, 2)}px")"></div>
+              </AwAUI.UI.Button>
+              <span class="range-val2">@NumLabel(Settings.ScrollDampingRatio, 0.05, "")</span>
+            </div>
+          </div>
+        </div>
+      }
+
+      <div class="field">
+        <div class="label">
+          <text class="t-b">滚动参数</text>
+          <span>恢复曲线 EaseInOut、距离 1.00×、时长 1.30×、阻尼比 1.30</span>
+        </div>
+        <div class="control">
+          <AwAUI.UI.Button class="btn-el btn small" disabled="@ScrollParamsDefault" @onclick="@ResetScrollParams">恢复默认</AwAUI.UI.Button>
+        </div>
+      </div>
+    }
+
+    <text class="hint">@ScrollModeHint</text>
   </div>
 }
 

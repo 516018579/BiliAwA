@@ -1,4 +1,4 @@
-<div class="@AppState.ShellClass" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels">
+<div class="@AppState.ShellClass" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
   <div class="backdrop"></div>
 
   <!-- Borderless resize grips: the window has no native frame, so the shell owns
@@ -131,6 +131,7 @@
 
     protected override void OnUnmount()
     {
+        ScrollMotion.Cancel();
         Router.Changed -= OnRouteChanged;
         AppState.SettingsChanged -= OnSettingsChanged;
         base.OnUnmount();
@@ -138,6 +139,8 @@
 
     private void OnSettingsChanged()
     {
+        // A mode/motion change must take effect immediately, not finish an old curve.
+        ScrollMotion.Cancel();
         // Theme, accent, glass and compact sidebar all change the shell's own styling,
         // so the chrome has to rebuild along with the page inside it.
         if (IsMounted) Invalidate();
@@ -145,6 +148,7 @@
 
     private async void OnRouteChanged()
     {
+        ScrollMotion.Cancel();
         if (_stage.Current?.ScrollController is { } ctl)
         {
             _scroll[_lastKey] = ctl.OffsetY;
@@ -167,6 +171,8 @@
         _scroll[_lastKey] = e.Offset.Y;
         if (e.Controller is { } ctl) AppState.NotifyMainScrolled(e.Offset.Y, ctl.MaxOffset.Y);
     }
+
+    private void OnWheel(WheelEvent e) => ScrollMotion.HandleWheel(e, Root);
 
     // A press on the AwAUI shell outside the native video dismisses panels opened inside it.
     private static void DismissPlayerPanels()

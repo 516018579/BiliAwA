@@ -124,6 +124,16 @@ public sealed class SettingsModel
     public string Accent { get; set; } = "#fb7299";
     public int Glass { get; set; } = 70;
     public bool Motion { get; set; } = true;
+    /// <summary>Wheel/trackpad scroll animation: "spring" (default), "chromium", "multiplatform" or "off".</summary>
+    public string ScrollAnimation { get; set; } = "spring";
+    /// <summary>Chromium-mode curve: "easeInOut" (default) or "impulse".</summary>
+    public string ChromiumScrollCurve { get; set; } = "easeInOut";
+    /// <summary>Wheel distance multiplier (0.25–4, default 1).</summary>
+    public double ScrollDistanceMultiplier { get; set; } = 1;
+    /// <summary>Animation duration multiplier for Chromium/multiplatform modes (0.25–3, default 1.3).</summary>
+    public double ScrollDurationMultiplier { get; set; } = 1.3;
+    /// <summary>Damping ratio for the spring mode (0.5–2, default 1.3).</summary>
+    public double ScrollDampingRatio { get; set; } = 1.3;
     public bool CompactSidebar { get; set; }
     public string WindowMode { get; set; } = "single";
     public string VideoLayout { get; set; } = "web";
@@ -148,6 +158,19 @@ public sealed class SettingsModel
         if (s.WindowMode is not ("single" or "multi")) s.WindowMode = d.WindowMode;
         if (s.VideoLayout is not ("web" or "client")) s.VideoLayout = d.VideoLayout;
         if (s.Glass <= 0) s.Glass = d.Glass;
+        if (s.ScrollAnimation is not ("spring" or "chromium" or "multiplatform" or "off"))
+            s.ScrollAnimation = d.ScrollAnimation;
+        if (s.ChromiumScrollCurve is not ("easeInOut" or "impulse"))
+            s.ChromiumScrollCurve = d.ChromiumScrollCurve;
+        s.ScrollDistanceMultiplier = double.IsFinite(s.ScrollDistanceMultiplier) && s.ScrollDistanceMultiplier > 0
+            ? Math.Clamp(s.ScrollDistanceMultiplier, 0.25, 4)
+            : d.ScrollDistanceMultiplier;
+        s.ScrollDurationMultiplier = double.IsFinite(s.ScrollDurationMultiplier) && s.ScrollDurationMultiplier > 0
+            ? Math.Clamp(s.ScrollDurationMultiplier, 0.25, 3)
+            : d.ScrollDurationMultiplier;
+        s.ScrollDampingRatio = double.IsFinite(s.ScrollDampingRatio) && s.ScrollDampingRatio > 0
+            ? Math.Clamp(s.ScrollDampingRatio, 0.5, 2)
+            : d.ScrollDampingRatio;
         s.Recommend ??= new RecommendSettings();
         s.Recommend.BlockedKeywords ??= new List<string>();
         s.Recommend.BlockedUps ??= new List<string>();
