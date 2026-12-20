@@ -121,7 +121,7 @@
     duration: 0, qualities: [], qn: 0, chapters: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
 
-    loaded: false, playing: false, buffering: false, error: null, switching: false,
+    loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
     viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
     teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false, startedAt: 0,
 
@@ -152,6 +152,8 @@
 
     playBtn: $('play-btn'), curTime: $('cur-time'), durTime: $('dur-time'),
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
+    controlTip: $('control-tip'),
+    refreshCover: $('live-refresh-cover'),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
     qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
@@ -1957,7 +1959,17 @@
     }
     SpeedMeter.sync();
   }
+  function hideRefreshCover() {
+    if (!el.refreshCover) return;
+    el.refreshCover.hidden = true;
+    el.refreshCover.removeAttribute('src');
+  }
   function dismissBoot() {
+    if (state.quietLoad) {
+      try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
+      hideRefreshCover();
+    }
+    state.quietLoad = false;
     if (el.boot) el.boot.hidden = true;
     syncBootSpinner();
     cancelSeekWait();
@@ -2118,6 +2130,7 @@
     el.dmBtn.classList.toggle('on', enabled);
     el.dmBtn.classList.toggle('off', !enabled);
     el.dmBtn.setAttribute('aria-pressed', String(enabled));
+    el.dmBtn.title = enabled ? '关闭弹幕' : '开启弹幕';
     el.dmEnabled.setAttribute('aria-checked', String(enabled));
     if (!enabled) Danmaku.clear();
     Bridge.send('danmaku-settings', { settings: cloneDanmaku() });
@@ -2139,6 +2152,7 @@
     document.body.classList.toggle('theater', val);
     el.theaterBtn.classList.toggle('on', val);
     el.theaterBtn.setAttribute('aria-pressed', String(val));
+    el.theaterBtn.title = val ? '退出剧场模式' : '剧场模式';
     Bridge.send('theater-change', { value: val });
     sendState(true);
     wake();
@@ -2183,6 +2197,7 @@
     state.fullscreen = on;
     el.stage.classList.toggle('fullscreen-on', on);
     el.fullscreenBtn.setAttribute('aria-label', on ? '退出全屏' : '全屏');
+    el.fullscreenBtn.title = on ? '退出全屏' : '全屏';
     Bridge.send('fullscreen-change', { value: on });
     sendState(true);
     wake();
@@ -2196,6 +2211,27 @@
 
     var wasLive = state.isLive;
     var previousRoomId = state.roomId;
+    var quiet = !!p.quiet && state.isLive && wasLive && state.loaded && !state.error;
+    state.quietLoad = quiet;
+    // Keep the current frame on screen while a quiet live refresh swaps the source:
+    // grab it as a poster so tearing the media down never flashes black.
+    var quietFrame = '';
+    if (quiet) {
+      try {
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          var snap = document.createElement('canvas');
+          snap.width = video.videoWidth;
+          snap.height = video.videoHeight;
+          snap.getContext('2d').drawImage(video, 0, 0, snap.width, snap.height);
+          quietFrame = snap.toDataURL('image/jpeg', 0.82);
+        }
+      } catch (e) { quietFrame = ''; }
+    }
+    hideRefreshCover();
+    if (quiet && quietFrame && el.refreshCover) {
+      el.refreshCover.src = quietFrame;
+      el.refreshCover.hidden = false;
+    }
     // A quality switch reloads the same video; keep what was already watched.
     var keepHeatProgress = state.switching && !state.isLive;
     teardownMedia();
@@ -2210,7 +2246,7 @@
     cancelSeekWait();
     el.loading.hidden = true;
     el.loading.classList.remove('seek-loading');
-    if (el.boot) el.boot.hidden = false;
+    if (el.boot && !quiet) el.boot.hidden = false;
     setBuffering(true, '加载中…');
     closePops();
     hideCtxMenu();
@@ -2269,7 +2305,7 @@
     el.title.textContent = state.title || '视频';
     el.subtitle.textContent = state.subtitle || '';
     el.stage.classList.toggle('is-live', state.isLive);
-    revealLiveChrome(false);
+    if (!quiet) revealLiveChrome(false);
     if (state.isLive) {
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
       el.stage.classList.remove('idle');
@@ -2277,7 +2313,8 @@
       wake();
     }
     el.idleHint.hidden = true;
-    if (state.poster) video.setAttribute('poster', state.poster);
+    if (quiet && quietFrame) video.setAttribute('poster', quietFrame);
+    else if (state.poster) video.setAttribute('poster', state.poster);
     else video.removeAttribute('poster');
 
     state.danmakuList = Array.isArray(p.danmaku) ? p.danmaku : [];
@@ -2305,7 +2342,7 @@
     sendState(true);
 
     if (!state.url) { fail('缺少播放地址'); return; }
-    if (el.boot) {
+    if (el.boot && !quiet) {
       el.bootText.textContent = state.isLive ? '正在连接直播间…' : '正在加载视频…';
       schedulePresent('boot', 40);
     }
@@ -2567,8 +2604,10 @@
     state.playing = playing;
     el.playBtn.dataset.state = playing ? 'pause' : 'play';
     el.playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
+    el.playBtn.title = playing ? '暂停' : '播放';
     el.stage.classList.toggle('is-playing', playing);
     showCenterPlay(!playing && state.loaded && !state.error);
+    if (state.isLive && !playing && state.loaded) revealLiveChrome(true);
   }
 
   function showCenterPlay(on) {
@@ -2580,6 +2619,10 @@
   function setBuffering(on, text) {
     state.buffering = !!on;
     if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
+    if (on && state.quietLoad) {
+      if (!video.paused) armStallWatchdog();
+      return;
+    }
     if (on) {
       if (seekWaitActive) {
         if (!video.paused) armStallWatchdog();
@@ -2618,6 +2661,11 @@
   function fail(message) {
     var msg = message || '播放失败';
     state.error = msg;
+    if (state.quietLoad) {
+      try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
+      hideRefreshCover();
+    }
+    state.quietLoad = false;
     state.buffering = false;
     cancelSeekWait();
     dismissBoot();
@@ -2662,6 +2710,7 @@
     el.volTip.textContent = pct + '%';
     el.muteBtn.classList.toggle('muted', muted || pct === 0);
     el.muteBtn.setAttribute('aria-label', muted ? '取消静音' : '静音');
+    el.muteBtn.title = muted ? '取消静音' : '静音';
     el.muteBtn.setAttribute('aria-pressed', String(muted));
   }
 
@@ -3137,6 +3186,7 @@
     el.dmBtn.classList.toggle('on', !!d.enabled);
     el.dmBtn.classList.toggle('off', !d.enabled);
     el.dmBtn.setAttribute('aria-pressed', String(!!d.enabled));
+    el.dmBtn.title = d.enabled ? '关闭弹幕' : '开启弹幕';
     markDmToggle(el.dmShowScroll, d.showScroll !== false, 'aria-pressed');
     markDmToggle(el.dmShowTop, d.showTop !== false, 'aria-pressed');
     markDmToggle(el.dmShowBottom, d.showBottom !== false, 'aria-pressed');
@@ -3286,6 +3336,7 @@
     if (el.qualityBtn) {
       var qualityLabel = currentDesc || '画质';
       el.qualityBtn.textContent = qualityLabel;
+      el.qualityBtn.classList.toggle('quality-empty', state.isLive && !has);
       el.qualityBtn.title = currentDesc ? '播放画质 · ' + currentDesc : '播放画质';
       el.qualityBtn.setAttribute('aria-label', currentDesc ? '播放画质 ' + currentDesc : '播放画质');
     }
@@ -3611,6 +3662,7 @@
     if (!state.loaded || state.isLive || video.paused || state.seeking || anyPopoverOpen()) return;
     if (el.controls.matches && el.controls.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 1500); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 900); return; }
+    hideControlTip();
     el.stage.classList.add('idle');
   }
 
@@ -3626,9 +3678,12 @@
   }
 
   function revealLiveChrome(show) {
-    var on = !!show && state.isLive;
+    // A paused live room keeps its toolbar (and the room title) on screen.
+    var paused = state.loaded && video.paused && !state.error;
+    var on = state.isLive && (!!show || paused);
     el.stage.classList.toggle('live-chrome-away', state.isLive && !on);
     if (!on) {
+      hideControlTip();
       closePops();
       if (el.volWrap) el.volWrap.classList.remove('open');
     }
@@ -3675,7 +3730,7 @@
 
   function showPop(which) {
     if (which !== 'quality' && which !== 'rate' && which !== 'dm' && which !== 'play' && which !== 'cc') return;
-    if (state.isLive && which !== 'dm') return;
+    if (state.isLive && which !== 'dm' && which !== 'quality') return;
     var parts = popParts(which), pop = parts.pop, btn = parts.btn;
     if (!pop || !btn) return;
     closePops();
@@ -4099,8 +4154,52 @@
     }, 240);
   }
 
+  function hideControlTip() {
+    if (!el.controlTip) return;
+    el.controlTip.classList.remove('show');
+    el.controlTip.setAttribute('aria-hidden', 'true');
+  }
+
+  function showControlTip(btn) {
+    if (!el.controlTip || !btn) return;
+    var text = btn.getAttribute('title') || btn.getAttribute('aria-label') || '';
+    if (!text) return;
+    el.controlTip.textContent = text;
+    el.controlTip.classList.add('show');
+    el.controlTip.setAttribute('aria-hidden', 'false');
+    var fr = el.frame.getBoundingClientRect();
+    var br = btn.getBoundingClientRect();
+    var tw = el.controlTip.offsetWidth;
+    var th = el.controlTip.offsetHeight;
+    var x = br.left - fr.left + br.width / 2;
+    var minX = 8 + tw / 2;
+    var maxX = fr.width - 8 - tw / 2;
+    x = maxX < minX ? fr.width / 2 : clamp(x, minX, maxX);
+    var y = br.top - fr.top - th - 8;
+    if (y < 8) y = Math.min(fr.height - th - 8, br.bottom - fr.top + 8);
+    el.controlTip.style.left = x.toFixed(1) + 'px';
+    el.controlTip.style.top = Math.max(8, y).toFixed(1) + 'px';
+  }
+
+  function bindControlTips() {
+    if (!el.controlTip || !el.controls) return;
+    var buttons = el.controls.querySelectorAll('.btn-row button');
+    Array.prototype.forEach.call(buttons, function (btn) {
+      btn.addEventListener('pointerenter', function () { showControlTip(btn); });
+      btn.addEventListener('pointerleave', hideControlTip);
+      btn.addEventListener('pointerdown', hideControlTip);
+      btn.addEventListener('focus', function () { showControlTip(btn); });
+      btn.addEventListener('blur', hideControlTip);
+    });
+  }
+
   function bindControls() {
     el.playBtn.addEventListener('click', function () { toggle(); wake(); });
+    var refreshBtn = $('refresh-btn');
+    if (refreshBtn) refreshBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Bridge.send('refresh-live');
+    });
     el.centerPlay.addEventListener('click', function () { toggle(); wake(); });
     el.muteBtn.addEventListener('click', function () { setMuted(); wake(); });
 
@@ -4365,6 +4464,7 @@
       if (state.isLive) revealLiveChrome(false);
     });
     el.controls.addEventListener('pointermove', wake);
+    bindControlTips();
   }
 
   /* ---- 14. keyboard ------------------------------------------------------ */

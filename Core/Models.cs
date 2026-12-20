@@ -198,6 +198,10 @@ public sealed class LiveRoom
     public long Attention { get; set; }
     public string Format { get; set; } = "";
     public string LiveUrl { get; set; } = "";
+    /// <summary>All host candidates returned for the chosen live stream (first is primary).</summary>
+    public List<string> LiveUrls { get; set; } = new();
+    /// <summary>Quality actually returned by the playurl API (may differ from the request).</summary>
+    public long Qn { get; set; }
     public List<Quality> Qualities { get; set; } = new();
 }
 

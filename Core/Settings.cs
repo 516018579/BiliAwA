@@ -119,8 +119,12 @@ public sealed class MessagesSettings
 public sealed class SettingsModel
 {
     public string Theme { get; set; } = "dark";
-    /// <summary>界面字体，保存 UiFonts 中的稳定键；未知值回退到默认字体。</summary>
+    /// <summary>界面字体键：system、内置字体键或 local:&lt;本机字体族名&gt;。</summary>
     public string UiFont { get; set; } = UiFonts.DefaultKey;
+    /// <summary>用户从本机字体中添加的字体族名（保留添加顺序）。</summary>
+    public List<string> UiFontsAdded { get; set; } = new();
+    /// <summary>用户从内置字体卡片中删除的字体键（隐藏，不删除内置定义）。</summary>
+    public List<string> UiFontsRemoved { get; set; } = new();
     public string Accent { get; set; } = "#fb7299";
     public int Glass { get; set; } = 70;
     public bool Motion { get; set; } = true;
@@ -153,7 +157,9 @@ public sealed class SettingsModel
     {
         var d = Default();
         if (s.Theme.Length == 0) s.Theme = d.Theme;
-        s.UiFont = UiFonts.NormalizeKey(s.UiFont);
+        s.UiFontsAdded = UiFonts.CleanFamilies(s.UiFontsAdded);
+        s.UiFontsRemoved = UiFonts.CleanRemoved(s.UiFontsRemoved);
+        s.UiFont = UiFonts.NormalizeKey(s.UiFont, s.UiFontsAdded, s.UiFontsRemoved);
         if (s.Accent.Length == 0) s.Accent = d.Accent;
         if (s.WindowMode is not ("single" or "multi")) s.WindowMode = d.WindowMode;
         if (s.VideoLayout is not ("web" or "client")) s.VideoLayout = d.VideoLayout;

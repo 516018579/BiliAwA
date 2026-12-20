@@ -97,6 +97,9 @@ public static class Program
                 // AwAUI scene; --devtools opens it immediately on launch.
                 var devTools = DevToolsPanel.Attach(host, ctx.Platform, ctx.Renderer, ctx.TextEngine);
                 if (Array.IndexOf(args, "--devtools") >= 0) devTools.Open();
+                // Enumerate installed font families in the background so the first
+                // settings render does not wait for the OS font catalogue.
+                _ = Task.Run(() => BiliAwA.UI.FontCatalog.Installed);
             });
 
         try

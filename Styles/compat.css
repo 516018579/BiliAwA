@@ -150,19 +150,24 @@
 /* score line must stay on one row: engine lays block children vertically otherwise */
 .mc-score { display: flex !important; flex-direction: row; align-items: baseline; gap: 0; }
 
-/* --- settings slider (appearance) drawn natively: 150x4 track, accent fill, 15px ring thumb --- */
+/* --- settings slider drawn natively: 174x4 rail centered in a 24px hit area, accent fill, 15px ring thumb --- */
 .range-wrap2 { position: relative; display: flex; flex-direction: row; align-items: center; gap: 10px; width: 240px; height: 24px; flex: none; }
-.range-track2 { position: relative; width: 174px; height: 4px; padding: 0; border-radius: 2px; background: #3b3f48; flex: none; }
-.range-fill2 { position: absolute; left: 0; top: 0; height: 4px; border-radius: 4px; background: var(--accent); }
-.range-thumb2 { position: absolute; top: 2px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.range-track2 { position: relative; width: 174px; height: 24px; padding: 0; flex: none; cursor: pointer; touch-action: none; }
+.range-rail2 { position: absolute; left: 0; top: 10px; width: 100%; height: 4px; border-radius: 2px; background: #3b3f48; pointer-events: none; }
+.range-fill2 { position: absolute; left: 0; top: 10px; height: 4px; border-radius: 4px; background: var(--accent); pointer-events: none; }
+.range-thumb2 { position: absolute; top: 12px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); pointer-events: none; }
+.range-track2.range-anim .range-thumb2 { transition: left 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+.range-track2.range-anim .range-fill2 { transition: width 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+.range-track2.dragging { cursor: grabbing; }
+.range-track2.dragging .range-thumb2,
+.range-track2.dragging .range-fill2 { transition: none; }
+.range-track2:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
 .range-val2 { width: 56px; text-align: right; font-size: 14px; color: var(--text-2); flex: none; }
 .about-info { display: flex; flex-direction: column; gap: 2px; }
 .panel p.hint { margin: 0; }
 .textarea { height: 82px; min-height: 82px; padding: 9px 11px; line-height: 1.6; }
 .spin { display: inline-flex; }
 .field-stack .cdn-row .name { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
-.range-fill2 { pointer-events: none; }
-.range-thumb2 { pointer-events: none; }
 .about-note { margin-top: 18px; }
 
 /* Reference typography outside .section-head: plain body text, not the dim hint chip. */

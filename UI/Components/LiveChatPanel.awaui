@@ -29,13 +29,14 @@
         <div class="chat-line" @key="line.Key">
           @if (!string.IsNullOrEmpty(m.Face))
           {
-            <img src="@Fmt.Face(m.Face)" alt="" />
+            <img class="chat-face" src="@Fmt.Face(m.Face)" alt="" />
           }
           @if (!string.IsNullOrEmpty(m.Medal))
           {
             <span class="medal">@m.Medal</span>
           }
           <text class="@(m.IsAdmin ? "t-b admin" : "t-b")">@m.Uname</text>
+          <span class="chat-colon">:</span>
           @if (m.Sticker is not null)
           {
             <img class="live-sticker" src="@m.Sticker.Url" alt="@m.Text" title="@m.Text"

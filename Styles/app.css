@@ -2922,13 +2922,23 @@ img {
 
 .chat-line {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-2);
   animation: fade 0.3s var(--ease) both;
   word-break: break-word;
+}
+
+.chat-line .chat-face,
+.chat-line .medal {
+  margin-top: 2px;
+}
+
+.chat-colon {
+  flex: none;
+  color: var(--text-2);
 }
 
 .chat-line img {
@@ -7226,7 +7236,7 @@ img {
 .dyn-page {
   height: 100%;
   min-height: 0;
-  padding: 18px 24px 0;
+  padding: 18px 24px 16px;
   box-sizing: border-box;
 }
 
@@ -8767,6 +8777,14 @@ div.confirm-delete .btn.danger:hover {
   display: block;
   max-height: 2.9em;
   overflow: hidden;
+}
+
+.vt-title .vt-hit {
+  color: var(--accent);
+  font-weight: 700;
+  background: var(--accent-soft);
+  border-radius: 3px;
+  padding: 0 1px;
 }
 
 .vt-meta {

@@ -58,6 +58,8 @@
     private readonly State<List<CDNResult>?> _results = new((List<CDNResult>?)null);
     private readonly State<string> _testingRegion = new("");
     private readonly State<bool> _confirmReset = new(false);
+    private readonly State<bool> _fontPicker = new(false);
+    private readonly State<string> _fontQuery = new("");
 
     private CancellationTokenSource? _cts;
 
@@ -215,7 +217,144 @@
         => value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
 
     private bool IsAccent(string value) => string.Equals(Settings.Accent, value, StringComparison.OrdinalIgnoreCase);
-    private bool IsUiFont(string key) => string.Equals(Settings.UiFont, key, StringComparison.OrdinalIgnoreCase);
+
+    // ---------- interface font helpers ----------
+
+    private UiFonts.Choice CurrentFont => FontCatalog.EffectiveChoice(Settings);
+
+    private IReadOnlyList<UiFonts.Choice> VisibleFonts
+    {
+        get
+        {
+            var list = new List<UiFonts.Choice> { FontCatalog.SystemChoice };
+            foreach (var font in UiFonts.All)
+            {
+                if (Settings.UiFontsRemoved.Any(k => string.Equals(k, font.Key, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                list.Add(font);
+            }
+            foreach (var family in Settings.UiFontsAdded)
+                list.Add(UiFonts.Local(family));
+            return list;
+        }
+    }
+
+    private bool IsUiFont(UiFonts.Choice font) => font.Key == CurrentFont.Key;
+    private static bool FontAvailable(UiFonts.Choice font) => FontCatalog.IsInstalled(font);
+
+    private string FontClass(UiFonts.Choice font)
+    {
+        var cls = "btn-el font-opt";
+        if (IsUiFont(font)) cls += " on";
+        if (!FontAvailable(font)) cls += " font-missing";
+        return cls;
+    }
+
+    private string FontState(UiFonts.Choice font)
+        => !FontAvailable(font) ? "未安装" : IsUiFont(font) ? "当前使用" : "选择";
+
+    private string FontLabel(UiFonts.Choice font) => font.Label + (font.IsSystem ? " (系统默认)" : "");
+
+    private List<string> PickerFamilies()
+    {
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var font in VisibleFonts)
+        {
+            foreach (var family in font.PrimaryFamilies) shown.Add(family);
+            if (font.IsLocal) shown.Add(font.Label);
+        }
+        var query = _fontQuery.Value.Trim();
+        return FontCatalog.Installed
+            .Where(family => !shown.Contains(family))
+            .Where(family => query.Length == 0 || family.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private string PickerCount() => PickerFamilies().Count + " 个可添加";
+
+    private void ToggleFontPicker()
+    {
+        _fontPicker.Value = !_fontPicker.Value;
+        _fontQuery.Value = "";
+    }
+
+    private void CloseFontPicker()
+    {
+        _fontPicker.Value = false;
+        _fontQuery.Value = "";
+    }
+
+    private void AddFont(string family)
+    {
+        var name = family.Trim();
+        if (name.Length == 0) return;
+        UiFonts.Choice? builtin = null;
+        foreach (var choice in UiFonts.All)
+        {
+            if (choice.PrimaryFamilies.Any(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                builtin = choice;
+                break;
+            }
+        }
+
+        var added = new List<string>(Settings.UiFontsAdded);
+        var removed = new List<string>(Settings.UiFontsRemoved);
+        string key;
+        if (builtin is not null)
+        {
+            removed.RemoveAll(k => string.Equals(k, builtin.Key, StringComparison.OrdinalIgnoreCase));
+            key = builtin.Key;
+        }
+        else
+        {
+            var match = added.FirstOrDefault(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                if (added.Count >= UiFonts.MaxLocalFonts)
+                {
+                    AppState.Toast("最多添加 " + UiFonts.MaxLocalFonts + " 个本机字体");
+                    return;
+                }
+                added.Add(name);
+                match = name;
+            }
+            key = UiFonts.LocalPrefix + match;
+        }
+
+        Save(FontPatch(added, removed, key));
+        _fontPicker.Value = false;
+        _fontQuery.Value = "";
+    }
+
+    private void RemoveFont(UiFonts.Choice font)
+    {
+        if (font.IsSystem) return;
+        var added = new List<string>(Settings.UiFontsAdded);
+        var removed = new List<string>(Settings.UiFontsRemoved);
+        if (font.IsLocal)
+        {
+            var family = UiFonts.LocalFamily(font.Key);
+            added.RemoveAll(a => string.Equals(a, family, StringComparison.OrdinalIgnoreCase));
+        }
+        else if (!removed.Any(k => string.Equals(k, font.Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            removed.Add(font.Key);
+        }
+        Save(FontPatch(added, removed, IsUiFont(font) ? UiFonts.SystemKey : null));
+        AppState.Toast("已删除字体：" + font.Label);
+    }
+
+    private static string FontPatch(List<string> added, List<string> removed, string? selectKey)
+    {
+        var patch = new Dictionary<string, object?>
+        {
+            ["uiFontsAdded"] = added,
+            ["uiFontsRemoved"] = removed,
+        };
+        if (selectKey is not null) patch["uiFont"] = selectKey;
+        return JsonSerializer.Serialize(patch);
+    }
 
     private void CommitAccent()
     {
@@ -461,30 +600,8 @@
     }
 
 
-    // Custom slider geometry mirrors the reference native range inputs: a
-    // 174px track whose 15px thumb travels between x=1031.8 and x=1190.4 in
-    // window coordinates at the 1320px default window width.
-    private double GlassPx => Px(Settings.Glass, 0, 100);
-
-    private void GlassAt(PointerEvent e) => Slide(e, "", "glass", 0, 100, 1, true);
-
-    private static double Px(double value, double min, double max)
-    {
-        var frac = max <= min ? 0 : Math.Clamp((value - min) / (max - min), 0.0, 1.0);
-        return 7.5 + 158.7 * frac;
-    }
-
-    private static string NumLabel(double value, double step, string suffix)
-        => (step < 1 ? value.ToString("0.00", Inv) : ((int)Math.Round(value)).ToString(Inv)) + suffix;
-
-    private void Slide(PointerEvent e, string group, string field, double min, double max, double step, bool integer)
-    {
-        var frac = Math.Clamp((e.Position.X - 1031.8) / 158.7, 0.0, 1.0);
-        var raw = min + Math.Round(frac * (max - min) / step) * step;
-        raw = Math.Clamp(raw, min, max);
-        if (integer) raw = Math.Round(raw);
-        Save(NumJson(group, field, raw, integer));
-    }
+    private void OnSliderChanged(string group, string field, double value, bool integer)
+        => Save(NumJson(group, field, value, integer));
 
     private bool ScrollParamsDefault =>
         Settings.ChromiumScrollCurve == "easeInOut"
@@ -534,26 +651,78 @@
         <span>点击字体卡片即可切换并自动保存，标题、正文、侧栏会一起更新。</span>
       </div>
       <div class="control">
-        <span class="font-current">@UiFonts.Resolve(Settings.UiFont).Label</span>
+        <span class="font-current" title="@FontLabel(CurrentFont)">@FontLabel(CurrentFont)</span>
       </div>
     </div>
 
     <div class="font-grid">
-      @foreach (var font in UiFonts.All)
+      @foreach (var font in VisibleFonts)
       {
-        <AwAUI.UI.Button @key="font.Key" class="@("btn-el font-opt" + (IsUiFont(font.Key) ? " on" : ""))" style="@($"font-family:{font.Stack}")" @onclick="@(() => Save(Str("uiFont", font.Key)))">
-          <div class="font-opt-head">
-            <span class="font-opt-name">@font.Label</span>
-            <span class="font-opt-state">@(IsUiFont(font.Key) ? "当前使用" : "选择")</span>
-          </div>
-          <span class="font-opt-note">@font.Note</span>
-          <div class="font-opt-sample">
-            <span class="font-opt-big">哔哩哔哩 · 发现更大的世界</span>
-            <span class="font-opt-small">@font.LatinName · 小字预览 0123</span>
-          </div>
-        </AwAUI.UI.Button>
+        <div @key="font.Key" class="font-slot">
+          <AwAUI.UI.Button class="@FontClass(font)" Disabled="@(!FontAvailable(font))" style="@($"font-family:{font.Stack}")" @onclick="@(() => Save(Str("uiFont", font.Key)))">
+            <div class="font-opt-head">
+              <span class="font-opt-title">
+                <span class="font-opt-name">@font.Label</span>
+                @if (font.IsSystem)
+                {
+                  <span class="font-opt-default">(系统默认)</span>
+                }
+              </span>
+              <span class="font-opt-state">@FontState(font)</span>
+            </div>
+            <span class="font-opt-note">@font.Note</span>
+            <div class="font-opt-sample">
+              <span class="font-opt-big">哔哩哔哩 · 发现更大的世界</span>
+              <span class="font-opt-small">@font.LatinName · 小字预览 0123</span>
+            </div>
+          </AwAUI.UI.Button>
+          @if (!font.IsSystem)
+          {
+            <AwAUI.UI.Button class="btn-el font-remove" title="@($"删除字体 {font.Label}")" aria-label="@($"删除字体 {font.Label}")" @onclick="@(() => RemoveFont(font))">
+              <Icon Document="@Icons.Get("X")" Size="12px" />
+            </AwAUI.UI.Button>
+          }
+        </div>
       }
+      <AwAUI.UI.Button class="@("btn-el font-opt font-add" + (_fontPicker.Value ? " on" : ""))" title="添加字体" aria-expanded="@(_fontPicker.Value ? "true" : "false")" @onclick="ToggleFontPicker">
+        <span class="font-add-icon"><Icon Document="@Icons.Get("Plus")" Size="18px" /></span>
+        <span class="font-add-label">@(_fontPicker.Value ? "收起字体列表" : "添加字体")</span>
+        <span class="font-add-note">从本机已安装字体中选择</span>
+      </AwAUI.UI.Button>
     </div>
+
+    @if (_fontPicker.Value)
+    {
+      <div class="font-picker">
+        <div class="font-picker-head">
+          <div class="font-picker-search">
+            <Icon Document="@Icons.Get("Search")" Size="13px" />
+            <input value="@_fontQuery.Value" placeholder="搜索本机已安装字体…" @oninput="@(e => _fontQuery.Value = e.Value ?? "")" />
+            @if (_fontQuery.Value.Length > 0)
+            {
+              <AwAUI.UI.Button class="btn-el font-picker-clear" title="清空" aria-label="清空字体搜索" @onclick="@(() => _fontQuery.Value = "")">
+                <Icon Document="@Icons.Get("X")" Size="12px" />
+              </AwAUI.UI.Button>
+            }
+          </div>
+          <span class="font-picker-count">@PickerCount()</span>
+          <AwAUI.UI.Button class="btn-el font-picker-done" @onclick="CloseFontPicker">完成</AwAUI.UI.Button>
+        </div>
+        <div class="font-picker-list">
+          @foreach (var family in PickerFamilies())
+          {
+            <AwAUI.UI.Button @key="family" class="btn-el font-pick-item" title="@family" style="@($"font-family:{UiFonts.QuoteFamily(family)}")" @onclick="@(() => AddFont(family))">
+              <span class="font-pick-name">@family</span>
+              <span class="font-pick-sample">字体 Aa 0123</span>
+            </AwAUI.UI.Button>
+          }
+          @if (PickerFamilies().Count == 0)
+          {
+            <div class="font-picker-empty">没有可添加的本机字体</div>
+          }
+        </div>
+      </div>
+    }
     <div class="font-foot">字体来自本机安装，不会下载或上传；换机缺少所选字体时会自动回退到系统可用字体。仅影响应用界面，不改变视频与网页内容。</div>
 
     <div class="field">
@@ -577,10 +746,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-          <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => GlassAt(e))">
-            <div class="range-thumb2" style="@($"left:{GlassPx}px")"></div>
-          </AwAUI.UI.Button>
-          <span class="range-val2">@Settings.Glass%</span>
+          <SettingSlider Value="@Settings.Glass" Min="@(0)" Max="@(100)" Step="@(1)" Integer="@true" Suffix="%"
+              Label="毛玻璃强度" Field="glass" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -641,10 +808,8 @@
         </div>
         <div class="control">
           <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDistanceMultiplier", 0.25, 4, 0.05, false))">
-              <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDistanceMultiplier, 0.25, 4)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Settings.ScrollDistanceMultiplier, 0.05, "×")</span>
+            <SettingSlider Value="@Settings.ScrollDistanceMultiplier" Min="@(0.25)" Max="@(4)" Step="@(0.05)" Suffix="×"
+                Label="滚动距离倍率" Field="scrollDistanceMultiplier" Motion="@Settings.Motion" Changed="OnSliderChanged" />
           </div>
         </div>
       </div>
@@ -658,10 +823,8 @@
           </div>
           <div class="control">
             <div class="range-wrap2">
-              <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDurationMultiplier", 0.25, 3, 0.05, false))">
-                <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDurationMultiplier, 0.25, 3)}px")"></div>
-              </AwAUI.UI.Button>
-              <span class="range-val2">@NumLabel(Settings.ScrollDurationMultiplier, 0.05, "×")</span>
+              <SettingSlider Value="@Settings.ScrollDurationMultiplier" Min="@(0.25)" Max="@(3)" Step="@(0.05)" Suffix="×"
+                  Label="动画时长倍率" Field="scrollDurationMultiplier" Motion="@Settings.Motion" Changed="OnSliderChanged" />
             </div>
           </div>
         </div>
@@ -676,10 +839,8 @@
           </div>
           <div class="control">
             <div class="range-wrap2">
-              <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "", "scrollDampingRatio", 0.5, 2, 0.05, false))">
-                <div class="range-thumb2" style="@($"left:{Px(Settings.ScrollDampingRatio, 0.5, 2)}px")"></div>
-              </AwAUI.UI.Button>
-              <span class="range-val2">@NumLabel(Settings.ScrollDampingRatio, 0.05, "")</span>
+              <SettingSlider Value="@Settings.ScrollDampingRatio" Min="@(0.5)" Max="@(2)" Step="@(0.05)"
+                  Label="滚轮阻尼比" Field="scrollDampingRatio" Motion="@Settings.Motion" Changed="OnSliderChanged" />
             </div>
           </div>
         </div>
@@ -861,10 +1022,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "opacity", 0.2, 1.0, 0.05, false))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.Opacity, 0.2, 1.0)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.Opacity, 0.05, "")</span>
+            <SettingSlider Value="@Dm.Opacity" Min="@(0.2)" Max="@(1.0)" Step="@(0.05)" Label="不透明度"
+                Group="@DmGroup" Field="opacity" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -874,10 +1033,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "fontSize", 14, 42, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.FontSize, 14, 42)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.FontSize, 1, "px")</span>
+            <SettingSlider Value="@Dm.FontSize" Min="@(14)" Max="@(42)" Step="@(1)" Integer="@true" Suffix="px"
+                Label="字号" Group="@DmGroup" Field="fontSize" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -888,10 +1045,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "speed", 1, 10, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.Speed, 1, 10)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.Speed, 1, "")</span>
+            <SettingSlider Value="@Dm.Speed" Min="@(1)" Max="@(10)" Step="@(1)" Integer="@true" Label="速度"
+                Group="@DmGroup" Field="speed" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -902,10 +1057,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "density", 10, 100, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.Density, 10, 100)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.Density, 1, "%")</span>
+            <SettingSlider Value="@Dm.Density" Min="@(10)" Max="@(100)" Step="@(1)" Integer="@true" Suffix="%"
+                Label="密度" Group="@DmGroup" Field="density" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -915,10 +1068,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "area", 20, 100, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.Area, 20, 100)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.Area, 1, "%")</span>
+            <SettingSlider Value="@Dm.Area" Min="@(20)" Max="@(100)" Step="@(1)" Integer="@true" Suffix="%"
+                Label="显示区域" Group="@DmGroup" Field="area" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -953,10 +1104,8 @@
       <div class="control">
         <AwAUI.UI.Button class="@("btn-el switch" + (Dm.Bold ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "bold", !Dm.Bold)))"></AwAUI.UI.Button>
         <div class="range-wrap2">
-          <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "stroke", 0, 4, 1, true))">
-            <div class="range-thumb2" style="@($"left:{Px(Dm.Stroke, 0, 4)}px")"></div>
-          </AwAUI.UI.Button>
-          <span class="range-val2">@NumLabel(Dm.Stroke, 1, "")</span>
+          <SettingSlider Value="@Dm.Stroke" Min="@(0)" Max="@(4)" Step="@(1)" Integer="@true" Label="描边强度"
+              Group="@DmGroup" Field="stroke" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -1001,10 +1150,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, DmGroup, "minLevel", 0, 6, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Dm.MinLevel, 0, 6)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Dm.MinLevel, 1, " 级")</span>
+            <SettingSlider Value="@Dm.MinLevel" Min="@(0)" Max="@(6)" Step="@(1)" Integer="@true" Suffix=" 级"
+                Label="最低用户等级" Group="@DmGroup" Field="minLevel" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -1085,10 +1232,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "player", "volume", 0, 100, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Settings.Player.Volume, 0, 100)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Settings.Player.Volume, 1, "%")</span>
+            <SettingSlider Value="@Settings.Player.Volume" Min="@(0)" Max="@(100)" Step="@(1)" Integer="@true" Suffix="%"
+                Label="默认音量" Group="player" Field="volume" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>
@@ -1224,10 +1369,8 @@
       </div>
       <div class="control">
         <div class="range-wrap2">
-            <AwAUI.UI.Button class="btn-el range-track2" @onclick="@((PointerEvent e) => Slide(e, "assist", "minVotes", 0, 50, 1, true))">
-              <div class="range-thumb2" style="@($"left:{Px(Settings.Assist.MinVotes, 0, 50)}px")"></div>
-            </AwAUI.UI.Button>
-            <span class="range-val2">@NumLabel(Settings.Assist.MinVotes, 1, "")</span>
+            <SettingSlider Value="@Settings.Assist.MinVotes" Min="@(0)" Max="@(50)" Step="@(1)" Integer="@true"
+                Label="最少点赞数" Group="assist" Field="minVotes" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
     </div>

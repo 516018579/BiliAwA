@@ -149,6 +149,20 @@ body {
   -webkit-appearance: none !important;
 }
 
+.live-refresh-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  z-index: 2;
+  pointer-events: none;
+  background: #000;
+}
+
+.live-refresh-cover[hidden] { display: none; }
+
 .danmaku-layer {
   position: absolute;
   left: 0;
@@ -312,9 +326,26 @@ body {
   pointer-events: none;
 }
 
-/* Live rooms already show their title and status outside the stage. Keep the
-   video clean: no stage title, subtitle, LIVE pill, or top gradient. */
-.stage.is-live .topbar { display: none; }
+/* Live rooms show the room title along the top edge while the toolbar is up. */
+.stage.is-live .topbar {
+  display: flex;
+  justify-content: flex-start;
+  padding-right: 250px;
+  background: linear-gradient(180deg, rgba(3, 3, 7, 0.58) 0%, rgba(3, 3, 7, 0) 100%);
+}
+.stage.is-live .titles {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.stage.is-live .topbar .live-badge,
+.stage.is-live .topbar .viewer-count,
+.stage.is-live .topbar .subtitle { display: none; }
+.stage.is-live.live-chrome-away .topbar {
+  opacity: 0;
+  transform: translateY(-5px);
+}
 .stage.is-live .live-sc-dock { top: 16px; max-height: calc(100% - 32px); }
 
 /* Keep the entire live frame visible in the taller stage. Letterbox with the
@@ -1094,6 +1125,37 @@ body {
 
 .spacer { flex: 1 1 auto; }
 
+/* In-player text hint for control-bar buttons. Native HTML title tooltips do not
+   surface inside the embedded WKWebView, so the text is painted here instead. */
+.control-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(12, 12, 17, 0.94);
+  border: 1px solid var(--stroke-soft);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 3px);
+  transition: opacity 120ms var(--ease), transform 120ms var(--ease), visibility 120ms;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.control-tip.show {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
 .icon-btn {
   position: relative;
   flex: none;
@@ -1196,9 +1258,10 @@ body {
 
 .stage.is-live .live-flag { display: inline-flex; }
 /* Playback speed is a VOD control; a live stream cannot be sped up or slowed. */
-.stage.is-live .quality-trigger,
 .stage.is-live .rate-trigger,
 .stage.is-live .play-settings-trigger { display: none; }
+.stage.is-live .quality-trigger.quality-empty { display: none; }
+.stage:not(.is-live) .live-refresh-btn { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
 
@@ -1338,6 +1401,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .popover-dm { right: 176px; width: 244px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
+/* Live rooms hide the quality/rate/play-settings buttons, so anchor the
+   danmaku panel to the shorter live button row instead of the VOD offsets. */
+.stage.is-live .popover-dm { right: 104px; }
 /* The advanced controls expand in place instead of replacing this popover with a page. */
 .popover-dm.expanded { width: 292px; max-height: calc(100% - 94px); display: flex; flex-direction: column; overflow: hidden; }
 .popover-dm.expanded .pop-body { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
@@ -1819,7 +1885,7 @@ body.theater .frame-ring { box-shadow: none; }
   .vol { display: none; }
   .center-play { width: 62px; height: 62px; }
   .center-play svg { width: 42px; height: 42px; }
-  .popover, .popover-dm { right: 8px; width: 218px; }
+  .popover, .popover-dm, .stage.is-live .popover-dm { right: 8px; width: 218px; }
   .popover-quality { width: 200px; }
   .popover-play { right: 8px; width: min(248px, calc(100vw - 16px)); }
   .popover-play.expanded { width: min(296px, calc(100vw - 16px)); }

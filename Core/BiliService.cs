@@ -411,10 +411,10 @@ public sealed class BiliService
     public Task<FeedPage> LiveAreaRooms(long parentId, long areaId, int page, CancellationToken ct = default)
         => _bili.LiveAreaRoomsAsync(parentId, areaId, page, ct);
 
-    public async Task<PlayResult> LivePlay(long roomId, CancellationToken ct = default)
+    public async Task<PlayResult> LivePlay(long roomId, long qn = 10000, CancellationToken ct = default)
     {
-        var room = await _bili.LivePlayUrlAsync(roomId, 10000, ct).ConfigureAwait(false);
-        var res = new PlayResult { Kind = "flv", Qualities = room.Qualities };
+        var room = await _bili.LivePlayUrlAsync(roomId, qn, ct).ConfigureAwait(false);
+        var res = new PlayResult { Kind = "flv", Qn = room.Qn, Qualities = room.Qualities };
         if (room.Format == "hls")
         {
             res.Kind = "hls";
@@ -422,7 +422,7 @@ public sealed class BiliService
         }
         else
         {
-            res.Url = _media.Proxy(room.LiveUrl);
+            res.Url = _media.Proxy(room.LiveUrl, room.LiveUrls.Skip(1));
         }
         return res;
     }

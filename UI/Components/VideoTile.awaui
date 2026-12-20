@@ -69,7 +69,7 @@
       }
       @if (_menu.Value)
       {
-        <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onpointerenter="MenuEnter" @onpointerleave="MenuLeave" @onclick="@((PointerEvent e) => e.StopPropagation())">
+        <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onclick="@((PointerEvent e) => e.StopPropagation())">
           <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
             <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
             <text>内容不感兴趣</text>
@@ -154,8 +154,8 @@
             }
             else
             {
-              <div @ref="_moreAnchor" class="tile-more-slot" @onpointerenter="HoverOpen" @onpointerleave="HoverLeave">
-                <AwAUI.UI.Button class="@MoreButtonClass" title="更多" @onclick="ToggleMenu">
+              <div @ref="_moreAnchor" class="tile-more-slot">
+                <AwAUI.UI.Button class="@MoreButtonClass" title="更多" aria-haspopup="menu" aria-expanded="@(_menu.Value ? "true" : "false")" @onclick="ToggleMenu">
                   <Icon Document="@Icons.Get("MoreVertical")" Size="15px" />
                 </AwAUI.UI.Button>
               </div>
@@ -163,7 +163,7 @@
           </div>
           @if (_menu.Value)
           {
-            <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onpointerenter="MenuEnter" @onpointerleave="MenuLeave" @onclick="@((PointerEvent e) => e.StopPropagation())">
+            <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onclick="@((PointerEvent e) => e.StopPropagation())">
               <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
                 <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
                 <text>内容不感兴趣</text>
@@ -297,8 +297,6 @@
     private readonly Ref<Element> _moreAnchor = new();
     private readonly Ref<Element> _menuBox = new();
     private AwAUI.UI.ImageCache? _imageCache;
-    private System.IDisposable? _closeTimer;
-    private bool _menuPointer;
     private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
     private string MoreButtonClass => _menu.Value ? "btn-el tile-more on" : "btn-el tile-more";
     private string RelatedLaterClass => _later.Value ? "btn-el rl-later on" : "btn-el rl-later";
@@ -345,11 +343,9 @@
             root.Input.PreviewPointerDown -= OnPreviewPointerDown;
             root.Input.PreviewKeyDown -= OnPreviewKey;
         }
-        CancelCloseTimer();
         _motion.Dispose();
         _relatedHover.Dispose();
         _layoutMotion.Dispose();
-        _menuPointer = false;
         if (_imageCache is not null)
         {
             _imageCache.Loaded -= OnCoverImageLoaded;
@@ -468,60 +464,13 @@
         if (!_menu.Value) return;
         for (var node = e.Target; node is not null; node = node.Parent)
         {
-            if (ReferenceEquals(node, _root.Current) || ReferenceEquals(node, _menuBox.Current)) return;
+            if (ReferenceEquals(node, _menuBox.Current) || ReferenceEquals(node, _moreAnchor.Current)) return;
         }
-        CloseMenu();
-    }
-
-    private void CancelCloseTimer()
-    {
-        _closeTimer?.Dispose();
-        _closeTimer = null;
-    }
-
-    private void HoverOpen()
-    {
-        if (!IsMounted) return;
-        CancelCloseTimer();
-        if (!_menu.Value) ShowMenu();
-    }
-
-    private void HoverLeave()
-    {
-        if (!_menu.Value) return;
-        CancelCloseTimer();
-        if (Root?.Clock is null)
-        {
-            if (!_menuPointer) CloseMenu();
-            return;
-        }
-        // A short grace period lets the pointer cross the 6px gap onto the menu.
-        _closeTimer = Root.Clock.Schedule(TimeSpan.FromMilliseconds(180), OnCloseTimer);
-    }
-
-    private void OnCloseTimer()
-    {
-        _closeTimer = null;
-        if (!IsMounted || _menuPointer) return;
-        CloseMenu();
-    }
-
-    private void MenuEnter()
-    {
-        _menuPointer = true;
-        CancelCloseTimer();
-    }
-
-    private void MenuLeave()
-    {
-        _menuPointer = false;
         CloseMenu();
     }
 
     private void ShowMenu()
     {
-        CancelCloseTimer();
-        _menuPointer = false;
         _menu.Value = true;
         // Position after the overlay is laid out, before the frame is painted.
         Root?.RequestAfterLayout(PlaceMenu);
@@ -529,8 +478,6 @@
 
     private void CloseMenu()
     {
-        CancelCloseTimer();
-        _menuPointer = false;
         if (_menu.Value) _menu.Value = false;
     }
 

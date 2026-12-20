@@ -17,7 +17,7 @@ public static class LivePayload
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static string Build(PlayResult play, LiveRoom? room, long roomId, SettingsModel settings)
+    public static string Build(PlayResult play, LiveRoom? room, long roomId, SettingsModel settings, bool quiet = false)
     {
         var dm = settings.LiveDanmaku ?? settings.Danmaku;
         var poster = room == null
@@ -29,14 +29,17 @@ public static class LivePayload
             kind = string.IsNullOrEmpty(play.Kind) ? "flv" : play.Kind,
             url = play.Url,
             isLive = true,
+            quiet,
             roomId,
             title = room?.Title ?? "",
             subtitle = room?.Uname ?? "",
             poster,
             duration = 0,
             startTime = 0,
-            currentQn = 0,
-            qualities = new List<object>(),
+            currentQn = play.Qn,
+            qualities = play.Qualities
+                .Select(q => new { qn = q.Qn, desc = string.IsNullOrEmpty(q.Desc) ? q.Qn.ToString() : q.Desc })
+                .ToList(),
             chapters = new List<object>(),
             heat = (object?)null,
             storyboard = (object?)null,

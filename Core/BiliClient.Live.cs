@@ -97,8 +97,23 @@ public partial class BiliClient
 
         var room = new LiveRoom { RoomId = roomId };
         string hls = "", flv = "";
+        var hlsUrls = new List<string>();
+        var flvUrls = new List<string>();
+        long hlsQn = 0, flvQn = 0;
+        var hlsAccept = new List<long>();
+        var flvAccept = new List<long>();
 
-        var streams = data.Prop("playurl_info").Prop("playurl").Arr("stream");
+        var playurl = data.Prop("playurl_info").Prop("playurl");
+        var qnLabels = new Dictionary<long, string>();
+        foreach (var qEl in playurl.Arr("g_qn_desc"))
+        {
+            var qd = (JsonElement?)qEl;
+            var labelQn = qd.Long("qn");
+            var desc = qd.Str("desc");
+            if (labelQn > 0 && desc.Length > 0) qnLabels[labelQn] = desc;
+        }
+
+        var streams = playurl.Arr("stream");
         foreach (var sEl in streams)
         {
             var stream = (JsonElement?)sEl;
@@ -113,19 +128,44 @@ public partial class BiliClient
                     var urlInfo = codec.Arr("url_info");
                     if (urlInfo.Count == 0) continue;
 
-                    var first = (JsonElement?)urlInfo[0];
-                    var url = first.Str("host") + codec.Str("base_url") + first.Str("extra");
+                    var accept = new List<long>();
+                    foreach (var aEl in codec.Arr("accept_qn"))
+                    {
+                        var acceptedQn = aEl.Long();
+                        if (acceptedQn > 0) accept.Add(acceptedQn);
+                    }
+                    var currentQn = codec.Long("current_qn");
+                    if (currentQn <= 0) currentQn = qn;
+
+                    var urls = new List<string>();
+                    foreach (var uiEl in urlInfo)
+                    {
+                        var ui = (JsonElement?)uiEl;
+                        var candidateUrl = ui.Str("host") + codec.Str("base_url") + ui.Str("extra");
+                        if (candidateUrl.Length > 0 && !urls.Contains(candidateUrl)) urls.Add(candidateUrl);
+                    }
+                    if (urls.Count == 0) continue;
+                    var url = urls[0];
                     var lower = (protocolName + formatName + url).ToLowerInvariant();
                     var path = url.Split('?')[0];
                     var isHls = lower.Contains("m3u8") || path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
 
                     if (isHls)
                     {
-                        if (hls.Length == 0) hls = url;
+                        if (hls.Length == 0)
+                        {
+                            hls = url;
+                            hlsUrls = urls;
+                            hlsQn = currentQn;
+                            hlsAccept = accept;
+                        }
                     }
                     else if (flv.Length == 0)
                     {
                         flv = url;
+                        flvUrls = urls;
+                        flvQn = currentQn;
+                        flvAccept = accept;
                     }
                 }
             }
@@ -142,8 +182,52 @@ public partial class BiliClient
             room.LiveUrl = hls;
             room.Format = "hls";
         }
+        room.LiveUrls = flv.Length > 0 ? flvUrls : hlsUrls;
+
+        // Offer the tiers this stream actually accepts, ordered like the official
+        // live quality menu (highest first) and labelled with g_qn_desc.
+        var accepted = flv.Length > 0 ? flvAccept : hlsAccept;
+        var chosenQn = flv.Length > 0 ? flvQn : hlsQn;
+        if (chosenQn <= 0) chosenQn = qn;
+        room.Qn = chosenQn;
+
+        var qualities = new List<Quality>();
+        foreach (var candidate in qnLabels.Keys.OrderByDescending(k => k))
+        {
+            if (accepted.Count > 0 && !accepted.Contains(candidate)) continue;
+            qualities.Add(new Quality { Qn = candidate, Desc = qnLabels[candidate] });
+        }
+        if (qualities.Count == 0 && accepted.Count > 0)
+        {
+            foreach (var candidate in accepted.OrderByDescending(k => k))
+                qualities.Add(new Quality { Qn = candidate, Desc = LiveQualityLabel(candidate) });
+        }
+        if (!qualities.Any(q => q.Qn == room.Qn))
+        {
+            qualities.Insert(0, new Quality
+            {
+                Qn = room.Qn,
+                Desc = qnLabels.TryGetValue(room.Qn, out var currentLabel)
+                    ? currentLabel
+                    : LiveQualityLabel(room.Qn),
+            });
+        }
+        room.Qualities = qualities;
         return room;
     }
+
+    private static string LiveQualityLabel(long qn) => qn switch
+    {
+        30000 => "杜比",
+        20000 => "4K",
+        15000 => "2K",
+        10000 => "原画",
+        400 => "蓝光",
+        250 => "超清",
+        150 => "高清",
+        80 => "流畅",
+        _ => qn.ToString(),
+    };
 
     public async Task<List<LiveFollow>> LiveFollowsAsync(CancellationToken ct = default)
     {

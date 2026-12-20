@@ -257,8 +257,8 @@ public static class AppState
         get
         {
             var glass = Math.Clamp(Settings.Value.Glass, 0, 100);
-            // 字体值来自 UiFonts 的固定白名单，而不是用户输入，可安全写入内联自定义属性。
-            var font = UiFonts.Resolve(Settings.Value.UiFont).Stack;
+            // 字体栈来自内置字体、系统检测结果或已校验的本机字体族名，可安全写入内联自定义属性。
+            var font = FontCatalog.StackFor(Settings.Value);
             return $" --glass-blur:{(int)(glass * 0.3)}px; --ui-font:{font};";
         }
     }

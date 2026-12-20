@@ -1,0 +1,223 @@
+@using System.Globalization
+@using AwAUI.Platform
+@code {
+    // Native-range-like slider: pointer drag follows the pointer 1:1, a click on
+    // the track glides to the clicked position, and a drag only commits its
+    // final value once (instead of writing settings.json on every move).
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private const double TrackWidth = 174;
+    private const double ThumbSize = 15;
+
+    public double Value { get; set; }
+    public double Min { get; set; }
+    public double Max { get; set; } = 100;
+    public double Step { get; set; } = 1;
+    public bool Integer { get; set; }
+    public string Suffix { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Group { get; set; } = "";
+    public string Field { get; set; } = "";
+    public bool Motion { get; set; } = true;
+    public Action<string, string, double, bool>? Changed { get; set; }
+
+    private readonly State<double> _preview = new(0);
+    private readonly State<bool> _previewing = new(false);
+    private readonly State<bool> _dragging = new(false);
+    private readonly Ref<Element> _trackRef = new();
+
+    private bool _active;
+    private long _pointerId;
+    private bool _grabbingThumb;
+    private double _grabStartX;
+    private double _grabStartValue;
+    private int _sequence;
+
+    private double Shown => _previewing.Value ? _preview.Value : Value;
+
+    private string TrackClass => "btn-el range-track2"
+        + (Motion ? " range-anim" : "")
+        + (_dragging.Value ? " dragging" : "");
+
+    private string ThumbStyle => "left:" + Px(Shown).ToString("0.###", Inv) + "px";
+    private string FillStyle => "width:" + Px(Shown).ToString("0.###", Inv) + "px";
+
+    private double Frac(double value)
+        => Max <= Min ? 0 : Math.Clamp((value - Min) / (Max - Min), 0, 1);
+
+    private double Px(double value) => (ThumbSize / 2) + (TrackWidth - ThumbSize) * Frac(value);
+
+    private string ValueLabel(double value)
+        => (Step < 1 ? value.ToString("0.00", Inv) : ((int)Math.Round(value)).ToString(Inv)) + Suffix;
+
+    private string NumText(double value) => value.ToString("0.###", Inv);
+
+    private double Snap(double value)
+    {
+        var raw = Step > 0 ? Min + Math.Round((value - Min) / Step) * Step : value;
+        raw = Math.Clamp(raw, Min, Max);
+        if (Integer) raw = Math.Round(raw);
+        return Math.Round(raw, 6);
+    }
+
+    private static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-6;
+
+    private double ValueAt(PointerEvent e, Element track)
+    {
+        var rect = track.GetBoundingClientRect();
+        var travel = Math.Max(1.0, rect.Width - ThumbSize);
+        var frac = Math.Clamp((e.Position.X - rect.X - ThumbSize / 2) / travel, 0.0, 1.0);
+        return Snap(Min + frac * (Max - Min));
+    }
+
+    private void OnPointerDown(PointerEvent e)
+    {
+        if (!e.IsPrimary) return;
+        if (e.PointerType == PointerType.Mouse && e.Button != PointerButtons.Left) return;
+        if (_trackRef.Current is not { } track) return;
+
+        _sequence++;
+        _active = true;
+        _pointerId = e.PointerId;
+        track.SetPointerCapture(e.PointerId);
+
+        var rect = track.GetBoundingClientRect();
+        var travel = Math.Max(1.0, rect.Width - ThumbSize);
+        var thumbX = rect.X + ThumbSize / 2 + travel * Frac(Shown);
+        _grabbingThumb = Math.Abs(e.Position.X - thumbX) <= ThumbSize / 2 + 2;
+        _grabStartX = e.Position.X;
+        _grabStartValue = Shown;
+
+        // Grabbing the thumb starts a relative drag (no jump on press); pressing
+        // elsewhere on the track moves the thumb to the pointer, gliding there
+        // through the CSS transition when motion is enabled.
+        _preview.Value = _grabbingThumb ? Shown : ValueAt(e, track);
+        _previewing.Value = true;
+        e.StopPropagation();
+    }
+
+    private void OnPointerMove(PointerEvent e)
+    {
+        if (!_active || e.PointerId != _pointerId) return;
+        if (_trackRef.Current is not { } track) return;
+
+        double next;
+        if (_grabbingThumb)
+        {
+            var rect = track.GetBoundingClientRect();
+            var travel = Math.Max(1.0, rect.Width - ThumbSize);
+            var delta = (e.Position.X - _grabStartX) / travel * (Max - Min);
+            next = Snap(_grabStartValue + delta);
+        }
+        else
+        {
+            next = ValueAt(e, track);
+        }
+
+        if (_previewing.Value && Same(next, _preview.Value)) return;
+        // Once the pointer really moves, stop the transition so the thumb
+        // tracks the pointer without lag.
+        _dragging.Value = true;
+        _preview.Value = next;
+        _previewing.Value = true;
+    }
+
+    private void OnPointerUp(PointerEvent e)
+    {
+        if (!_active || e.PointerId != _pointerId) return;
+        Finish(true);
+    }
+
+    private void OnPointerCancel(PointerEvent e)
+    {
+        if (!_active || e.PointerId != _pointerId) return;
+        Finish(false);
+    }
+
+    private void Finish(bool commit)
+    {
+        if (_trackRef.Current is { } track)
+        {
+            if (track.HasPointerCapture(_pointerId)) track.ReleasePointerCapture(_pointerId);
+        }
+        _active = false;
+        _pointerId = 0;
+        _dragging.Value = false;
+
+        _grabbingThumb = false;
+        if (!commit || !_previewing.Value)
+        {
+            _previewing.Value = false;
+            return;
+        }
+
+        var value = _preview.Value;
+        if (Same(value, Value))
+        {
+            _previewing.Value = false;
+            return;
+        }
+        _ = CommitAsync(value);
+    }
+
+    private async Task CommitAsync(double value)
+    {
+        var seq = _sequence;
+        Changed?.Invoke(Group, Field, value, Integer);
+        // Keep showing the preview until the saved value comes back through
+        // props, so releasing the pointer never flashes the old value.
+        for (var i = 0; i < 120; i++)
+        {
+            if (seq != _sequence || !_previewing.Value) return;
+            if (Same(Value, value)) break;
+            await Task.Delay(16);
+        }
+        if (seq != _sequence || !IsMounted) return;
+        _previewing.Value = false;
+    }
+
+    private void OnKeyDown(KeyEvent e)
+    {
+        double next;
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+            case "ArrowDown": next = Shown - Step; break;
+            case "ArrowRight":
+            case "ArrowUp": next = Shown + Step; break;
+            case "Home": next = Min; break;
+            case "End": next = Max; break;
+            default: return;
+        }
+        next = Snap(next);
+        e.PreventDefault();
+        if (Same(next, Value)) return;
+        _sequence++;
+        _preview.Value = next;
+        _previewing.Value = true;
+        _dragging.Value = false;
+        _ = CommitAsync(next);
+    }
+
+    protected override void OnUnmount()
+    {
+        _sequence++;
+        _active = false;
+        if (_trackRef.Current is { } track && _pointerId != 0 && track.HasPointerCapture(_pointerId))
+            track.ReleasePointerCapture(_pointerId);
+        _pointerId = 0;
+        base.OnUnmount();
+    }
+}
+
+<div class="range-wrap2">
+  <AwAUI.UI.Button @ref="_trackRef" class="@TrackClass" title="@Label" aria-label="@Label"
+      aria-valuemin="@NumText(Min)" aria-valuemax="@NumText(Max)" aria-valuenow="@NumText(Shown)"
+      aria-valuetext="@ValueLabel(Shown)"
+      @onpointerdown="OnPointerDown" @onpointermove="OnPointerMove" @onpointerup="OnPointerUp"
+      @onpointercancel="OnPointerCancel" @onkeydown="OnKeyDown">
+    <div class="range-rail2"></div>
+    <div class="range-fill2" style="@FillStyle"></div>
+    <div class="range-thumb2" style="@ThumbStyle"></div>
+  </AwAUI.UI.Button>
+  <span class="range-val2">@ValueLabel(Shown)</span>
+</div>

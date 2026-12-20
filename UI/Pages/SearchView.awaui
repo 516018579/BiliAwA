@@ -238,6 +238,7 @@
           @foreach (var v0 in Video.Items)
           {
             var v = v0;
+            var titleParts = HighlightParts(v.Title, 30);
             <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
               <span class="vt-cover">
                 @if (v.Cover.Length > 0)
@@ -268,7 +269,13 @@
                   <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
                 }
               </span>
-              <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+              <span class="vt-title" title="@v.Title">
+                @for (var i = 0; i < titleParts.Count; i++)
+                {
+                  var part = titleParts[i];
+                  <span @key="i" class="@(part.Hit ? "vt-hit" : "")">@part.Text</span>
+                }
+              </span>
               <span class="vt-meta">
                 @if (v.Owner is not null && v.Owner.Name.Length > 0)
                 {
@@ -432,6 +439,7 @@
         @foreach (var v0 in Live.Items)
         {
           var v = v0;
+          var titleParts = HighlightParts(v.Title, 30);
           <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
@@ -447,7 +455,13 @@
                 <text>直播中</text>
               </span>
             </span>
-            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-title" title="@v.Title">
+              @for (var i = 0; i < titleParts.Count; i++)
+              {
+                var part = titleParts[i];
+                <span @key="i" class="@(part.Hit ? "vt-hit" : "")">@part.Text</span>
+              }
+            </span>
             <span class="vt-meta">
               @if (v.Owner is not null && v.Owner.Name.Length > 0)
               {
@@ -514,6 +528,7 @@
         @foreach (var v0 in Video.Items)
         {
           var v = v0;
+          var titleParts = HighlightParts(v.Title, 30);
           <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
@@ -534,7 +549,13 @@
                 <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
               }
             </span>
-            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-title" title="@v.Title">
+              @for (var i = 0; i < titleParts.Count; i++)
+              {
+                var part = titleParts[i];
+                <span @key="i" class="@(part.Hit ? "vt-hit" : "")">@part.Text</span>
+              }
+            </span>
             <span class="vt-meta">
               @if (v.Owner is not null && v.Owner.Name.Length > 0)
               {
@@ -605,6 +626,7 @@
         @foreach (var v0 in Article.Items)
         {
           var v = v0;
+          var titleParts = HighlightParts(v.Title, 30);
           <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
@@ -621,7 +643,13 @@
                 <span class="vt-dur">@Fmt.Duration(v.Duration)</span>
               }
             </span>
-            <span class="vt-title">@Fmt.Cap(v.Title, 30)</span>
+            <span class="vt-title" title="@v.Title">
+              @for (var i = 0; i < titleParts.Count; i++)
+              {
+                var part = titleParts[i];
+                <span @key="i" class="@(part.Hit ? "vt-hit" : "")">@part.Text</span>
+              }
+            </span>
             <span class="vt-meta">
               @if (v.Owner is not null && v.Owner.Name.Length > 0)
               {
@@ -1237,6 +1265,72 @@
 
     private static string EpTitle(SearchMediaEp ep)
         => ep.LongName.Length > 0 ? ep.Title + " " + ep.LongName : ep.Title;
+
+    private readonly record struct HighlightPart(string Text, bool Hit);
+
+    /// <summary>
+    /// Splits a displayed video title into plain and query-matched runs so search
+    /// result cards can highlight keywords while keeping inline wrapping/clamping.
+    /// Supports space-separated terms and merges overlapping or adjacent hits.
+    /// </summary>
+    private List<HighlightPart> HighlightParts(string? title, int max)
+    {
+        var text = Fmt.Cap(title, max);
+        var query = _q.Value.Trim();
+        if (text.Length == 0 || query.Length == 0)
+            return new List<HighlightPart> { new(text, false) };
+
+        var tokens = new List<string>();
+        foreach (var token in query.Split((char[]?)null,
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Length > 0 && !tokens.Any(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase)))
+                tokens.Add(token);
+        }
+        if (tokens.Count == 0)
+            return new List<HighlightPart> { new(text, false) };
+
+        var spans = new List<(int Start, int End)>();
+        foreach (var token in tokens)
+        {
+            var at = 0;
+            while (at <= text.Length - token.Length)
+            {
+                var hit = text.IndexOf(token, at, StringComparison.OrdinalIgnoreCase);
+                if (hit < 0) break;
+                spans.Add((hit, hit + token.Length));
+                at = hit + token.Length;
+            }
+        }
+        if (spans.Count == 0)
+            return new List<HighlightPart> { new(text, false) };
+
+        spans.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
+        var merged = new List<(int Start, int End)>(spans.Count);
+        foreach (var span in spans)
+        {
+            if (merged.Count > 0 && span.Start <= merged[^1].End)
+            {
+                var last = merged[^1];
+                merged[^1] = (last.Start, Math.Max(last.End, span.End));
+            }
+            else
+            {
+                merged.Add(span);
+            }
+        }
+
+        var parts = new List<HighlightPart>(merged.Count * 2 + 1);
+        var pos = 0;
+        foreach (var span in merged)
+        {
+            if (span.Start > pos) parts.Add(new(text[pos..span.Start], false));
+            parts.Add(new(text[span.Start..span.End], true));
+            pos = span.End;
+        }
+        if (pos < text.Length) parts.Add(new(text[pos..], false));
+        return parts;
+    }
 
     /// <summary>分集按钮宽度估算：11.5px/汉字，6.8px/其他字符（对应 Search.tsx 的 chipWidth）。</summary>
     private static double ChipWidth(string text)

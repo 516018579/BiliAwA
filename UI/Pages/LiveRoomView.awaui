@@ -34,13 +34,6 @@ else
 
       <div class="live-head">
         <div>
-          <div class="t-h1">
-            <text>@TitleText</text>
-            @if (_room.Value is { } rt && rt.LiveStatus != 1)
-            {
-              <span class="chip">未开播</span>
-            }
-          </div>
           <div class="live-sub">
             @if (_room.Value is { } ru && !string.IsNullOrEmpty(ru.Uname))
             {
@@ -94,6 +87,8 @@ else
     private const int MaxPendingSuperChat = 100;
     private SynchronizationContext? _danmakuSync;
     private Timer? _danmakuTimer;
+    private long _qn = 10000;
+    private bool _refreshing;
 
     private bool Rounded => AppState.Settings.Value.Player.RoundedCorners;
     private float PlayerRadius => Rounded ? 24f : 0f;
@@ -143,6 +138,7 @@ else
         _error.Value = "";
         _loadJson = "";
         PlayerHost.ClearPendingLoad();
+        _qn = 10000;
         lock (_danmakuMu)
         {
             _danmakuPending.Clear();
@@ -347,7 +343,7 @@ else
     {
         try
         {
-            return await AppServices.Bili.LivePlay(roomId);
+            return await AppServices.Bili.LivePlay(roomId, _qn);
         }
         catch (Exception ex)
         {
@@ -366,7 +362,7 @@ else
         _error.Value = "";
         try
         {
-            var play = await AppServices.Bili.LivePlay(_roomId);
+            var play = await AppServices.Bili.LivePlay(_roomId, _qn);
             _loadJson = LivePayload.Build(play, _room.Value, _roomId, AppState.Settings.Value);
             PlayerHost.SetLoad(_loadJson);
             _play.Value = play;
@@ -375,6 +371,68 @@ else
         {
             _error.Value = ex.Message;
             AppState.Toast("直播间拉流失败，可能未开播");
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_roomId <= 0 || _refreshing) return;
+        _refreshing = true;
+        var roomId = _roomId;
+        try
+        {
+            _error.Value = "";
+            var roomTask = TryInfoAsync(roomId);
+            var playTask = TryPlayAsync(roomId);
+            var room = await roomTask;
+            var play = await playTask;
+            if (_roomId != roomId) return;
+            if (room is not null) _room.Value = room;
+            if (play is null)
+            {
+                AppState.Toast("刷新直播流失败：" + (_error.Value.Length > 0 ? _error.Value : "未知错误"));
+                return;
+            }
+            _error.Value = "";
+            // Refresh only the live stream: keep the mounted player page and hand it
+            // the freshly resolved stream (quiet swaps the media source in place).
+            _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value, quiet: true);
+            PlayerHost.SetLoad(_loadJson);
+            _play.Value = play;
+            AppState.Toast("直播流已刷新");
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task SwitchQualityAsync(long qn)
+    {
+        if (_roomId <= 0 || _qn == qn) return;
+        var roomId = _roomId;
+        var previousQn = _qn;
+        var previousPlay = _play.Value;
+        _qn = qn;
+        try
+        {
+            var play = await AppServices.Bili.LivePlay(roomId, qn);
+            if (_roomId != roomId || _qn != qn) return;
+            _qn = play.Qn > 0 ? play.Qn : qn;
+            _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value);
+            PlayerHost.SetLoad(_loadJson);
+            _play.Value = play;
+        }
+        catch (Exception ex)
+        {
+            if (_roomId != roomId) return;
+            _qn = previousQn;
+            AppState.Toast("切换直播画质失败：" + ex.Message);
+            if (previousPlay is not null)
+            {
+                _loadJson = LivePayload.Build(previousPlay, _room.Value, roomId, AppState.Settings.Value);
+                PlayerHost.SetLoad(_loadJson);
+            }
         }
     }
 
@@ -416,6 +474,13 @@ else
                     {
                         _ = AppState.UpdateSettingsJsonAsync($"{{\"liveDanmaku\":{ds.GetRawText()}}}");
                     }
+                    break;
+                case "quality-change":
+                    if (root.TryGetProperty("qn", out var qcEl) && qcEl.TryGetInt64(out var qc))
+                        _ = SwitchQualityAsync(qc);
+                    break;
+                case "refresh-live":
+                    _ = RefreshAsync();
                     break;
                 case "toast":
                 case "error":
