@@ -256,12 +256,78 @@
           </AwAUI.UI.Button>
         </div>
       }
-      <input class="cd-input" value="@_draft.Value" placeholder="@Placeholder"
+      @if (_pickerOpen.Value)
+      {
+        <div class="cd-emote-pop">
+          <div class="cd-emote-head">
+            <text class="t-b">表情标签</text>
+            <span class="cd-emote-hint">@(_emoteError.Value.Length > 0 ? _emoteError.Value : "点击表情插入到评论，发布后显示为表情")</span>
+            <AwAUI.UI.Button class="btn-el cd-emote-close" title="关闭表情面板" @onclick="@(() => _pickerOpen.Value = false)">
+              <Icon Document="@Icons.Get("X")" Size="13px" />
+            </AwAUI.UI.Button>
+          </div>
+          @if (_emoteLoading.Value)
+          {
+            <div class="cd-emote-empty">正在加载表情…</div>
+          }
+          else if (_emotePacks.Value.Count == 0)
+          {
+            <div class="cd-emote-empty">
+              <text>@(_emoteError.Value.Length > 0 ? _emoteError.Value : "暂无可用表情")</text>
+              <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="@(() => _ = LoadEmotesAsync(true))">重试</AwAUI.UI.Button>
+            </div>
+          }
+          else
+          {
+            <div class="cd-emote-packs">
+              @foreach (var pack in _emotePacks.Value)
+              {
+                var packId = pack.Id;
+                <AwAUI.UI.Button class="@("btn-el cd-emote-pack" + (ActivePack?.Id == pack.Id ? " active" : ""))" @key="pack.Id" @onclick="@(() => { _packId.Value = packId; _packLimit.Value = EmotePageSize; })">
+                  <text>@pack.Name</text>
+                </AwAUI.UI.Button>
+              }
+            </div>
+            @if (ActivePack is { } activePack)
+            {
+              <div class="cd-emote-grid">
+                @foreach (var e in activePack.Items.Take(_packLimit.Value))
+                {
+                  var emote = e;
+                  <AwAUI.UI.Button class="btn-el cd-emote-cell" @key="@(emote.Text + emote.Url)" title="@emote.Text" aria-label="@emote.Text" @onclick="@(() => InsertEmote(emote))">
+                    @if (emote.IsText || emote.Url.Length == 0)
+                    {
+                      <text class="cd-emote-text">@emote.Text</text>
+                    }
+                    else
+                    {
+                      <img src="@Fmt.Img(emote.Url, 64)" alt="@emote.Text" loading="lazy" />
+                    }
+                  </AwAUI.UI.Button>
+                }
+                @if (activePack.Items.Count > _packLimit.Value)
+                {
+                  <AwAUI.UI.Button class="btn-el cd-emote-more" @onclick="@(() => _packLimit.Value += EmotePageSize)">
+                    <text>加载更多 · 还有 @(activePack.Items.Count - _packLimit.Value) 个</text>
+                  </AwAUI.UI.Button>
+                }
+              </div>
+            }
+          }
+        </div>
+      }
+      <input @ref="_draftInput" class="cd-input" value="@_draft.Value" placeholder="@Placeholder"
              @oninput="@(e => OnDraft(e))"
              @onkeydown="@(e => OnDraftKey(e))"
              @onsubmit="@(e => OnReplySubmit(e))" />
       <div class="cd-bar">
-        <span class="hint">@_draft.Value.Length/1000</span>
+        <div class="cd-bar-tools">
+          <AwAUI.UI.Button class="@("btn-el cd-emote-toggle" + (_pickerOpen.Value ? " on" : ""))" title="插入表情标签" aria-label="插入表情标签" @onclick="TogglePicker">
+            <Icon Document="@Icons.Get("Smile")" Size="15px" />
+            <text>表情</text>
+          </AwAUI.UI.Button>
+          <span class="hint">@_draft.Value.Length/1000</span>
+        </div>
         <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => _ = SendAsync())">
           @if (_sending.Value)
           {
@@ -324,6 +390,13 @@
     private readonly State<string> _error = new("");
     private readonly State<DynamicReply?> _target = new((DynamicReply?)null);
     private readonly State<string> _draft = new("");
+    private readonly Ref<Element> _draftInput = new();
+    private readonly State<bool> _pickerOpen = new(false);
+    private readonly State<List<MessageEmotePack>> _emotePacks = new(new List<MessageEmotePack>());
+    private readonly State<bool> _emoteLoading = new(false);
+    private readonly State<string> _emoteError = new("");
+    private readonly State<long> _packId = new(0);
+    private readonly State<int> _packLimit = new(EmotePageSize);
     private readonly State<bool> _sending = new(false);
     private readonly State<long> _openRoot = new(0);
     private readonly State<Dictionary<long, List<DynamicReply>>> _kids = new(new Dictionary<long, List<DynamicReply>>());
@@ -335,6 +408,7 @@
 
     private const int ReplyExpandMs = 260;
     private const int ReplyCollapseMs = 220;
+    private const int EmotePageSize = 48;
     private Element? _replyClipEl;
     private long _replyClipId;
     private int _replyAnimGen;
@@ -397,6 +471,8 @@
         _total.Value > 0 ? $"{Fmt.Count(_total.Value)} 条" : "";
 
     private string Placeholder => _target.Value != null ? $"回复 @{_target.Value.Name}…" : "发一条友善的评论";
+    private MessageEmotePack? ActivePack =>
+        _emotePacks.Value.FirstOrDefault(p => p.Id == _packId.Value) ?? _emotePacks.Value.FirstOrDefault();
 
     protected override void OnMount()
     {
@@ -434,6 +510,7 @@
         _error.Value = "";
         _target.Value = null;
         _draft.Value = "";
+        _pickerOpen.Value = false;
         ClosePicture();
         _openRoot.Value = 0;
         _kids.Value = new Dictionary<long, List<DynamicReply>>();
@@ -612,6 +689,7 @@
     {
         _target.Value = r;
         _draft.Value = "";
+        _pickerOpen.Value = false;
     }
 
     private void CancelTarget()
@@ -644,6 +722,67 @@
         _draft.Value = v;
     }
 
+    private void TogglePicker()
+    {
+        _pickerOpen.Value = !_pickerOpen.Value;
+        if (_pickerOpen.Value && _emotePacks.Value.Count == 0) _ = LoadEmotesAsync(false);
+    }
+
+    private async Task LoadEmotesAsync(bool force)
+    {
+        if (_emoteLoading.Value || (!force && _emotePacks.Value.Count > 0)) return;
+        _emoteLoading.Value = true;
+        _emoteError.Value = "";
+        try
+        {
+            var packs = await BiliAwA.Core.AppServices.Bili.MessageEmotes();
+            if (!IsMounted) return;
+            _emotePacks.Value = packs;
+            if (packs.Count > 0 && packs.All(p => p.Id != _packId.Value)) _packId.Value = packs[0].Id;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _emoteError.Value = "表情加载失败：" + ex.Message;
+        }
+        finally { _emoteLoading.Value = false; }
+    }
+
+    private void InsertEmote(MessageEmote emote)
+    {
+        var token = emote.Text;
+        if (token.Length == 0) return;
+        var current = _draft.Value;
+        var start = current.Length;
+        var end = start;
+        if (_draftInput.Current is InputElement input && input.IsAttached)
+        {
+            start = Math.Clamp(input.SelectionStart, 0, current.Length);
+            end = Math.Clamp(input.SelectionEnd, 0, current.Length);
+        }
+        if (end < start) (start, end) = (end, start);
+        var next = current[..start] + token + current[end..];
+        if (next.Length > 1000)
+        {
+            AppState.Toast("评论过长，最多 1000 字");
+            return;
+        }
+        _draft.Value = next;
+        FocusDraftAt(start + token.Length);
+    }
+
+    private void FocusDraftAt(int caret)
+    {
+        void Apply()
+        {
+            if (!IsMounted || _draftInput.Current is not InputElement input || !input.IsAttached) return;
+            input.Focus();
+            input.SetSelectionRange(caret, caret);
+        }
+        if (Root is { } root) root.RequestAfterLayout(Apply);
+        else Apply();
+    }
+
     private void OnDraftKey(KeyEvent e)
     {
         if (Keys.IsEnter(e) && e.HasPrimaryModifier) _ = SendAsync();
@@ -655,6 +794,7 @@
     private void Close()
     {
         ClosePicture();
+        _pickerOpen.Value = false;
         _shown.Value = false;
         OnClose?.Invoke();
     }

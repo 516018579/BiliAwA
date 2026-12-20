@@ -18,3 +18,190 @@
 .cd-compose .cd-input:focus {
   border-color: var(--accent-glow);
 }
+
+/* Comment drawer: emoji-tag picker. Reuse the account emote packs served for the
+   message composer; inserting a tag drops its bracketed token into the draft. */
+.cd-bar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cd-emote-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: default;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.cd-emote-toggle:hover,
+.cd-emote-toggle.on {
+  color: var(--accent);
+  border-color: var(--accent-glow);
+  background: var(--accent-soft);
+}
+
+.cd-emote-pop {
+  display: flex;
+  flex-direction: column;
+  max-height: 232px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.cd-emote-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.cd-emote-head .t-b {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.cd-emote-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cd-emote-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--text-3);
+}
+
+.cd-emote-close:hover {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.cd-emote-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 12px;
+  font-size: 13px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.cd-emote-packs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 6px 8px 4px;
+  overflow-x: auto;
+  flex: none;
+}
+
+.cd-emote-pack {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+  background: transparent;
+}
+
+.cd-emote-pack:hover {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.cd-emote-pack.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cd-emote-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 3px;
+  padding: 4px 8px 8px;
+}
+
+.cd-emote-cell {
+  width: 44px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: transparent;
+  overflow: hidden;
+  transition: background 0.15s ease;
+}
+
+.cd-emote-cell:hover {
+  background: var(--panel);
+}
+
+.cd-emote-cell img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
+}
+
+.cd-emote-text {
+  max-width: 40px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cd-emote-more {
+  width: 100%;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.cd-emote-more:hover {
+  color: var(--text);
+}
