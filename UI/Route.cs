@@ -26,13 +26,15 @@ public sealed class Route
     {
         var raw = (to ?? "/home").Trim();
         if (raw.StartsWith('#')) raw = raw[1..];
-        var q = 0;
-        var query = new Dictionary<string, string>();
+        // Hash is the full hash (path + query), matching BiliGo's parseHash. The
+        // back stack depends on it so /search?q=... and /home?tab=... survive back.
         var hash = raw;
+        var path = raw;
+        var query = new Dictionary<string, string>();
         var qm = raw.IndexOf('?');
         if (qm >= 0)
         {
-            hash = raw[..qm];
+            path = raw[..qm];
             foreach (var pair in raw[(qm + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
                 var eq = pair.IndexOf('=');
@@ -40,7 +42,7 @@ public sealed class Route
                 else query[Uri.UnescapeDataString(pair[..eq])] = Uri.UnescapeDataString(pair[(eq + 1)..]);
             }
         }
-        var parts = hash.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var parts = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var name = parts.Length > 0 ? parts[0].ToLowerInvariant() : "home";
         if (name is not ("home" or "video" or "live" or "space" or "search" or "dynamic" or "mine" or "messages" or "settings"))
             name = "home";

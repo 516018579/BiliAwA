@@ -333,6 +333,33 @@ img {
   color: var(--text-3);
 }
 
+.search-pill .sp-input-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.search-pill .sp-input-clear:hover {
+  background: var(--line);
+  color: var(--text);
+}
+
+.search-pill .sp-input-clear svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
 .icon-btn {
   display: inline-grid;
   align-items: center; justify-content: center;
@@ -2515,6 +2542,13 @@ img {
   flex: 1;
 }
 
+/* Web layout reuses the client info pieces inside its wide main column. */
+.video-head .cvh-row .vw-info-title { padding: 0; }
+.video-head .cvh-desc { margin: 6px 0 0; }
+.video-head .video-meta { margin-top: 10px; }
+.video-head .vw-info-meta { padding: 0; }
+.video-head .vw-detail { padding: 0; }
+
 .parts {
   display: flex;
   gap: 8px;
@@ -3322,6 +3356,22 @@ img {
   color: var(--text-3);
 }
 
+.fp-search-clear {
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--text-3);
+  background: var(--panel-3);
+}
+
+.fp-search-clear:hover {
+  color: var(--text);
+}
+
 .fp-item.on {
   background: var(--accent-fill);
 }
@@ -3526,6 +3576,7 @@ img {
   border-radius: 10px;
   overflow: hidden;
   background: var(--panel-3);
+  cursor: zoom-in;
 }
 
 .dyn-images.one .dyn-img {
@@ -4042,6 +4093,34 @@ img {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 6px;
+}
+
+/* The history tab fills the remaining viewport and scrolls only inside the list,
+   so the page never scrolls down to an empty band below it. */
+.main-scroll:has(> .me-page-hist) {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.me-page-hist {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.me-page-hist > .me-card,
+.me-page-hist > .me-toolbar,
+.me-page-hist .fav-folders { flex: none; }
+.me-page-hist .me-section {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+.me-page-hist .hist-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
 }
 
 .hist-tail {
@@ -6047,12 +6126,21 @@ img {
   background: var(--panel-2);
 }
 
-.dyn-live-item img {
+/* Same gradient ring + inset gap as the live hub's followed-live avatars. */
+.dyn-live-item .ring {
   width: 36px;
   height: 36px;
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, var(--accent), var(--accent-w72));
+  box-shadow: 0 4px 12px var(--accent-glow);
+}
+
+.dyn-live-item .ring img {
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   object-fit: cover;
-  border: 1px solid var(--line);
 }
 
 .dyn-live-meta {
@@ -6218,6 +6306,9 @@ img {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Stop wheel chaining at the list edges so the dynamic feed / page behind
+     the drawer does not scroll once the comments reach the bottom. */
+  overscroll-behavior: contain;
   padding: 12px 16px 20px;
   display: flex;
   flex-direction: column;
@@ -6352,20 +6443,24 @@ img {
   left: 0;
   z-index: 300;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 28px 36px;
+  padding: 20px 36px 24px;
   background: rgba(3, 4, 10, 0.86);
   animation: fade 0.16s ease both;
 }
 
 /* The header shares the picture frame width, so the close button always sits
    above the top-right corner of the image instead of the viewport edge. */
+/* The frame fills the overlay so the toolbar is always pinned to the top; the
+   stage below it centers the picture instead of moving the toolbar around. */
 .cm-lightbox-frame {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 100%;
   min-height: 0;
@@ -6422,13 +6517,43 @@ img {
 .cm-lightbox-stage {
   position: relative;
   z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 18px;
   max-width: 100%;
-  max-height: 100%;
   animation: modalIn 0.24s var(--ease) both;
+}
+
+/* Shows over the picture slot while the full-resolution image downloads. */
+.cm-lightbox-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13.5px;
+  pointer-events: none;
+}
+
+.cm-lightbox-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.18);
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+.cm-pan-img {
+  cursor: grab;
 }
 
 .cm-lightbox-img {
@@ -6501,6 +6626,16 @@ img {
   flex-direction: column;
 }
 
+.cm-replies-clip {
+  overflow: hidden;
+}
+
+.cm-replies-inner {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .cm-expand {
   align-self: flex-start;
   font-size: 13.5px;
@@ -6533,13 +6668,17 @@ img {
   gap: 6px;
   margin-top: 10px;
   padding: 8px 16px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.cd-retry {
   border-radius: 999px;
   border: 1px solid var(--line-strong);
-  font-size: 13.5px;
   color: var(--text-2);
 }
 
-.cd-more:hover {
+.cd-retry:hover {
   color: var(--text);
   border-color: var(--accent-glow);
 }
@@ -7476,7 +7615,10 @@ div.confirm-delete .btn.danger:hover {
   font-weight: 550;
   color: var(--text-2);
   white-space: nowrap;
-  transition: all 0.18s var(--ease);
+  /* Only fade the text: transitioning box-shadow makes AwAUI morph the inset
+     underline into ghost outlines, and transitioning the hover background leaves
+     a square flash on the newly active tab (its radius snaps to 0). */
+  transition: color 0.18s var(--ease);
 }
 
 .srch-tabs .btn-el:hover {
@@ -8252,9 +8394,10 @@ div.confirm-delete .btn.danger:hover {
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   text-align: left;
   cursor: pointer;
+  /* Not border-color: freshly mounted cards would flash white while AwAUI
+     animates from the initial currentColor border to var(--line). */
   transition:
     transform 0.28s var(--ease),
-    border-color 0.28s var(--ease),
     box-shadow 0.28s var(--ease);
 }
 

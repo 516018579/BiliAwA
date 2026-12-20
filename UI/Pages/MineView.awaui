@@ -1,5 +1,5 @@
 @* Port of /Users/kuro/Project/BiliGo/src/pages/Mine.tsx (我的). *@
-<div class="page">
+<div class="@("page me-page" + (_tab.Value == "history" ? " me-page-hist" : ""))">
   @if (!AppState.Auth.Value.LoggedIn)
   {
     <div class="state">

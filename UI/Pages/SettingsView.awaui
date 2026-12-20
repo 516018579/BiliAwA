@@ -67,7 +67,6 @@
         var next = ChromeKey();
         if (next == _chrome) return;
         _chrome = next;
-        // Route.Hash drops the query string, so rebuild the full URL to keep the tab.
         Router.Replace("/settings?tab=" + _tab.Value);
     }
 

@@ -1,0 +1,261 @@
+@* Shared full-screen picture viewer: original-resolution image, wheel zoom, drag
+   pan, prev/next browsing, loading spinner, and an always-top toolbar. Mounted
+   only while open; the parent owns Visible/Images/StartIndex and OnClose. *@
+@if (Images.Count > 0)
+{
+  var viewerIndex = ViewIndex;
+  <div class="cm-lightbox" role="dialog" aria-label="@(Title + "预览")" @onclick="Close" @onwheel="OnWheel">
+    <div class="cm-lightbox-frame" @onclick="OnFrameClick">
+      <div class="cm-lightbox-head">
+        <span class="cm-lightbox-title"><text>@Title</text></span>
+        <span class="cm-lightbox-count"><text>@(viewerIndex + 1) / @Images.Count</text></span>
+        <AwAUI.UI.Button class="btn-el cm-lightbox-close" title="关闭预览" aria-label="关闭预览" @onclick="Close">
+          <Icon Document="@Icons.Get("X")" Size="18px" />
+        </AwAUI.UI.Button>
+      </div>
+      <div class="cm-lightbox-stage">
+        @if (!_loaded.Value)
+        {
+          <div class="cm-lightbox-loading" role="status" aria-label="原图加载中">
+            <span class="cm-lightbox-spinner" aria-hidden="true"></span>
+            <text>正在加载原图…</text>
+          </div>
+        }
+        @if (Images.Count > 1)
+        {
+          <AwAUI.UI.Button class="btn-el cm-lightbox-nav prev" title="上一张" aria-label="上一张图片" @onclick="Prev">
+            <Icon Document="@Icons.Get("ChevronLeft")" Size="22px" />
+          </AwAUI.UI.Button>
+        }
+        <img @key="viewerIndex" @ref="_pic" class="cm-lightbox-img cm-pan-img" src="@Fmt.OriginalImg(Images[viewerIndex])"
+             alt="@($"{Title} {viewerIndex + 1}")" title="原图"
+             @onpointerdown="OnPointerDown" @onpointermove="OnPointerMove" @onpointerup="OnPointerUp" @onpointercancel="OnPointerUp" />
+        @if (Images.Count > 1)
+        {
+          <AwAUI.UI.Button class="btn-el cm-lightbox-nav next" title="下一张" aria-label="下一张图片" @onclick="Next">
+            <Icon Document="@Icons.Get("ChevronRight")" Size="22px" />
+          </AwAUI.UI.Button>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+@code {
+    public List<string> Images { get; set; } = new();
+    public int StartIndex { get; set; }
+    public string Title { get; set; } = "图片";
+    public Action? OnClose { get; set; }
+
+    private readonly State<int> _index = new(-1);
+    private readonly State<bool> _loaded = new(false);
+    private readonly Ref<Element> _pic = new();
+    private AwAUI.UI.ImageCache? _cache;
+
+    private const double ViewerMinZoom = 0.5;
+    private const double ViewerMaxZoom = 4.0;
+    private double _zoom = 1.0;
+    private double _panX;
+    private double _panY;
+    private double _panStartX;
+    private double _panStartY;
+    private double _panOriginX;
+    private double _panOriginY;
+    private long _panPointerId;
+    private bool _panning;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private int ViewIndex => _index.Value >= 0
+        ? Math.Clamp(_index.Value, 0, Images.Count - 1)
+        : Math.Clamp(StartIndex, 0, Math.Max(0, Images.Count - 1));
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        if (Root is { } root)
+        {
+            _cache = root.Images;
+            _cache.Loaded += OnImageLoaded;
+        }
+        Root?.RequestAfterLayout(CheckLoaded);
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_cache is not null)
+        {
+            _cache.Loaded -= OnImageLoaded;
+            _cache = null;
+        }
+        base.OnUnmount();
+    }
+
+    private void OnImageLoaded(AwAUI.UI.ImageSource source, Exception? error) => CheckLoaded();
+
+    private void CheckLoaded()
+    {
+        if (_loaded.Value) return;
+        if (_pic.Current is not AwAUI.UI.ImageElement image)
+        {
+            _loaded.Value = true;
+            return;
+        }
+        var state = image.LoadState;
+        if (state is AwAUI.UI.ImageLoadState.Ready or AwAUI.UI.ImageLoadState.Failed)
+            _loaded.Value = true;
+    }
+
+    private void Close()
+    {
+        OnClose?.Invoke();
+    }
+
+    private void Prev()
+    {
+        if (Images.Count <= 1) return;
+        SetIndex((ViewIndex - 1 + Images.Count) % Images.Count);
+    }
+
+    private void Next()
+    {
+        if (Images.Count <= 1) return;
+        SetIndex((ViewIndex + 1) % Images.Count);
+    }
+
+    private void SetIndex(int index)
+    {
+        _index.Value = index;
+        ResetZoom();
+        _loaded.Value = false;
+        Root?.RequestAfterLayout(CheckLoaded);
+    }
+
+    private void OnWheel(WheelEvent e)
+    {
+        e.PreventDefault();
+        e.StopPropagation();
+        var delta = (double)e.DeltaY;
+        if (Math.Abs(delta) < 0.0001) return;
+        delta = -delta;
+        var factor = e.DeltaMode switch
+        {
+            AwAUI.Platform.WheelDeltaMode.Line => Math.Exp(delta * 0.16),
+            AwAUI.Platform.WheelDeltaMode.Page => Math.Exp(delta * 0.9),
+            _ => Math.Exp(delta * 0.004),
+        };
+        factor = Math.Clamp(factor, 0.78, 1.28);
+        var next = Math.Clamp(_zoom * factor, ViewerMinZoom, ViewerMaxZoom);
+        // Make the fit size a gentle stop: crossing 100% (or landing on it)
+        // returns to the exact original fit instead of leaving a fractional scale.
+        if ((_zoom < 1.0 && next > 1.0) || (_zoom > 1.0 && next < 1.0) || Math.Abs(next - 1.0) < 0.015)
+            next = 1.0;
+        if (Math.Abs(next - _zoom) < 0.0001) return;
+        _zoom = next;
+        if (Math.Abs(_zoom - 1.0) < 0.0005)
+        {
+            _panX = 0;
+            _panY = 0;
+        }
+        ApplyZoom();
+    }
+
+    private void ApplyZoom()
+    {
+        var pic = _pic.Current;
+        if (pic is null) return;
+        ClampPan();
+        var zoomed = Math.Abs(_zoom - 1.0) >= 0.0005;
+        var moved = Math.Abs(_panX) >= 0.01 || Math.Abs(_panY) >= 0.01;
+        if (!zoomed && !moved)
+        {
+            pic.SetStyleOverride("transform", null);
+            return;
+        }
+        pic.SetStyleOverride("transform",
+            "translate(" + _panX.ToString("0.##", Inv) + "px, " + _panY.ToString("0.##", Inv) + "px) scale(" +
+            _zoom.ToString("0.###", Inv) + ")");
+    }
+
+    private void ClampPan()
+    {
+        var pic = _pic.Current;
+        if (pic is null)
+        {
+            _panX = 0;
+            _panY = 0;
+            return;
+        }
+        // BoundingRect may already include the current transform; divide by the zoom
+        // to recover the fitted (unscaled) size, then keep the image inside the viewport.
+        var b = pic.BoundingRect;
+        var z = Math.Max(_zoom, 0.001);
+        var baseW = b.Width / z;
+        var baseH = b.Height / z;
+        var viewW = Root?.ViewportSize.Width ?? 1320;
+        var viewH = Root?.ViewportSize.Height ?? 905;
+        var maxX = Math.Max(0, Math.Abs(viewW - baseW * _zoom) / 2);
+        var maxY = Math.Max(0, Math.Abs(viewH - baseH * _zoom) / 2);
+        _panX = Math.Clamp(_panX, -maxX, maxX);
+        _panY = Math.Clamp(_panY, -maxY, maxY);
+    }
+
+    private void ResetZoom()
+    {
+        _zoom = 1.0;
+        _panX = 0;
+        _panY = 0;
+        _pic.Current?.SetStyleOverride("transform", null);
+    }
+
+    private void OnPointerDown(PointerEvent e)
+    {
+        if (!e.IsPrimary) return;
+        if (e.PointerType == AwAUI.Platform.PointerType.Mouse && e.Button != AwAUI.Platform.PointerButtons.Left) return;
+        if (_pic.Current is not { } pic) return;
+        _panning = true;
+        _panPointerId = e.PointerId;
+        _panStartX = e.Position.X;
+        _panStartY = e.Position.Y;
+        _panOriginX = _panX;
+        _panOriginY = _panY;
+        e.StopPropagation();
+        pic.SetPointerCapture(e.PointerId);
+        pic.SetStyleOverride("cursor", "grabbing");
+        // Follow the pointer 1:1 while dragging; the CSS transition is only for wheel zoom.
+        pic.SetStyleOverride("transition", "none");
+    }
+
+    private void OnPointerMove(PointerEvent e)
+    {
+        if (!_panning || e.PointerId != _panPointerId) return;
+        _panX = _panOriginX + (e.Position.X - _panStartX);
+        _panY = _panOriginY + (e.Position.Y - _panStartY);
+        ApplyZoom();
+    }
+
+    private void OnPointerUp(PointerEvent e)
+    {
+        if (!_panning || e.PointerId != _panPointerId) return;
+        _panning = false;
+        if (_pic.Current is { } pic)
+        {
+            if (pic.HasPointerCapture(e.PointerId)) pic.ReleasePointerCapture(e.PointerId);
+            pic.SetStyleOverride("cursor", null);
+            pic.SetStyleOverride("transition", null);
+        }
+    }
+
+    private void OnFrameClick(PointerEvent e)
+    {
+        e.StopPropagation();
+        // Clicks on the picture itself, its header, or the prev/next controls stay
+        // interactive; empty space around a zoomed-out picture — or the larger
+        // layout box it used to occupy — closes the viewer.
+        for (var node = e.Target; node is not null; node = node.Parent)
+        {
+            if (ReferenceEquals(node, _pic.Current)) return;
+            if (node.HasClass("cm-lightbox-head") || node.HasClass("cm-lightbox-nav")) return;
+        }
+        Close();
+    }
+}

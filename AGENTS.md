@@ -5,3 +5,5 @@
 - 必须尊重 `AppState.Settings.Value.Motion`：关闭动效时直接切换，不播放过渡。
 - 可参考 `UI/Components/VideoDescription.awaui`（视频简介）与 `UI/Components/CommentList.awaui`（置顶评论）的 `AnimatePin` 实现。
 - **CDN 检查必须独立可用**：设置页的 CDN 测速不能要求用户先打开某个视频；没有可用视频上下文时应自行解析一个公开可播放视频的 bvid + cid 来获取样本 URL。需要验证播放时也自行挑选公开视频测试，不要让用户提供。
+- **所有搜索框都必须带清除按钮**（顶部搜索框、我的页搜索、动态页「搜索关注的人」以及以后新增的任何搜索框）；输入有内容时显示，点击只清空输入，不跳转也不改变页面布局。顶部搜索框空闲（未展开）时清除不要重新聚焦，以免把搜索框滑到中间展开。
+- **所有会被截断的文本都必须带提示文字**（单行 `text-overflow: ellipsis`、多行 `line-clamp`、被限宽省略的标题/名称/简介等，含以后新增的）：悬停时显示完整内容。单行文本直接在元素/所在可交互项上加 `title="完整文本"`；多行 clamp（如推荐栏 `.rl-title`）参考 `VideoTile` 的 `rl-title-tip` 自定义 tooltip，测到确实截断时才显示完整文本。

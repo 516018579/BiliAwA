@@ -758,7 +758,7 @@
   align-items: center;
   gap: 4px;
 }
-/* Folding only hides the episode list; title, count and subscribe remain here. */
+/* Folding only hides the episode list; the part count and subscribe remain here. */
 .vc-fold {
   flex: none;
   display: inline-flex;
@@ -813,6 +813,8 @@
   line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
+/* Inside the heading row the meta sits beside the badge instead of under the title. */
+.vc-heading .vc-meta { margin-top: 0; min-width: 0; white-space: nowrap; }
 /* Sits in the title-row actions beside the fold control; a spinner and label swap only inside this button. */
 .vc-sub {
   flex: none;

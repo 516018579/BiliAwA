@@ -3,7 +3,14 @@
     <div class="vc-top">
       <div class="vc-heading">
         <span class="vc-badge">选集</span>
-        <text class="vc-title">@(string.IsNullOrWhiteSpace(Title) ? "视频选集" : Title)</text>
+        <div class="vc-meta">
+          <text>共 @Pages.Count P</text>
+          @if (CurrentPage > 0)
+          {
+            <span class="vc-dot" aria-hidden="true"></span>
+            <text>当前 P@(CurrentPage)</text>
+          }
+        </div>
       </div>
       <div class="vc-actions">
         <AwAUI.UI.Button class="btn-el vc-fold" title="@FoldTitle" aria-label="@FoldTitle" @onclick="ToggleFold">
@@ -11,14 +18,6 @@
           <Icon Document="@Icons.Get(_collapsed.Value ? "ChevronDown" : "ChevronUp")" Size="15px" />
         </AwAUI.UI.Button>
       </div>
-    </div>
-    <div class="vc-meta">
-      <text>共 @Pages.Count P</text>
-      @if (CurrentPage > 0)
-      {
-        <span class="vc-dot" aria-hidden="true"></span>
-        <text>当前 P@(CurrentPage)</text>
-      }
     </div>
   </div>
   <div @ref="_revealRef" class="vc-reveal" aria-hidden="@(_collapsed.Value ? "true" : "false")">
@@ -63,7 +62,6 @@
 @code {
     public List<VideoPage> Pages { get; set; } = new();
     public long CurrentCid { get; set; }
-    public string Title { get; set; } = "";
     public Action<long>? OnSelect { get; set; }
 
     private readonly State<bool> _collapsed = new(false);

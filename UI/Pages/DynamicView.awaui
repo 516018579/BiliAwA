@@ -30,6 +30,12 @@ else
           <Icon Document="@Icons.Get("Search")" Size="12px" />
           <input value="@_fpQ.Value" placeholder="搜索关注的人"
                  @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
+          @if (_fpQ.Value.Length > 0)
+          {
+            <AwAUI.UI.Button class="btn-el fp-search-clear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _fpQ.Value = "")">
+              <Icon Document="@Icons.Get("X")" Size="12px" />
+            </AwAUI.UI.Button>
+          }
         </div>
         <div class="fp-list">
           @foreach (var f in ShownFollows)
@@ -167,7 +173,9 @@ else
             @foreach (var f in _live.Value)
             {
               <div class="dyn-live-item" title="@f.Title" @onclick="@(() => OpenLive(f))">
-                <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
+                <span class="ring">
+                  <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
+                </span>
                 <div class="dyn-live-meta">
                   <text class="t-b">@f.Uname</text>
                   <span>@(string.IsNullOrEmpty(f.Title) ? "直播中" : f.Title)</span>

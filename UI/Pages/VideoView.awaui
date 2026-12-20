@@ -59,7 +59,7 @@
                             <VideoInfo Detail="@_detail.Value" HideDescription="@true" HideStats="@true" />
                             @if (info.Pages.Count > 1)
                             {
-                                <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" Title="@info.Title" OnSelect="@SwitchPart" />
+                                <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" OnSelect="@SwitchPart" />
                             }
                             @if (info.Collection is { } collection)
                             {
@@ -126,32 +126,29 @@ else
             @if (_detail.Value is { } d)
             {
                 <div class="video-head">
-                    <text class="t-h1 video-title">@d.Title</text>
+                    <ClientVideoHead @key="@("cvh-web-" + d.Bvid)" Title="@d.Title" Desc="@d.Desc" />
                     <div class="video-meta">
-                        <div class="stat-row">
-                            <span><text>@Fmt.Count(d.Stat.View) 播放</text></span>
-                            <span><text>@Fmt.Count(d.Stat.Danmaku) 弹幕</text></span>
-                            <span><text>@Fmt.Count(d.Stat.Reply) 评论</text></span>
-                            <span><text>@Fmt.Count(d.Stat.Like) 点赞</text></span>
+                        <div class="vw-info-meta">
+                            <span class="vw-info-stat">
+                                <Icon Document="@Icons.Get("RailView")" Size="15px" />
+                                <text>@Fmt.Count(d.Stat.View)</text>
+                            </span>
+                            <span class="vw-info-stat">
+                                <Icon Document="@Icons.Get("RailDanmaku")" Size="15px" />
+                                <text>@Fmt.Count(d.Stat.Danmaku)</text>
+                            </span>
+                            @if (d.Pubdate > 0)
+                            {
+                                <span class="vw-info-stat">
+                                    <Icon Document="@Icons.Get("Clock")" Size="15px" />
+                                    <text>@Fmt.FullDateTime(d.Pubdate)</text>
+                                </span>
+                            }
                         </div>
                         <div class="grow"></div>
                         <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" />
                     </div>
-                    @if (d.Tags.Count > 0)
-                    {
-                        <div class="tags">
-                            @foreach (var t in d.Tags)
-                            {
-                                <AwAUI.UI.Button class="btn-el tag" @onclick="@(() => Router.Navigate("/search?q=" + Uri.EscapeDataString(t)))">
-                                    <text>@t</text>
-                                </AwAUI.UI.Button>
-                            }
-                        </div>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(d.Desc))
-                    {
-                        <VideoDescription @key="@("desc-" + d.Bvid)" Text="@d.Desc" />
-                    }
+                    <VideoInfo Detail="@d" HideDescription="@true" HideStats="@true" />
                 </div>
             }
             @if (_detail.Value is { } c2)
@@ -163,11 +160,11 @@ else
           <div class="video-side-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
             @if (_detail.Value is { } railOwner)
             {
-                <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" />
+                <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" ShowFollower="@true" />
             }
             @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
             {
-                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" Title="@partsDetail.Title" OnSelect="@SwitchPart" />
+                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" OnSelect="@SwitchPart" />
             }
             @if (_detail.Value is { } c4 && c4.Collection is { } collection)
             {

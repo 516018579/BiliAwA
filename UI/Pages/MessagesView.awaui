@@ -254,7 +254,7 @@
                         }
                         @if (m.ImageUrl.Length > 0)
                         {
-                          <img class="msg-media" src="@m.ImageUrl" style="@ImageStyle(m)" alt="私信图片" title="点击查看原图" loading="lazy" @onclick="@(() => OpenUrl(m.ImageUrl))" />
+                          <img class="msg-media" src="@m.ImageUrl" style="@ImageStyle(m)" alt="私信图片" title="点击查看原图" loading="lazy" @onclick="@(() => OpenPicture(m.ImageUrl))" />
                         }
                         @if (m.Card is not null)
                         {
@@ -555,6 +555,10 @@
       }
     </div>
   }
+  @if (_viewerOpen.Value && _viewerImages.Count > 0)
+  {
+    <ImageLightbox Images="@_viewerImages" StartIndex="@_viewerIndex.Value" Title="私信图片" OnClose="ClosePicture" />
+  }
 </div>
 
 
@@ -573,6 +577,9 @@
     };
 
     private readonly State<string> _category = new("chat");
+    private readonly State<bool> _viewerOpen = new(false);
+    private readonly State<int> _viewerIndex = new(0);
+    private List<string> _viewerImages = new();
     private readonly State<MessageUnreadSummary> _unread = new(new MessageUnreadSummary());
     private readonly State<bool> _readingAll = new(false);
     private readonly State<List<MessageSession>?> _sessions = new((List<MessageSession>?)null);
@@ -1198,6 +1205,19 @@
     private void OpenNotice(MessageNotice n)
     {
         if (n.Url.Length > 0) OpenUrl(n.Url);
+    }
+
+    private void OpenPicture(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        _viewerImages = new List<string> { url };
+        _viewerIndex.Value = 0;
+        _viewerOpen.Value = true;
+    }
+
+    private void ClosePicture()
+    {
+        _viewerOpen.Value = false;
     }
 
     private void OpenUrl(string url)

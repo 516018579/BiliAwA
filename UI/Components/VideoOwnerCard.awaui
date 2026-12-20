@@ -47,7 +47,7 @@
 @code {
     public Owner Owner { get; set; } = new();
     public long Pubdate { get; set; }
-    /// <summary>Client layout shows the follower count under the UP name; the web layout keeps the publish date.</summary>
+    /// <summary>Shows the follower count under the UP name instead of the publish date.</summary>
     public bool ShowFollower { get; set; }
 
     private readonly State<bool> _following = new(false);

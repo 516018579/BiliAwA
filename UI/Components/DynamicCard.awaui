@@ -47,9 +47,11 @@
   @if (Item.Images.Count > 0)
   {
     <div class="@ImageGridClass">
-      @foreach (var src in ShownImages)
+      @for (var i = 0; i < ShownImages.Count; i++)
       {
-        <div class="dyn-img">
+        var idx = i;
+        var src = ShownImages[idx];
+        <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
           <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
         </div>
       }
@@ -100,9 +102,11 @@
       @if (o.Images.Count > 0)
       {
         <div class="dyn-images small">
-          @foreach (var src in OrigImages)
+          @for (var i = 0; i < OrigImages.Count; i++)
           {
-            <div class="dyn-img">
+            var idx = i;
+            var src = OrigImages[idx];
+            <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
               <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
             </div>
           }
@@ -175,6 +179,11 @@
     <CommentDrawer Oid="@Oid" Type="@CommentType" Visible="@true"
                    OnClose="@(() => _drawerOpen.Value = false)" OnSent="@(() => BumpComment())" />
   }
+
+  @if (_viewerOpen.Value && _viewerImages.Count > 0)
+  {
+    <ImageLightbox Images="@_viewerImages" StartIndex="@_viewerIndex.Value" Title="动态图片" OnClose="ClosePicture" />
+  }
 </div>
 
 @code {
@@ -201,6 +210,9 @@
     private readonly State<string> _repostText = new("");
     private readonly State<bool> _repostBusy = new(false);
     private readonly State<bool> _drawerOpen = new(false);
+    private readonly State<bool> _viewerOpen = new(false);
+    private readonly State<int> _viewerIndex = new(0);
+    private List<string> _viewerImages = new();
 
     private bool Liked => _like.Value is { } l && l.Id == Item.Id ? l.Liked : Item.Liked;
 
@@ -214,9 +226,9 @@
 
     private bool IsLong => (Item.Text?.Length ?? 0) > 150;
 
-    private IEnumerable<string> ShownImages => Item.Images.Take(9);
+    private List<string> ShownImages => Item.Images.Take(9).ToList();
 
-    private IEnumerable<string> OrigImages => Item.Orig?.Images.Take(3) ?? Array.Empty<string>();
+    private List<string> OrigImages => Item.Orig?.Images.Take(3).ToList() ?? new List<string>();
 
     private string ImageGridClass
     {
@@ -325,6 +337,21 @@
     {
         if (!EnsureLogin()) return;
         _drawerOpen.Value = true;
+    }
+
+    // Browse the clicked image set (the post's pictures or the forwarded post's).
+    private void OpenPicture(List<string> pictures, int index)
+    {
+        var list = pictures.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        if (list.Count == 0) return;
+        _viewerImages = list;
+        _viewerIndex.Value = Math.Clamp(index, 0, list.Count - 1);
+        _viewerOpen.Value = true;
+    }
+
+    private void ClosePicture()
+    {
+        _viewerOpen.Value = false;
     }
 
     private void BumpComment()
