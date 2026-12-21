@@ -42,7 +42,7 @@
         <AwAUI.UI.Button class="@EpisodeClass(active)" title="@($"第{number}集 · {ep.Title}")" @onclick="@(() => OpenEpisode(ep))">
           @if (active)
           {
-            <span class="vc-playing" aria-hidden="true"><span class="vc-bar"></span><span class="vc-bar"></span><span class="vc-bar"></span></span>
+            <span class="@("vc-playing" + (Playing ? "" : " is-paused"))" aria-hidden="true"><span class="vc-bar"></span><span class="vc-bar"></span><span class="vc-bar"></span></span>
           }
           else
           {
@@ -51,7 +51,7 @@
           <span class="vc-ep-title">@ep.Title</span>
           @if (active)
           {
-            <span class="vc-now">播放中</span>
+            <span class="vc-now">@(Playing ? "播放中" : "已暂停")</span>
           }
           else if (ep.Duration > 0)
           {
@@ -74,6 +74,8 @@
     public VideoCollection Collection { get; set; } = new();
     public string Current { get; set; } = "";
     public long CurrentAid { get; set; }
+    /// <summary>Whether the current episode is actually playing; pauses the equalizer animation.</summary>
+    public bool Playing { get; set; } = true;
 
     private readonly State<bool> _subscribed = new(false);
     private readonly State<bool> _subBusy = new(false);

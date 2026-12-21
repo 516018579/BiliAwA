@@ -93,6 +93,25 @@ public partial class BiliClient
         return room;
     }
 
+    /// <summary>
+    /// 直播间当前在线观众数。高能榜接口的 onlineNum 是独立的在线快照，
+    /// 既不是人气（room_info.online），也不是累计「看过」（watched_show.num）。
+    /// 接口需要主播 uid（ruid），未知时返回 -1。
+    /// </summary>
+    public async Task<long> LiveOnlineAsync(long roomId, long anchorUid, CancellationToken ct = default)
+    {
+        if (roomId <= 0 || anchorUid <= 0) return -1;
+        var data = await GetAsync("https://api.live.bilibili.com/xlive/general-interface/v1/rank/getOnlineGoldRank",
+            new Dictionary<string, string>
+            {
+                ["roomId"] = roomId.ToString(),
+                ["ruid"] = anchorUid.ToString(),
+                ["page"] = "1",
+                ["pageSize"] = "1",
+            }, RefererLive, ct).ConfigureAwait(false);
+        return data.Prop("onlineNum") is { } n ? n.Long() : -1;
+    }
+
     public async Task<LiveRoom> LivePlayUrlAsync(long roomId, long qn, CancellationToken ct = default)
     {
         if (qn == 0) qn = 10000;

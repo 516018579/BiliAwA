@@ -255,7 +255,11 @@ public sealed class DynamicItem
     public Owner Owner { get; set; } = new();
     public string Text { get; set; } = "";
     public List<string> Images { get; set; } = new();
+    /// <summary>Inline emoji tokens from rich_text_nodes, keyed by their bracketed text.</summary>
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
     public VideoCard? Video { get; set; }
+    public DynamicLive? Live { get; set; }
+    public DynamicReservation? Reserve { get; set; }
     public DynamicItem? Orig { get; set; }
     public long Forward { get; set; }
     public long Comment { get; set; }
@@ -266,6 +270,44 @@ public sealed class DynamicItem
     public bool IsTop { get; set; }
     public string Badge { get; set; } = "";
     public DynamicBlocked? Blocked { get; set; }
+}
+
+public sealed class DynamicLive
+{
+    public long RoomId { get; set; }
+    public long Uid { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Area { get; set; } = "";
+    public string ParentArea { get; set; } = "";
+    public string OnlineText { get; set; } = "";
+    public long Online { get; set; }
+    public int LiveStatus { get; set; }
+}
+
+public sealed class DynamicReservation
+{
+    public long ReserveId { get; set; }
+    public string Title { get; set; } = "";
+    public string TimeText { get; set; } = "";
+    public string CountText { get; set; } = "";
+    public string RewardText { get; set; } = "";
+    public string CheckedText { get; set; } = "已预约";
+    public string UncheckedText { get; set; } = "预约";
+    public string JumpUrl { get; set; } = "";
+    public long Total { get; set; }
+    public int Status { get; set; }
+    public int ButtonType { get; set; }
+    public bool Ended { get; set; }
+    public bool Checked => ButtonType > 0 && Status == ButtonType;
+    public string ActionText => Ended ? "已结束" : Checked ? CheckedText : UncheckedText;
+}
+
+public sealed class DynamicReserveUpdate
+{
+    public int FinalBtnStatus { get; set; }
+    public long ReserveUpdate { get; set; }
+    public string DescUpdate { get; set; } = "";
 }
 
 public sealed class DynamicReply
@@ -553,8 +595,13 @@ public sealed class FavFolder
     public long Id { get; set; }
     public string Title { get; set; } = "";
     public long Count { get; set; }
+    public string Cover { get; set; } = "";
+    public string OwnerName { get; set; } = "";
+    public string OwnerFace { get; set; } = "";
     /// <summary>True for the account's built-in default favorite folder (API attr == 0).</summary>
     public bool IsDefault { get; set; }
+    /// <summary>True for a subscribed UGC collection (API type == 21).</summary>
+    public bool IsCollection { get; set; }
     /// <summary>When the folder list was queried for a video: whether that video is in this folder.</summary>
     public bool Selected { get; set; }
 }
@@ -573,6 +620,23 @@ public sealed class FollowingPage
     public List<Following> Items { get; set; } = new();
     public bool HasMore { get; set; }
     public long Total { get; set; }
+}
+
+public sealed class SpaceCollection
+{
+    public long Id { get; set; }
+    public bool IsSeries { get; set; }
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public long Count { get; set; }
+}
+
+public sealed class SpaceCollectionPage
+{
+    public List<SpaceCollection> Items { get; set; } = new();
+    public long Total { get; set; }
+    public bool HasMore { get; set; }
 }
 
 public sealed class HotWord

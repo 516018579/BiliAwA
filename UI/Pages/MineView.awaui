@@ -1,5 +1,5 @@
 @* Port of /Users/kuro/Project/BiliGo/src/pages/Mine.tsx (我的). *@
-<div class="@("page me-page" + (_tab.Value == "history" ? " me-page-hist" : ""))">
+<div class="@("page me-page" + (Tab.Value == "history" ? " me-page-hist" : ""))">
   @if (!AppState.Auth.Value.LoggedIn)
   {
     <div class="state">
@@ -55,24 +55,30 @@
       </div>
     </div>
 
-    <div class="me-toolbar">
-      <div class="seg">
-        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "history" ? " on" : ""))" @onclick="@(() => _tab.Value = "history")">
-          <Icon Document="@Icons.Get("History")" Size="13px" />
-          <text>历史记录</text>
-          <text class="t-i">@(_history.Value?.Count ?? 0)</text>
-        </AwAUI.UI.Button>
-        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "later" ? " on" : ""))" @onclick="@(() => _tab.Value = "later")">
-          <Icon Document="@Icons.Get("Clock")" Size="13px" />
-          <text>稍后再看</text>
-          <text class="t-i">@(_later.Value?.Count ?? 0)</text>
-        </AwAUI.UI.Button>
-        <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "fav" ? " on" : ""))" @onclick="@(() => _tab.Value = "fav")">
-          <Icon Document="@Icons.Get("Star")" Size="13px" />
-          <text>收藏</text>
-          <text class="t-i">@(_folders.Value?.Count ?? 0)</text>
-        </AwAUI.UI.Button>
-      </div>
+    <div class="@("me-toolbar" + (Tab.Value == "later" ? " me-toolbar-solo" : ""))">
+      @if (Tab.Value == "history")
+      {
+        <div class="fav-folders hist-folders">
+          @foreach (var c in _histKinds)
+          {
+            <AwAUI.UI.Button class="@("btn-el area-chip" + (_histKind.Value == c.Key ? " on" : ""))" @key="c.Key" @onclick="@(() => _histKind.Value = c.Key)">
+              <text>@c.Label</text>
+              <text class="t-i">@KindCount(c.Key)</text>
+            </AwAUI.UI.Button>
+          }
+        </div>
+      }
+      @if (Tab.Value == "fav")
+      {
+        <div class="fav-folders fav-folder-tabs">
+          @foreach (var c in _favCats)
+          {
+            <AwAUI.UI.Button class="@("btn-el area-chip" + (_favCat.Value == c.Key ? " on" : ""))" @key="c.Key" @onclick="@(() => SelectFavCat(c.Key))">
+              <text>@c.Label</text>
+            </AwAUI.UI.Button>
+          }
+        </div>
+      }
       <div class="me-search">
         <Icon Document="@Icons.Get("Search")" Size="15px" />
         <input value="@_q.Value" placeholder="搜索观看记录、稍后再看与收藏" @oninput="@(e => _q.Value = e.Value ?? "")" />
@@ -85,18 +91,9 @@
       </div>
     </div>
 
-    @if (_tab.Value == "history")
+    @if (Tab.Value == "history")
     {
       <div class="me-section">
-        <div class="fav-folders hist-folders">
-          @foreach (var c in _histKinds)
-          {
-            <AwAUI.UI.Button class="@("btn-el area-chip" + (_histKind.Value == c.Key ? " on" : ""))" @key="c.Key" @onclick="@(() => _histKind.Value = c.Key)">
-              <text>@c.Label</text>
-              <text class="t-i">@KindCount(c.Key)</text>
-            </AwAUI.UI.Button>
-          }
-        </div>
         <div class="hist-scroll" @onscroll="OnHistoryScroll">
           @if (_history.Value is null)
           {
@@ -138,7 +135,7 @@
       </div>
     }
 
-    @if (_tab.Value == "later")
+    @if (Tab.Value == "later")
     {
       <div class="me-section">
         @if (_later.Value is null)
@@ -173,34 +170,197 @@
       </div>
     }
 
-    @if (_tab.Value == "fav")
+    @if (Tab.Value == "fav")
     {
       <div class="me-section">
-        @if (_folders.Value is null)
+        @if (_favCat.Value == "bangumi" || _favCat.Value == "cinema")
         {
-          <div class="grid">
-            @foreach (var i in _sk8)
+          @if (FavFollowList is null)
+          {
+            <div class="grid">
+              @foreach (var i in _sk8)
+              {
+                <div class="sk-card" @key="i">
+                  <div class="sk thumb"></div>
+                  <div class="sk line"></div>
+                  <div class="sk line short"></div>
+                </div>
+              }
+            </div>
+          }
+          else if (FavFollowShown.Count > 0)
+          {
+            <div class="grid">
+              @for (var i = 0; i < FavFollowShown.Count; i++)
+              {
+                var v = FavFollowShown[i];
+                <div class="card-cell" @key="@($"cell-{v.Kind}-{v.SeasonId}")">
+                  <VideoTile Card="@v" @key="@($"{v.Kind}-{v.SeasonId}")" />
+                </div>
+              }
+            </div>
+          }
+          else
+          {
+            <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的内容" : FavIsCinema ? "还没有追剧。" : "还没有追番。")</text>
+          }
+        }
+        else if (_favCat.Value == "created" || _favCat.Value == "subscribed")
+        {
+          @if (_favOpen.Value)
+          {
+            <div class="fav-folder-head">
+              <AwAUI.UI.Button class="btn-el fav-folder-back" title="返回收藏夹" @onclick="@(() => CloseFavFolder())">
+                <Icon Document="@Icons.Get("ArrowLeft")" Size="14px" />
+                <text>返回</text>
+              </AwAUI.UI.Button>
+              <text class="fav-folder-head-title" title="@_favTitle.Value">@_favTitle.Value</text>
+            </div>
+            @if (_favItems.Value is null)
             {
-              <div class="sk-card" @key="i">
-                <div class="sk thumb"></div>
-                <div class="sk line"></div>
-                <div class="sk line short"></div>
+              <div class="grid">
+                @foreach (var i in _sk8)
+                {
+                  <div class="sk-card" @key="i">
+                    <div class="sk thumb"></div>
+                    <div class="sk line"></div>
+                    <div class="sk line short"></div>
+                  </div>
+                }
               </div>
             }
-          </div>
-        }
-        else if (_folders.Value.Count > 0)
-        {
-          <div class="fav-folders">
-            @foreach (var f in _folders.Value)
+            else if (ShownFavs.Count > 0)
             {
-              <AwAUI.UI.Button class="@("btn-el area-chip" + (_folder.Value == f.Id ? " on" : ""))" title="@(f.Title + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => SelectFolder(f.Id))">
-                <text>@(string.IsNullOrWhiteSpace(f.Title) ? "默认收藏夹" : f.Title)</text>
-                <text class="t-i">@f.Count</text>
-              </AwAUI.UI.Button>
+              <div class="grid">
+                @for (var i = 0; i < ShownFavs.Count; i++)
+                {
+                  var v = ShownFavs[i];
+                  <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Aid}")">
+                    <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" />
+                  </div>
+                }
+              </div>
             }
-          </div>
-          @if (_favItems.Value is null)
+            else
+            {
+              <text class="t-p hint">@(_q.Value.Length > 0 ? "这个收藏夹里没有匹配的内容" : "这个收藏夹还是空的。")</text>
+            }
+          }
+          else if (_favCat.Value == "created")
+          {
+            @if (_folders.Value is null)
+            {
+              <text class="t-p hint">正在加载收藏夹…</text>
+            }
+            else if (ShownCreatedFolders.Count > 0)
+            {
+              <div class="grid">
+                @foreach (var f in ShownCreatedFolders)
+                {
+                  <div class="card-cell" @key="@($"folder-{f.Id}")">
+                    <AwAUI.UI.Button class="btn-el card fav-folder-card" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
+                      <div class="thumb">
+                        @if (f.Cover.Length > 0)
+                        {
+                          <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                        }
+                        else
+                        {
+                          <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
+                        }
+                        <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                      </div>
+                      <div class="title">@FolderTitle(f)</div>
+                      <div class="sub">
+                        @if (f.OwnerFace.Length > 0)
+                        {
+                          <img src="@Fmt.Face(f.OwnerFace)" class="card-face" width="16" height="16" alt="" />
+                        }
+                        @if (f.OwnerName.Length > 0)
+                        {
+                          <span class="up" title="@f.OwnerName">@f.OwnerName</span>
+                          <span class="dot"></span>
+                        }
+                        <span class="fav-folder-count">@f.Count 个内容</span>
+                      </div>
+                    </AwAUI.UI.Button>
+                  </div>
+                }
+              </div>
+            }
+            else
+            {
+              <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的收藏夹" : "还没有创建收藏夹。")</text>
+            }
+          }
+          else
+          {
+            @if (_collected.Value is null)
+            {
+              <text class="t-p hint">正在加载收藏与订阅…</text>
+            }
+            else if (ShownCollectedFolders.Count > 0)
+            {
+              <div class="grid">
+                @foreach (var f in ShownCollectedFolders)
+                {
+                  <div class="card-cell" @key="@($"folder-{f.Id}")">
+                    <AwAUI.UI.Button class="btn-el card fav-folder-card" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
+                      <div class="thumb">
+                        @if (f.Cover.Length > 0)
+                        {
+                          <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                        }
+                        else
+                        {
+                          <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
+                        }
+                        <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                      </div>
+                      <div class="title">@FolderTitle(f)</div>
+                      <div class="sub">
+                        @if (f.OwnerFace.Length > 0)
+                        {
+                          <img src="@Fmt.Face(f.OwnerFace)" class="card-face" width="16" height="16" alt="" />
+                        }
+                        @if (f.OwnerName.Length > 0)
+                        {
+                          <span class="up" title="@f.OwnerName">@f.OwnerName</span>
+                          <span class="dot"></span>
+                        }
+                        <span class="fav-folder-count">@f.Count 个内容</span>
+                      </div>
+                    </AwAUI.UI.Button>
+                  </div>
+                }
+              </div>
+            }
+            else
+            {
+              <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的收藏" : "还没有收藏或订阅的内容。")</text>
+            }
+          }
+        }
+        else
+        {
+          @if (_folders.Value is null)
+          {
+            <div class="grid">
+              @foreach (var i in _sk8)
+              {
+                <div class="sk-card" @key="i">
+                  <div class="sk thumb"></div>
+                  <div class="sk line"></div>
+                  <div class="sk line short"></div>
+                </div>
+              }
+            </div>
+          }
+          else if (_folders.Value.Count == 0)
+          {
+            <text class="t-p hint">还没有创建收藏夹。</text>
+          }
+          else if (_favItems.Value is null)
           {
             <div class="grid">
               @foreach (var i in _sk8)
@@ -229,10 +389,6 @@
           {
             <text class="t-p hint">@(_q.Value.Length > 0 ? "这个收藏夹里没有匹配的内容" : "这个收藏夹还是空的。")</text>
           }
-        }
-        else
-        {
-          <text class="t-p hint">还没有创建收藏夹。</text>
         }
       </div>
     }
@@ -263,6 +419,7 @@
 
 @code {
     private sealed record ChipDef(string Key, string Label);
+    private sealed record FavCatDef(string Key, string Label);
 
     private readonly ChipDef[] _histKinds =
     {
@@ -272,16 +429,31 @@
         new("article", "专栏"),
     };
 
+    private readonly FavCatDef[] _favCats =
+    {
+        new("default", "默认收藏夹"),
+        new("subscribed", "我的收藏与订阅"),
+        new("created", "我创建的收藏夹"),
+        new("bangumi", "我的追番"),
+        new("cinema", "我的追剧"),
+    };
+
     private readonly int[] _sk8 = { 0, 1, 2, 3, 4, 5, 6, 7 };
 
-    private readonly State<string> _tab = new("history");
+    private static State<string> Tab => AppState.MineTab;
     private readonly State<string> _q = new("");
     private readonly State<string> _histKind = new("all");
-    private readonly State<List<VideoCard>?> _history = new((List<VideoCard>?)null);
-    private readonly State<List<VideoCard>?> _later = new((List<VideoCard>?)null);
-    private readonly State<List<FavFolder>?> _folders = new((List<FavFolder>?)null);
+    private static State<List<VideoCard>?> _history => AppState.MineHistory;
+    private static State<List<VideoCard>?> _later => AppState.MineLater;
+    private static State<List<FavFolder>?> _folders => AppState.MineFolders;
     private readonly State<List<VideoCard>?> _favItems = new((List<VideoCard>?)null);
     private readonly State<long> _folder = new(0);
+    private readonly State<string> _favCat = new("default");
+    private readonly State<bool> _favOpen = new(false);
+    private readonly State<string> _favTitle = new("");
+    private readonly State<List<FavFolder>?> _collected = new((List<FavFolder>?)null);
+    private readonly State<List<VideoCard>?> _followBangumi = new((List<VideoCard>?)null);
+    private readonly State<List<VideoCard>?> _followCinema = new((List<VideoCard>?)null);
     private readonly State<VideoCard?> _pendingDelete = new((VideoCard?)null);
     private readonly State<bool> _deletingHistory = new(false);
     private readonly State<bool> _loadingHistory = new(false);
@@ -305,7 +477,21 @@
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
         _loaded = AppState.Auth.Value.LoggedIn;
-        if (_loaded) LoadAll();
+        if (_loaded)
+        {
+            _history.Value = null;
+            _later.Value = null;
+            _folders.Value = null;
+            _favItems.Value = null;
+            _folder.Value = 0;
+            _favCat.Value = "default";
+            _favOpen.Value = false;
+            _favTitle.Value = "";
+            _collected.Value = null;
+            _followBangumi.Value = null;
+            _followCinema.Value = null;
+            LoadAll();
+        }
     }
 
     protected override void OnUnmount()
@@ -327,13 +513,19 @@
             _folders.Value = null;
             _favItems.Value = null;
             _folder.Value = 0;
+            _favCat.Value = "default";
+            _favOpen.Value = false;
+            _favTitle.Value = "";
+            _collected.Value = null;
+            _followBangumi.Value = null;
+            _followCinema.Value = null;
             _pendingDelete.Value = null;
             _deletingHistory.Value = false;
             _loadingHistory.Value = false;
             _historyCursor = "";
             _historyHasMore = true;
             _historyGeneration++;
-            _tab.Value = "history";
+            Tab.Value = "history";
             _histKind.Value = "all";
             return;
         }
@@ -407,7 +599,10 @@
         catch (Exception ex)
         {
             if (generation != _historyGeneration) return;
-            if (!more) _history.Value = new List<VideoCard>();
+            if (!more)
+            {
+                _history.Value = new List<VideoCard>();
+            }
             AppState.Toast("观看记录加载失败：" + ex.Message);
         }
         finally
@@ -451,12 +646,16 @@
             if (folders.Count == 0)
             {
                 _favItems.Value = new List<VideoCard>();
+                _folder.Value = 0;
                 return;
             }
 
-            var id = _folder.Value != 0 && folders.Any(f => f.Id == _folder.Value) ? _folder.Value : folders[0].Id;
-            _folder.Value = id;
-            await LoadFavItemsAsync(id);
+            var def = folders.FirstOrDefault(f => f.IsDefault)
+                ?? folders.FirstOrDefault(f => f.Title == "默认收藏夹")
+                ?? folders[0];
+            _folder.Value = def.Id;
+            _favTitle.Value = FolderTitle(def);
+            await LoadFavItemsAsync(def.Id, def.IsCollection);
         }
         catch (OperationCanceledException)
         {
@@ -470,13 +669,16 @@
         }
     }
 
-    private async Task LoadFavItemsAsync(long id)
+    private async Task LoadFavItemsAsync(long id, bool collection = false)
     {
         if (id <= 0) return;
+        _folder.Value = id;
         _favItems.Value = null;
         try
         {
-            var page = await Bili.FavItems(id, 1, Token);
+            var page = collection
+                ? await Bili.FavSeasonItems(id, 1, Token)
+                : await Bili.FavItems(id, 1, Token);
             if (_folder.Value != id) return;
             _favItems.Value = page.Items;
         }
@@ -491,12 +693,139 @@
         }
     }
 
-    private void SelectFolder(long id)
+    private async Task LoadDefaultFavAsync()
     {
-        if (id <= 0) return;
-        if (id == _folder.Value && _favItems.Value is not null) return;
-        _folder.Value = id;
-        _ = LoadFavItemsAsync(id);
+        if (_folders.Value is null)
+        {
+            await LoadFoldersAsync();
+            return;
+        }
+        var def = DefaultFolder;
+        if (def is null)
+        {
+            _favItems.Value = new List<VideoCard>();
+            _folder.Value = 0;
+            return;
+        }
+        if (_folder.Value == def.Id && _favItems.Value is not null) return;
+        _favTitle.Value = FolderTitle(def);
+        await LoadFavItemsAsync(def.Id, def.IsCollection);
+    }
+
+    private async Task LoadCollectedAsync()
+    {
+        if (_collected.Value is not null) return;
+        try
+        {
+            _collected.Value = await Bili.CollectedFavFolders(Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            _collected.Value = new List<FavFolder>();
+            AppState.Toast("收藏与订阅加载失败：" + ex.Message);
+        }
+    }
+
+    private async Task LoadFollowAsync(bool cinema)
+    {
+        var target = cinema ? _followCinema : _followBangumi;
+        if (target.Value is not null) return;
+        try
+        {
+            var page = await Bili.FollowedPgc(cinema ? 2 : 1, 1, Token);
+            target.Value = page.Items;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            target.Value = new List<VideoCard>();
+            AppState.Toast((cinema ? "追剧" : "追番") + "加载失败：" + ex.Message);
+        }
+    }
+
+    private void SelectFavCat(string cat)
+    {
+        if (_favCat.Value == cat && !_favOpen.Value) return;
+        _favCat.Value = cat;
+        _favOpen.Value = false;
+        if (cat == "default") _ = LoadDefaultFavAsync();
+        else if (cat == "subscribed") _ = LoadCollectedAsync();
+        else if (cat == "bangumi") _ = LoadFollowAsync(false);
+        else if (cat == "cinema") _ = LoadFollowAsync(true);
+    }
+
+    private void OpenFavFolder(FavFolder f)
+    {
+        if (f.Id <= 0) return;
+        _favOpen.Value = true;
+        _favTitle.Value = FolderTitle(f);
+        _ = LoadFavItemsAsync(f.Id, f.IsCollection);
+    }
+
+    private void CloseFavFolder() => _favOpen.Value = false;
+
+    private static string FolderTitle(FavFolder f) =>
+        string.IsNullOrWhiteSpace(f.Title) ? (f.IsCollection ? "收藏合集" : "未命名收藏夹") : f.Title;
+
+    private FavFolder? DefaultFolder
+    {
+        get
+        {
+            var folders = _folders.Value;
+            if (folders is null || folders.Count == 0) return null;
+            return folders.FirstOrDefault(f => f.IsDefault)
+                ?? folders.FirstOrDefault(f => f.Title == "默认收藏夹")
+                ?? folders[0];
+        }
+    }
+
+    private bool FavIsCinema => _favCat.Value == "cinema";
+
+    private List<VideoCard>? FavFollowList => FavIsCinema ? _followCinema.Value : _followBangumi.Value;
+
+    private List<VideoCard> FavFollowShown => Filter(FavFollowList, "all", _q.Value);
+
+    private List<FavFolder> ShownCreatedFolders
+    {
+        get
+        {
+            var shown = new List<FavFolder>();
+            var folders = _folders.Value;
+            if (folders is null) return shown;
+            var defaultId = DefaultFolder?.Id ?? 0;
+            var key = _q.Value.Trim().ToLowerInvariant();
+            foreach (var f in folders)
+            {
+                if (f.Id == defaultId) continue;
+                if (key.Length > 0 && !(f.Title ?? "").ToLowerInvariant().Contains(key)) continue;
+                shown.Add(f);
+            }
+            return shown;
+        }
+    }
+
+    private List<FavFolder> ShownCollectedFolders
+    {
+        get
+        {
+            var shown = new List<FavFolder>();
+            var folders = _collected.Value;
+            if (folders is null) return shown;
+            var key = _q.Value.Trim().ToLowerInvariant();
+            foreach (var f in folders)
+            {
+                if (key.Length > 0 && !(f.Title ?? "").ToLowerInvariant().Contains(key)) continue;
+                shown.Add(f);
+            }
+            return shown;
+        }
     }
 
     private void GoSpace()
@@ -571,6 +900,12 @@
             await LoadHistoryAsync(false);
             await LoadLaterAsync();
             await LoadFoldersAsync();
+            _collected.Value = null;
+            _followBangumi.Value = null;
+            _followCinema.Value = null;
+            if (_favCat.Value == "subscribed") await LoadCollectedAsync();
+            else if (_favCat.Value == "bangumi") await LoadFollowAsync(false);
+            else if (_favCat.Value == "cinema") await LoadFollowAsync(true);
             AppState.Toast("账号状态已刷新");
         }
         catch (OperationCanceledException)

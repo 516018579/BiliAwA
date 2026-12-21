@@ -133,8 +133,17 @@ public sealed class BiliService
 
     public Task<List<FavFolder>> FavFolders(CancellationToken ct = default) => _bili.FavFoldersAsync(ct);
 
+    public Task<List<FavFolder>> CollectedFavFolders(CancellationToken ct = default)
+        => _bili.CollectedFavFoldersAsync(ct);
+
     public Task<FeedPage> FavItems(long mediaId, int page, CancellationToken ct = default)
         => _bili.FavItemsAsync(mediaId, page, ct);
+
+    public Task<FeedPage> FavSeasonItems(long seasonId, int page, CancellationToken ct = default)
+        => _bili.FavSeasonItemsAsync(seasonId, page, ct);
+
+    public Task<FeedPage> FollowedPgc(int type, int page, CancellationToken ct = default)
+        => _bili.FollowedPgcAsync(type, page, ct);
 
     // -----------------------------------------------------------------------
     // Feeds
@@ -404,6 +413,10 @@ public sealed class BiliService
     public Task<LiveRoom> LiveInfo(long roomId, CancellationToken ct = default)
         => _bili.LiveRoomInfoAsync(roomId, ct);
 
+    /// <summary>直播间当前在线观众数（onlineNum）；-1 表示暂不可得。</summary>
+    public Task<long> LiveOnline(long roomId, long anchorUid, CancellationToken ct = default)
+        => _bili.LiveOnlineAsync(roomId, anchorUid, ct);
+
     public Task<List<LiveFollow>> LiveFollows(CancellationToken ct = default) => _bili.LiveFollowsAsync(ct);
 
     public Task<List<LiveAreaGroup>> LiveAreas(CancellationToken ct = default) => _bili.LiveAreasAsync(ct);
@@ -513,6 +526,10 @@ public sealed class BiliService
     public Task<DynamicPage> DynamicSpace(long uid, string offset, CancellationToken ct = default)
         => _bili.DynamicSpaceAsync(uid, offset, ct);
 
+    public Task<DynamicReserveUpdate> DynReserve(string dynId, string reserveId, int curStatus, long total,
+        CancellationToken ct = default)
+        => _bili.DynReserveAsync(dynId, reserveId, curStatus, total, ct);
+
     public Task<FollowingPage> Followings(int page, CancellationToken ct = default)
         => _bili.FollowingsAsync(page, ct);
 
@@ -556,6 +573,13 @@ public sealed class BiliService
 
     public Task<FeedPage> SpaceVideos(long mid, int page, CancellationToken ct = default)
         => _bili.SpaceVideosAsync(mid, page, ct);
+
+    public Task<SpaceCollectionPage> SpaceCollections(long mid, int page, CancellationToken ct = default)
+        => _bili.SpaceCollectionsAsync(mid, page, ct);
+
+    public Task<FeedPage> SpaceCollectionVideos(long mid, long id, bool isSeries, int page,
+        CancellationToken ct = default)
+        => _bili.SpaceCollectionVideosAsync(mid, id, isSeries, page, ct);
 
     public Task<List<MessageSession>> MessageSessions(CancellationToken ct = default)
         => _bili.MessageSessionsAsync(ct);

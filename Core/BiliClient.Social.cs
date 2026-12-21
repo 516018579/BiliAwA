@@ -569,4 +569,98 @@ public partial class BiliClient
         result.HasMore = page * 30 < data.Prop("page").Int("count");
         return result;
     }
+
+    /// <summary>Collections (合集) and series (系列) created by a space owner.</summary>
+    public async Task<SpaceCollectionPage> SpaceCollectionsAsync(long mid, int page, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var m = mid.ToString();
+        var data = await GetAsync("https://api.bilibili.com/x/polymer/web-space/seasons_series_list",
+            new Dictionary<string, string>
+            {
+                ["mid"] = m,
+                ["page_num"] = page.ToString(),
+                ["page_size"] = "20",
+            }, "https://space.bilibili.com/" + m + "/channel/collection", ct).ConfigureAwait(false);
+
+        var lists = data.Prop("items_lists");
+        var total = lists.Prop("page").Long("total");
+        var result = new SpaceCollectionPage { Total = total };
+        foreach (var isSeries in new[] { false, true })
+        {
+            foreach (var row in lists.Arr(isSeries ? "series_list" : "seasons_list"))
+            {
+                var meta = ((JsonElement?)row).Prop("meta");
+                var id = meta.Long(isSeries ? "series_id" : "season_id");
+                if (id <= 0) continue;
+                result.Items.Add(new SpaceCollection
+                {
+                    Id = id,
+                    IsSeries = isSeries,
+                    Title = meta.Str("name"),
+                    Description = meta.Str("description"),
+                    Cover = J.AbsUrl(meta.Str("cover")),
+                    Count = meta.Long("total"),
+                });
+            }
+        }
+        result.HasMore = page * 20 < total;
+        return result;
+    }
+
+    /// <summary>Videos inside a space collection (合集) or series (系列).</summary>
+    public async Task<FeedPage> SpaceCollectionVideosAsync(long mid, long id, bool isSeries, int page,
+        CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        var m = mid.ToString();
+        JsonElement data;
+        if (isSeries)
+        {
+            data = await GetAsync("https://api.bilibili.com/x/series/archives",
+                new Dictionary<string, string>
+                {
+                    ["mid"] = m,
+                    ["series_id"] = id.ToString(),
+                    ["pn"] = page.ToString(),
+                    ["ps"] = "30",
+                    ["sort"] = "desc",
+                }, "https://space.bilibili.com/" + m + "/channel/series", ct).ConfigureAwait(false);
+        }
+        else
+        {
+            data = await GetAsync("https://api.bilibili.com/x/polymer/web-space/seasons_archives_list",
+                new Dictionary<string, string>
+                {
+                    ["mid"] = m,
+                    ["season_id"] = id.ToString(),
+                    ["page_num"] = page.ToString(),
+                    ["page_size"] = "30",
+                    ["sort_reverse"] = "false",
+                }, "https://space.bilibili.com/" + m + "/channel/collectiondetail", ct).ConfigureAwait(false);
+        }
+
+        var result = new FeedPage { Cursor = (page + 1).ToString() };
+        foreach (var raw in data.Arr("archives"))
+        {
+            var it = (JsonElement?)raw;
+            var card = new VideoCard
+            {
+                Kind = "video",
+                Aid = it.Long("aid"),
+                Bvid = it.Str("bvid"),
+                Title = it.Str("title"),
+                Cover = J.AbsUrl(it.Str("pic")),
+                Duration = it.Long("duration"),
+                Pubdate = it.Long("pubdate"),
+                Owner = new Owner { Mid = mid, Name = it.Str("author") },
+            };
+            card.Stat.View = it.Prop("stat").Long("view");
+            card.Stat.Danmaku = it.Prop("stat").Long("danmaku");
+            result.Items.Add(card);
+        }
+        var total = data.Prop("page").Long("total");
+        result.HasMore = page * 30 < total && result.Items.Count > 0;
+        return result;
+    }
 }

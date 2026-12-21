@@ -126,11 +126,31 @@ img {
   text-decoration: none;
 }
 
-/* AwAUI draws scrollbars itself. The engine keeps the thumb visible while
-   idle (its fade never reaches zero in this build), so hide scrollbars
-   entirely instead of leaving a permanent strip; content still scrolls with
-   the wheel, touchpad and drag. */
+/* AwAUI draws overlay scrollbars itself: the thumb shows while scrolling or
+   while the pointer is over the scrollbar strip (it widens there) and fades
+   out after about a second of rest. Keep that native behaviour everywhere —
+   `auto` (not `thin`) is what lets the engine widen the thumb on hover. Only
+   horizontal strips that must stay bar-free opt out with scrollbar-width:none. */
 * {
+  scrollbar-width: auto;
+  scrollbar-color: rgba(244, 245, 249, 0.26) transparent;
+}
+
+.theme-light * {
+  scrollbar-color: rgba(20, 21, 27, 0.24) transparent;
+}
+
+/* 我的 / 设置 / 播放页（视频页、直播间）不显示滚动条：包括页面自身、
+   内部滚动区（历史、收藏夹、设置列表、选集/相关列表、评论抽屉、直播聊天）
+   以及其中的浮层。首页、动态、搜索、空间、私信等仍然显示叠加滚动条。 */
+.main-scroll.route-mine,
+.main-scroll.route-mine *,
+.main-scroll.route-settings,
+.main-scroll.route-settings *,
+.main-scroll.route-video,
+.main-scroll.route-video *,
+.main-scroll.route-live .live-page,
+.main-scroll.route-live .live-page * {
   scrollbar-width: none;
   scrollbar-color: transparent transparent;
 }
@@ -276,6 +296,48 @@ img {
 .titlebar .seg {
   height: 32px;
   align-items: center;
+}
+
+/* Mine page tabs live in the title bar; counts stay aligned with the labels. */
+.titlebar .mine-tabs {
+  flex: none;
+}
+
+.titlebar .mine-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.mine-tab-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-tab.on .mine-tab-count {
+  color: var(--accent-ink);
+}
+
+@media (max-width: 920px) {
+  .mine-tab-label {
+    display: none;
+  }
+
+  .titlebar .mine-tab {
+    gap: 5px;
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 560px) {
+  .mine-tab-count {
+    display: none;
+  }
 }
 
 .search-pill {
@@ -900,6 +962,55 @@ img {
   object-position: center;
   border-radius: 50%;
   display: block;
+}
+
+.card .sub .owner-avatar-btn {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0;
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.card .sub .owner-avatar-btn:hover {
+  background: var(--accent-soft);
+}
+
+.card .sub .owner-link {
+  cursor: pointer;
+}
+
+.card .sub .owner-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.hero .meta .hero-owner-avatar {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.hero .meta .hero-owner-avatar:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hero .meta .hero-owner-name {
+  cursor: pointer;
+}
+
+.hero .meta .hero-owner-name:hover {
+  color: #ffffff;
+  text-decoration: underline;
 }
 
 .card .sub .dot {
@@ -3531,12 +3642,22 @@ img {
   word-break: break-word;
 }
 
-.dyn-text.clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
+/* Dynamic text reveal: the clip wrapper owns the animated height. Collapsed is
+   a five-line window (131px); expanded is auto, i.e. the full wrapped text.
+   overflow:clip keeps the collapsed box from becoming a wheel-scroll container. */
+.dyn-text-clip {
+  margin: 0 0 12px;
   overflow: hidden;
+  overflow: clip;
+}
+
+.dyn-text-clip.collapsed {
+  height: 131px;
   margin-bottom: 4px;
+}
+
+.dyn-text-clip .dyn-text {
+  margin: 0;
 }
 
 .dyn-more-text {
@@ -4010,7 +4131,7 @@ img {
   background:
     radial-gradient(120% 160% at 0% 0%, var(--accent-soft), transparent 62%),
     var(--panel);
-  margin-bottom: 22px;
+  margin-bottom: 0;
 }
 
 .me-face {
@@ -4736,7 +4857,7 @@ img {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin: 18px 0 20px;
+  margin: 14px 0 16px;
 }
 
 .me-toolbar .seg {
@@ -4748,8 +4869,130 @@ img {
 
 .me-toolbar .me-search {
   width: min(360px, 100%);
-  height: 38px;
+  height: 32px;
   margin: 0 0 0 auto;
+  flex: none;
+}
+
+.me-toolbar .fav-folders {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/* Favorite folders follow BiliSail's text-only category strip: no pill fill or
+   border, accent text for the selected folder, and a single scrollable row. */
+.me-toolbar .fav-folder-tabs {
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-left: -12px;
+}
+
+.me-toolbar .fav-folder-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.me-toolbar .fav-folder-tabs .area-chip {
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.me-toolbar .fav-folder-tabs .area-chip:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.me-toolbar .fav-folder-tabs .area-chip.on {
+  background: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.me-toolbar .fav-folder-tabs .area-chip .t-i {
+  margin-left: 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.me-toolbar .fav-folder-tabs .area-chip.on .t-i {
+  color: var(--accent);
+}
+
+.fav-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.fav-folder-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  flex: none;
+}
+
+.fav-folder-back:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.fav-folder-head-title {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fav-folder-card {
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+
+.fav-folder-placeholder {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.fav-folder-count {
+  margin-left: auto;
+  flex: none;
+  font-size: 13.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.me-toolbar-solo {
+  justify-content: center;
+}
+
+.me-toolbar-solo .me-search {
+  margin: 0 auto;
 }
 
 .me-toolbar .seg .btn-el {
@@ -6054,7 +6297,8 @@ img {
   max-width: none;
   margin: 0;
   overflow-y: auto;
-  padding-right: 6px;
+  /* Leave a little air between the cards and the overlay scrollbar strip. */
+  padding-right: 16px;
   padding-bottom: 12px;
 }
 
@@ -7206,6 +7450,19 @@ img {
   margin: 0;
   padding: 0;
   overflow: hidden;
+}
+
+/* The dynamic page is kept mounted (hidden) across routes, so its wrapper
+   occupies the scroll viewport only while the dynamic route is active. */
+.main-scroll.route-dynamic {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.dyn-cache {
+  height: 100%;
+  min-height: 0;
 }
 
 .dyn-page {
@@ -9407,4 +9664,189 @@ div.confirm-delete .btn.danger:hover {
   min-height: 0;
   aspect-ratio: auto;
   border-radius: 0 !important;
+}
+
+/* Space collections and series reuse the video card grid. */
+.space-collection-card {
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+
+/* Live dynamics reuse the dynamic video card layout with a live badge. */
+.dyn-live-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #fb7299;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  z-index: 1;
+}
+
+.dyn-live-badge.off {
+  background: rgba(0, 0, 0, 0.55);
+  color: #d9dbe1;
+}
+
+.dyn-repost-live {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.dyn-repost-live img {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: none;
+}
+
+.dyn-repost-live-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dyn-repost-live-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dyn-repost-live-sub {
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Inline emoji from dynamic rich_text_nodes. */
+.dyn-text .dyn-emote,
+.dyn-repost-text .dyn-emote {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: -5px;
+  margin: 0 1px;
+  border: 0;
+  background: transparent;
+}
+
+.dyn-text .dyn-emote.big,
+.dyn-repost-text .dyn-emote.big {
+  width: 40px;
+  height: 40px;
+  vertical-align: -10px;
+}
+
+/* Live reservation cards in dynamic posts. */
+.dyn-reserve {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.dyn-reserve-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dyn-reserve-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.dyn-reserve-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.dyn-reserve-time {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.dyn-reserve-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dyn-reserve-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.dyn-reserve-reward {
+  min-width: 0;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dyn-reserve-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dyn-reserve-btn:hover {
+  filter: brightness(1.06);
+}
+
+.dyn-reserve-btn.on {
+  background: var(--panel-3);
+  color: var(--text-2);
+}
+
+.dyn-reserve-btn:disabled,
+.dyn-reserve.ended .dyn-reserve-btn {
+  opacity: 0.6;
 }

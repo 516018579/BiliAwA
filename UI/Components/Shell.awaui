@@ -20,12 +20,16 @@
           <div class="home-cache" style="@(_route.Value.Name == "home" ? "display:block" : "display:none")">
             <Home />
           </div>
+          <!-- Keep the dynamic page mounted too so returning to it keeps its
+               loaded timeline and inner .dyn-list scroll position. -->
+          <div class="dyn-cache" style="@(_route.Value.Name == "dynamic" ? "display:block" : "display:none")">
+            <DynamicView />
+          </div>
           @switch (_route.Value.Name)
           {
             case "home":
               break;
             case "dynamic":
-              <DynamicView />
               break;
             case "mine":
               <MineView />

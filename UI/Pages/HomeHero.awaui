@@ -14,9 +14,18 @@
         <div class="meta">
           @if (!string.IsNullOrEmpty(v.Owner.Face))
           {
-            <img src="@Fmt.Face(v.Owner.Face)" alt="" style="width:20px;height:20px;border-radius:50%" />
+            <AwAUI.UI.Button class="btn-el hero-owner-avatar" title="@($"进入 {v.Owner.Name} 的个人空间")" @onclick="@((PointerEvent e) => { e.StopPropagation(); OpenOwner(v); })">
+              <img src="@Fmt.Face(v.Owner.Face)" alt="" style="width:20px;height:20px;border-radius:50%" />
+            </AwAUI.UI.Button>
           }
-          <span>@v.Owner.Name</span>
+          @if (v.Owner.Mid > 0 && v.Owner.Name.Length > 0)
+          {
+            <span class="hero-owner-name" title="@($"进入 {v.Owner.Name} 的个人空间")" @onclick="@((PointerEvent e) => { e.StopPropagation(); OpenOwner(v); })">@v.Owner.Name</span>
+          }
+          else
+          {
+            <span>@v.Owner.Name</span>
+          }
           <span>@Fmt.Count(v.Stat.View) 播放</span>
           <span>@Fmt.Duration(v.Duration)</span>
         </div>
@@ -125,5 +134,10 @@
         if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
         else if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
         else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+    }
+
+    private static void OpenOwner(VideoCard v)
+    {
+        if (v.Owner.Mid > 0) Router.Navigate($"/space/{v.Owner.Mid}");
     }
 }

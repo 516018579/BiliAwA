@@ -143,7 +143,12 @@
           }
         </div>
           <div class="title-row">
-            <div class="title">@RailTitle</div>
+            <div @ref="_titleRef" class="title" title="@(Poster ? RailTitle : null)" @onpointerenter="EnterTitleTip" @onpointerleave="LeaveTitleTip">@RailTitle</div>
+            @if (!Poster && !string.IsNullOrEmpty(RailTitle))
+            {
+              @* Unclamped twin used only to detect whether the two-line clamp actually hides text. *@
+              <div @ref="_titleProbeRef" class="tile-title-probe" aria-hidden="true">@RailTitle</div>
+            }
             @if (OnDelete is not null)
             {
               <div class="tile-more-slot">
@@ -174,14 +179,27 @@
               </AwAUI.UI.Button>
             </div>
           }
+          @if (_tipVisible.Value)
+          {
+            <div @ref="_tipRef" class="rl-title-tip" role="tooltip" style="left:0px;top:0px;visibility:hidden;">@RailTitle</div>
+          }
           <div class="sub">
             @if (!string.IsNullOrEmpty(Card.Owner.Face))
             {
-              <img src="@Fmt.Face(Card.Owner.Face)" class="card-face" width="16" height="16" alt="" />
+              <AwAUI.UI.Button class="btn-el owner-avatar-btn" title="@($"进入 {Card.Owner.Name} 的个人空间")" @onclick="@((PointerEvent e) => { e.StopPropagation(); OpenOwner(); })">
+                <img src="@Fmt.Face(Card.Owner.Face)" class="card-face" width="16" height="16" alt="" />
+              </AwAUI.UI.Button>
             }
             @if (UpName.Length > 0)
             {
-              <span class="up">@UpName</span>
+              @if (Card.Owner.Mid > 0 && Card.Owner.Name.Length > 0)
+              {
+                <span class="up owner-link" title="@($"进入 {Card.Owner.Name} 的个人空间")" @onclick="@((PointerEvent e) => { e.StopPropagation(); OpenOwner(); })">@UpName</span>
+              }
+              else
+              {
+                <span class="up">@UpName</span>
+              }
             }
             @if (!string.IsNullOrEmpty(Card.Badge) && Card.Badge != KindBadge && Card.Badge != UpName)
             {
@@ -393,11 +411,11 @@
         _relatedHover.Leave(0);
     }
 
-    // Related titles clamp to two lines; only a title whose unclamped probe grows
-    // past two lines is actually cut off and gets the full-title tooltip.
+    // Grid and related titles clamp to two lines; only a title whose unclamped
+    // probe grows past the visible lines is actually cut off and gets a tooltip.
     private void EnterTitleTip()
     {
-        if (!Related || string.IsNullOrEmpty(RailTitle)) return;
+        if (Poster || string.IsNullOrEmpty(RailTitle)) return;
         if (!TitleIsTruncated()) return;
         if (!_tipVisible.Value) _tipVisible.Value = true;
         Root?.RequestAfterLayout(PlaceTitleTip);
@@ -406,8 +424,10 @@
     private bool TitleIsTruncated()
     {
         if (_titleProbeRef.Current is not { IsAttached: true } probe) return false;
-        // Two title lines are 2 × 20px; a taller natural probe means at least a third line is hidden by the clamp.
-        return probe.BoundingRect.Height > 40.5;
+        var height = probe.BoundingRect.Height;
+        if (Related) return height > 40.5;        // 2 × 20px
+        if (Compact) return height > 43.8;        // 2 × (14.5px × 1.5)
+        return height > 42.5;                     // 2 × (14.5px × 1.45)
     }
 
     private void LeaveTitleTip()
@@ -504,6 +524,11 @@
     }
 
     private string UpName => Card.Owner.Name.Length > 0 ? Card.Owner.Name : KindBadge;
+
+    private void OpenOwner()
+    {
+        if (Card.Owner.Mid > 0) Router.Navigate($"/space/{Card.Owner.Mid}");
+    }
 
     /// <summary>Rail tiles have two fixed text lines and this engine does not clip text,
     /// so the title is cut to what those lines can hold.</summary>

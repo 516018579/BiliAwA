@@ -14,7 +14,7 @@
   </div>
 
   <div class="@(_searching.Value ? "tb-back sb-hide" : "tb-back")">
-    @if (Router.Current.Value.Name == "video" || (Router.Current.Value.Name == "live" && Router.Current.Value.Part(1) is not null))
+    @if (Router.Current.Value.Name == "video" || Router.Current.Value.Name == "space" || (Router.Current.Value.Name == "live" && Router.Current.Value.Part(1) is not null))
     {
       <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" data-window-region="client" @onclick="@(() => Back())">
         <Icon Document="@Icons.Get("ArrowLeft")" Size="15px" />
@@ -34,6 +34,26 @@
           @foreach (var (key, label) in _filters)
           {
             <AwAUI.UI.Button class="@("btn-el" + (AppState.DynamicFilter.Value == key ? " on" : ""))" @onclick="@(() => AppState.DynamicFilter.Value = key)">@label</AwAUI.UI.Button>
+          }
+        </div>
+      }
+      @if (Router.Current.Value.Name == "mine" && AppState.Auth.Value.LoggedIn)
+      {
+        <div class="seg mine-tabs" data-window-region="client">
+          @foreach (var (key, label, icon) in MineTabs)
+          {
+            var count = key == "history" ? AppState.MineHistory.Value?.Count ?? 0
+                : key == "later" ? AppState.MineLater.Value?.Count ?? 0
+                : AppState.MineFolders.Value?.Count ?? 0;
+            <AwAUI.UI.Button class="@("btn-el mine-tab" + (AppState.MineTab.Value == key ? " on" : ""))"
+                             title="@label" aria-label="@label"
+                             @key="key"
+                             data-window-region="client"
+                             @onclick="@(() => AppState.MineTab.Value = key)">
+              <Icon Document="@Icons.Get(icon)" Size="13px" />
+              <span class="mine-tab-label">@label</span>
+              <span class="mine-tab-count">@count</span>
+            </AwAUI.UI.Button>
           }
         </div>
       }
@@ -191,6 +211,7 @@
     private AwAUI.UI.Window? _lightWindow;
     private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "")
         + (UseWindowsChrome ? " titlebar-win" : "") + (OperatingSystem.IsMacOS() ? " titlebar-mac" : "");
+    private string _lastRouteName = "";
     // The open/close glide is a CSS transition between two explicit inline
     // geometries. _searchExpanded is the geometry target, while _searching keeps
     // the titlebar takeover class until the closing transition has landed.
@@ -224,6 +245,13 @@
 
     private readonly (string Key, string Label)[] _filters = { ("all", "全部"), ("video", "视频"), ("image", "图文") };
 
+    private static readonly (string Key, string Label, string Icon)[] MineTabs =
+    {
+        ("history", "历史记录", "History"),
+        ("later", "稍后再看", "Clock"),
+        ("fav", "收藏", "Star"),
+    };
+
     // Built at field-init time: OnMount assignments do not trigger a render, and the
     // titlebar only re-renders on route changes, so a lazy build would leave the
     // home tabs invisible until the first navigation.
@@ -249,6 +277,7 @@
         _picks.Value = LoadHistory();
         _searching.Value = _open.Value;
         _searchExpanded.Value = _open.Value;
+        _lastRouteName = Router.Current.Value.Name;
         if (HostWindow is { } hostWindow)
         {
             _lightWindow = hostWindow;
@@ -571,6 +600,10 @@
     private void OnRouteChanged()
     {
         var route = Router.Current.Value;
+        // MineView is rebuilt on navigation, so its tab used to start on history
+        // every time the page opened. Mirror that with the shared titlebar state.
+        if (route.Name == "mine" && _lastRouteName != "mine") AppState.MineTab.Value = "history";
+        _lastRouteName = route.Name;
         if (route.Name == "search") _text.Value = route.Get("q") ?? "";
         _open.Value = false;
         ReleasePlayerFreeze();

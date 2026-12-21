@@ -28,6 +28,12 @@ public static class AppState
     public static State<bool> Unread { get; } = new(false);
     /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>
     public static State<string> DynamicFilter { get; } = new("all");
+    /// <summary>Selected "mine" page tab, shared with the title bar segment control.</summary>
+    public static State<string> MineTab { get; } = new("history");
+    /// <summary>Mine page lists, shared so the title bar counts stay in sync with the page.</summary>
+    public static State<List<VideoCard>?> MineHistory { get; } = new((List<VideoCard>?)null);
+    public static State<List<VideoCard>?> MineLater { get; } = new((List<VideoCard>?)null);
+    public static State<List<FavFolder>?> MineFolders { get; } = new((List<FavFolder>?)null);
     /// <summary>True while the player page owns the screen (player fullscreen button / F key).</summary>
     public static State<bool> PlayerFullscreen { get; } = new(false);
 

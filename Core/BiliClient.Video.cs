@@ -441,7 +441,7 @@ public partial class BiliClient
             folders.Add(new FavFolder
             {
                 Id = id, Title = f.Str("title"), Count = f.Long("media_count"), Selected = f.Long("fav_state") != 0,
-                IsDefault = f.Long("attr") == 0,
+                IsDefault = (f.Long("attr") & 2) == 0,
             });
         }
         return folders;

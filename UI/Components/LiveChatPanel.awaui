@@ -96,8 +96,8 @@
 @code {
     // Port of the ChatPanel inside BiliGo src/pages/Live.tsx: socket lines capped at 240,
     // sticky-follow scrolling, superchat blocks and the danmaku composer.
-    /// <summary>Initial viewer count seeded from the room list until the socket pushes updates.</summary>
-    public long Watched { get; set; }
+    /// <summary>直播间当前在线观众数（-1 = 尚未获取到）。</summary>
+    public long Online { get; set; } = -1;
 
     private const int MaxChat = 240;
     private const int MaxDraft = 20;
@@ -120,13 +120,12 @@
     }
 
     private readonly State<List<Line>> _lines = new(new List<Line>());
-    private readonly State<long> _online = new(0);
     private string RoomViewerText
     {
         get
         {
-            var viewers = _online.Value > 0 ? _online.Value : Watched;
-            return viewers > 0 ? Fmt.Count(viewers) : "—";
+            // 在线人数只取高能榜的 onlineNum 快照；不要拿人气或累计「看过」补值。
+            return Online >= 0 ? Fmt.Count(Online) : "—";
         }
     }
     private readonly State<string> _draft = new("");
@@ -213,7 +212,6 @@
         if (prev > 0) AppServices.Bili.LiveStopChat(prev);
         lock (_pending) _pending.Clear();
         _lines.Value = new List<Line>();
-        _online.Value = 0;
         _followTail = true;
         _syncingTail = true;
         _pinPending = true;
@@ -229,11 +227,9 @@
     private void OnLiveMessage(LiveMsg msg)
     {
         if (msg.Kind == "gift") return;
-        if (msg.Kind == "online")
-        {
-            if (msg.Online != _online.Value) _online.Value = msg.Online;
-            return;
-        }
+        // WATCHED_CHANGE carries the cumulative 「看过」 count, not the online audience;
+        // the room view polls the real onlineNum separately and passes it as Online.
+        if (msg.Kind == "online") return;
         // ChatPanel.tsx keys a line by msg.id, falling back to a per-mount sequence.
         var key = string.IsNullOrEmpty(msg.Id) ? $"m{_seq++}" : msg.Id;
         lock (_pending) _pending.Add(new Line(key, msg));

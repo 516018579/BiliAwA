@@ -2580,6 +2580,8 @@
     el.stage.classList.toggle('is-playing', playing);
     showCenterPlay(!playing && state.loaded && !state.error);
     if (state.isLive && !playing && state.loaded) revealLiveChrome(true);
+    // Resuming a paused live room must let the toolbar hide again after idle.
+    else if (state.isLive && playing && !el.stage.classList.contains('live-chrome-away')) armLiveIdle();
   }
 
   function showCenterPlay(on) {
@@ -3596,7 +3598,7 @@
   /* idle chrome ------------------------------------------------------------- */
 
   var idleTimer = 0;
-  var liveChromeRevealed = false;
+  var liveIdleTimer = 0;
 
   function anyPopoverOpen() {
     return [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.ccPop, el.chapterPop].some(function (p) {
@@ -3605,6 +3607,9 @@
   }
 
   function wake() {
+    // Controls/canvas changes are driven by the frame loop; if the paused VOD
+    // page let that loop sleep, wake a single frame for this interaction.
+    ensureLoop();
     /* Live rooms drive the bottom toolbar from pointer proximity instead of
        transient activity. Incoming danmaku must not wake it, and it should
        stay hidden while the pointer is elsewhere in the picture. */
@@ -3649,34 +3654,40 @@
     el.stage.classList.add('idle');
   }
 
-  /* A small reach from the bottom edge reveals the live toolbar. The slightly
-     wider release zone (once visible) avoids flicker at the boundary. Controls
-     themselves and any popover opened from them also keep it awake, so moving
-     up into a menu never makes the toolbar disappear under the pointer. */
-  function pointerNearLiveControls(clientY) {
-    var rect = el.frame.getBoundingClientRect();
-    if (!rect.height) return false;
-    var reach = clamp(rect.height * 0.18, 76, 118) + (liveChromeRevealed ? 12 : 0);
-    return clientY >= rect.top && clientY <= rect.bottom && clientY >= rect.bottom - reach;
-  }
-
   function revealLiveChrome(show) {
     // A paused live room keeps its toolbar (and the room title) on screen.
     var paused = state.loaded && video.paused && !state.error;
     var on = state.isLive && (!!show || paused);
     el.stage.classList.toggle('live-chrome-away', state.isLive && !on);
     if (!on) {
+      if (liveIdleTimer) { clearTimeout(liveIdleTimer); liveIdleTimer = 0; }
       hideControlTip();
       closePops();
       if (el.volWrap) el.volWrap.classList.remove('open');
     }
-    liveChromeRevealed = on;
+  }
+
+  /* Any pointer movement inside the live player reveals the toolbar, wherever
+     it happens over the picture. It hides again after a short idle; resting on
+     the controls or an open popover keeps it awake (same rule as VOD). */
+  function liveMaybeIdle() {
+    liveIdleTimer = 0;
+    if (!state.isLive || !state.loaded || video.paused || state.seeking || anyPopoverOpen()) return;
+    if (el.controls.matches && el.controls.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
+    if (el.volWrap.matches && el.volWrap.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 900); return; }
+    hideControlTip();
+    revealLiveChrome(false);
+  }
+
+  function armLiveIdle() {
+    if (liveIdleTimer) clearTimeout(liveIdleTimer);
+    liveIdleTimer = setTimeout(liveMaybeIdle, 2500);
   }
 
   function syncLiveChrome(e) {
     if (!state.isLive || !e) return;
-    var onOverlay = e.target && e.target.closest && e.target.closest('.controls, .popover');
-    revealLiveChrome(!!onOverlay || pointerNearLiveControls(e.clientY));
+    revealLiveChrome(true);
+    armLiveIdle();
   }
 
   // Quality and speed lists open on hover. A short grace period lets the pointer
@@ -3992,6 +4003,10 @@
       // after giving the native paused poster a moment to render.
       if (!state.settings.autoPlay && state.loaded) dismissBoot();
     });
+    // Paused VOD pages let the animation loop sleep. State changes still need
+    // one frame to repaint progress, heat, danmaku or subtitles.
+    ['seeking', 'seeked', 'timeupdate', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay']
+      .forEach(function (type) { video.addEventListener(type, ensureLoop); });
   }
 
   /* ---- 13. controls ------------------------------------------------------ */
@@ -4738,21 +4753,39 @@
 
   var rafId = 0;
 
+  function needsFrames() {
+    // The boot ring is rotated by JS; once it is gone a paused VOD page only
+    // needs a frame when the transport state or a user action changes.
+    if (el.boot && !el.boot.hidden) return true;
+    if (state.isLive) return true;
+    if (state.seeking) return true;
+    return !video.paused && !video.ended;
+  }
+
+  function ensureLoop() {
+    if (!rafId) rafId = requestAnimationFrame(loop);
+  }
+
   function loop() {
-    rafId = requestAnimationFrame(loop);
+    rafId = 0;
     syncBootSpinner();
     var t = video.currentTime || 0;
-    if (!state.loaded) { Danmaku.tick(t, false); Subtitles.tick(t); return; }
-    var d = mediaDuration();
-    if (!state.isLive && d > 0) {
-      Heat.observe(t, state.seeking);
-      if (!state.seeking) paintProgress(t, d);
+    if (!state.loaded) {
+      Danmaku.tick(t, false);
+      Subtitles.tick(t);
+    } else {
+      var d = mediaDuration();
+      if (!state.isLive && d > 0) {
+        Heat.observe(t, state.seeking);
+        if (!state.seeking) paintProgress(t, d);
+      }
+      var n = nowMs();
+      if (n - assistTickAt > 200) { assistTickAt = n; updateAssist(t); }
+      Danmaku.tick(t, !video.paused && !state.seeking);
+      Subtitles.tick(t);
+      heartbeat(t, d);
     }
-    var n = nowMs();
-    if (n - assistTickAt > 200) { assistTickAt = n; updateAssist(t); }
-    Danmaku.tick(t, !video.paused && !state.seeking);
-    Subtitles.tick(t);
-    heartbeat(t, d);
+    if (needsFrames()) rafId = requestAnimationFrame(loop);
   }
 
   function destroy() {
@@ -4827,7 +4860,7 @@
       el.title.textContent = 'BiliAwA ' + Object.keys(window).filter(function (k) { return /awa|web|chrome|bridge/i.test(k); }).join(',');
     }
 
-    rafId = requestAnimationFrame(loop);
+    ensureLoop();
     wake();
     Bridge.send('ready');
     /* Native boot is the single animated entry indicator and stays in place

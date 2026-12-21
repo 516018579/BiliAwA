@@ -1,0 +1,149 @@
+@* One dynamic's rich text with an animated 全文/收起 reveal.
+   The clip wrapper keeps the full text mounted and only its height is
+   interpolated on the shared clock (same recipe as VideoDescription): frames
+   touch inline geometry only, the content is never rebuilt, and the button and
+   following rows are pushed downward instead of the text expanding upward. *@
+@if (Text.Length > 0)
+{
+  var pieces = TextPieces(Text, Emotes);
+  <div @ref="_clipRef" class="@ClipClass">
+    <div @ref="_textRef" class="@TextClass">
+      @for (var i = 0; i < pieces.Count; i++)
+      {
+        var piece = pieces[i];
+        if (piece.Emote is { } em)
+        {
+          <img @key="@($"emote-{i}")" class="@("dyn-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" />
+        }
+        else
+        {
+          <span @key="@($"text-{i}")" class="dyn-chunk">@piece.Text</span>
+        }
+      }
+    </div>
+  </div>
+}
+@if (IsLong)
+{
+  <AwAUI.UI.Button class="btn-el dyn-more-text" aria-expanded="@(Expanded ? "true" : "false")" @onclick="Toggle">@(Expanded ? "收起" : "全文")</AwAUI.UI.Button>
+}
+
+@code {
+    private sealed record DynPiece(string Text, MessageEmote? Emote);
+
+    public string Text { get; set; } = "";
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
+    public bool Expanded { get; set; }
+    /// <summary>空间页正文沿用 t-p 的段落样式。</summary>
+    public bool Paragraph { get; set; }
+    public Action? OnToggle { get; set; }
+
+    private readonly Ref<Element> _clipRef = new();
+    private readonly Ref<Element> _textRef = new();
+    private const double CollapsedHeight = 131;
+    private const int ExpandMs = 280;
+    private const int CollapseMs = 220;
+    private const int FrameMs = 15;
+    private double _progress;
+    private int _generation;
+    private bool _unmounted;
+
+    private bool IsLong => Text.Length > 150;
+    private string ClipClass => "dyn-text-clip" + (IsLong && !Expanded ? " collapsed" : "");
+    private string TextClass => Paragraph ? "t-p dyn-text" : "dyn-text";
+
+    private void Toggle()
+    {
+        if (!IsLong) return;
+        var expanding = !Expanded;
+        OnToggle?.Invoke();
+        Animate(expanding);
+    }
+
+    private void Animate(bool expanding)
+    {
+        var clip = _clipRef.Current;
+        var full = _textRef.Current?.BoundingRect.Height ?? CollapsedHeight;
+        if (full <= CollapsedHeight + 0.5) full = CollapsedHeight;
+        var target = expanding ? 1d : 0d;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || clip is null
+            || full <= CollapsedHeight + 0.5)
+        {
+            _generation++;
+            _progress = target;
+            clip?.SetStyleOverride("height", null);
+            return;
+        }
+        var from = _progress;
+        var generation = ++_generation;
+        var started = clock.Now;
+        var durationMs = Math.Max(90d, (expanding ? ExpandMs : CollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            // A later toggle, fallback render or unmount supersedes queued callbacks.
+            if (_unmounted || generation != _generation) return;
+            if (_clipRef.Current is not { } box) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _progress = raw >= 1 ? target : progress;
+            if (raw >= 1)
+            {
+                box.SetStyleOverride("height", null);
+                return;
+            }
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            box.SetStyleOverride("height", (CollapsedHeight + (full - CollapsedHeight) * progress).ToString("0.###", inv) + "px");
+            _ = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Frame);
+        }
+        Frame();
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _unmounted = false;
+    }
+
+    protected override void OnUnmount()
+    {
+        _unmounted = true;
+        _generation++;
+        _clipRef.Current?.SetStyleOverride("height", null);
+        base.OnUnmount();
+    }
+
+    private static List<DynPiece> TextPieces(string? text, Dictionary<string, MessageEmote>? emotes)
+    {
+        var pieces = new List<DynPiece>();
+        text ??= "";
+        if (text.Length == 0) return pieces;
+        var tokens = (emotes ?? new Dictionary<string, MessageEmote>())
+            .Where(kv => kv.Key.Length > 0 && kv.Value is { IsText: false, Url.Length: > 0 })
+            .OrderByDescending(kv => kv.Key.Length)
+            .ToList();
+        var pos = 0;
+        while (pos < text.Length && tokens.Count > 0)
+        {
+            string? hit = null;
+            MessageEmote? hitEmote = null;
+            var at = int.MaxValue;
+            foreach (var kv in tokens)
+            {
+                var idx = text.IndexOf(kv.Key, pos, StringComparison.Ordinal);
+                if (idx < 0 || idx > at) continue;
+                if (idx == at && hit is not null && kv.Key.Length <= hit.Length) continue;
+                at = idx;
+                hit = kv.Key;
+                hitEmote = kv.Value;
+            }
+            if (hit is null || hitEmote is null) break;
+            if (at > pos) pieces.Add(new DynPiece(text[pos..at], null));
+            pieces.Add(new DynPiece(hit, hitEmote));
+            pos = at + hit.Length;
+        }
+        if (pos < text.Length) pieces.Add(new DynPiece(text[pos..], null));
+        return pieces;
+    }
+}

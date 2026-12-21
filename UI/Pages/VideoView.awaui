@@ -63,7 +63,7 @@
                             }
                             @if (info.Collection is { } collection)
                             {
-                                <VideoCollectionPanel Collection="@collection" Current="@info.Bvid" CurrentAid="@info.Aid" />
+                                <VideoCollectionPanel Collection="@collection" Current="@info.Bvid" CurrentAid="@info.Aid" Playing="@_playing.Value" />
                             }
                             @* Only mount what the side rail can show. Mounting the full related set
                                fetches dozens of covers and avatars together, so the first visible pictures
@@ -168,7 +168,7 @@ else
             }
             @if (_detail.Value is { } c4 && c4.Collection is { } collection)
             {
-                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" />
+                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" Playing="@_playing.Value" />
             }
             <div class="section-head">
                 <text class="t-h2">相关推荐</text>
@@ -220,6 +220,7 @@ else
     private double _seekTo;
     private double _time;
     private double _beat;
+    private readonly State<bool> _playing = new(false);
     private string _loadedKey = "";
     private string _loadedStrategy = "";
     private CancellationTokenSource? _cts;
@@ -326,6 +327,7 @@ else
         _commentMore.Value = true;
         _seekTo = 0;
         _time = 0;
+        _playing.Value = false;
         _beat = 0;
         _loadedKey = "";
         _loadedStrategy = "";
@@ -822,8 +824,12 @@ else
                     // Only the periodic clock: a qn echo here is the player reporting the track it
                     // is already playing, and treating it as a request would re-fetch the stream.
                     if (root.TryGetProperty("time", out var stEl) && stEl.TryGetDouble(out var st)) _time = st;
+                    if (root.TryGetProperty("playing", out var plEl)
+                        && (plEl.ValueKind == JsonValueKind.True || plEl.ValueKind == JsonValueKind.False))
+                        _playing.Value = plEl.ValueKind == JsonValueKind.True;
                     break;
                 case "ended":
+                    _playing.Value = false;
                     HandleEnded();
                     break;
                 case "quality-change":

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -106,8 +107,16 @@ public partial class BiliClient
 
         foreach (var itEl in data.Arr("items"))
         {
-            var it = (JsonElement?)itEl;
-            var modules = it.Prop("modules");
+            var parsed = ParseDynamicItem(itEl, 0);
+            if (parsed is not null) page.Items.Add(parsed);
+        }
+        return page;
+    }
+
+    private static DynamicItem? ParseDynamicItem(JsonElement itEl, int depth)
+    {
+        var it = (JsonElement?)itEl;
+        var modules = it.Prop("modules");
             var author = modules.Prop("module_author");
             var dyn = modules.Prop("module_dynamic");
             var major = dyn.Prop("major");
@@ -247,7 +256,8 @@ public partial class BiliClient
                 else item.Type = "text";
             }
 
-            if (dyn.Prop("desc") is { } desc) item.Text = desc.Str("text");
+            if (dyn.Prop("desc") is { } desc) item.Text = DynamicText(desc);
+            CollectDynamicEmotes(dyn.Prop("desc"), item.Emotes);
 
             if (major.Prop("archive") is { } archive)
             {
@@ -280,53 +290,156 @@ public partial class BiliClient
                     var src = J.AbsUrl(((JsonElement?)im).Str("url"));
                     if (src.Length > 0) item.Images.Add(src);
                 }
-                if (item.Text.Length == 0) item.Text = opus.Prop("summary").Str("text");
+                if (item.Text.Length == 0) item.Text = DynamicText(opus.Prop("summary"));
+                CollectDynamicEmotes(opus.Prop("summary"), item.Emotes);
             }
 
-            if (it.Prop("orig") is { } orig)
+            var liveDirect = major.Prop("live");
+            if (liveDirect is { ValueKind: JsonValueKind.Object })
             {
-                var origModules = orig.Prop("modules");
-                var origDynamic = origModules.Prop("module_dynamic");
-                var origAuthor = origModules.Prop("module_author");
-                var o = new DynamicItem
+                item.Live = ReadDynamicLive(liveDirect);
+            }
+            else
+            {
+                var liveRcmd = major.Prop("live_rcmd")
+                    ?? major.Prop("subscription_new").Prop("live_rcmd");
+                if (liveRcmd is { ValueKind: JsonValueKind.Object } rcmd)
                 {
-                    Id = orig.Str("id_str"),
-                    Time = author.Long("pub_ts"),
-                    Owner = new Owner
+                    var content = rcmd.Str("content");
+                    if (content.Length > 0 && content.Length <= 65536)
                     {
-                        Mid = origAuthor.Long("mid"),
-                        Name = origAuthor.Str("name"),
-                        Face = J.AbsUrl(origAuthor.Str("face")),
-                    },
-                };
-                if (origAuthor.Long("pub_ts") > 0) o.Time = origAuthor.Long("pub_ts");
-                if (origDynamic.Prop("desc") is { } odesc) o.Text = odesc.Str("text");
-
-                var origMajor = origDynamic.Prop("major");
-                if (origMajor.Prop("archive") is { } oarchive)
-                {
-                    o.Video = new VideoCard
-                    {
-                        Kind = "video",
-                        Bvid = oarchive.Str("bvid"),
-                        Title = oarchive.Str("title"),
-                        Cover = J.AbsUrl(oarchive.Str("cover")),
-                    };
-                }
-                if (origMajor.Prop("draw") is { } odraw)
-                {
-                    foreach (var im in odraw.Arr("items"))
-                    {
-                        var src = J.AbsUrl(((JsonElement?)im).Str("src"));
-                        if (src.Length > 0) o.Images.Add(src);
+                        try
+                        {
+                            using var doc = JsonDocument.Parse(content);
+                            if (doc.RootElement.Prop("live_play_info") is { ValueKind: JsonValueKind.Object } info)
+                                item.Live = ReadDynamicLive(info);
+                        }
+                        catch (JsonException)
+                        {
+                            // malformed live payload; leave the card empty
+                        }
                     }
                 }
-                item.Orig = o;
+            }
+            if (item.Live is not null) item.Type = "live";
+
+            if (dyn.Prop("additional") is { ValueKind: JsonValueKind.Object } additional
+                && additional.Str("type") == "ADDITIONAL_TYPE_RESERVE"
+                && additional.Prop("reserve") is { ValueKind: JsonValueKind.Object } reserve)
+            {
+                item.Reserve = ReadDynamicReservation(reserve);
             }
 
-            page.Items.Add(item);
+            if (it.Prop("orig") is { } orig && depth < 2)
+            {
+                var o = ParseDynamicItem(orig, depth + 1);
+                if (o is not null)
+                {
+                    // A forward of a forward carries its visible content in the inner
+                    // original; flatten it so the single-level repost card stays filled.
+                    if (o.Text.Length == 0 && o.Images.Count == 0 && o.Video is null && o.Orig is { } inner)
+                        o = inner;
+                    item.Orig = o;
+                }
+            }
+
+            return item;
+    }
+
+    private static string DynamicText(JsonElement? body)
+    {
+        if (body is null) return "";
+        var text = body.Value.Str("text");
+        if (text.Length > 0) return text;
+        var sb = new StringBuilder();
+        foreach (var raw in body.Value.Arr("rich_text_nodes"))
+        {
+            var node = (JsonElement?)raw;
+            var part = node.Str("text");
+            if (part.Length == 0) part = node.Str("orig_text");
+            sb.Append(part);
         }
-        return page;
+        return sb.ToString();
+    }
+
+    private static DynamicLive? ReadDynamicLive(JsonElement? raw)
+    {
+        if (raw is not { ValueKind: JsonValueKind.Object } info) return null;
+        var roomId = info.Long("room_id");
+        if (roomId <= 0) roomId = info.Long("id");
+        if (roomId <= 0) return null;
+        var watched = info.Prop("watched_show");
+        var live = new DynamicLive
+        {
+            RoomId = roomId,
+            Uid = info.Long("uid"),
+            Title = info.Str("title"),
+            Cover = J.AbsUrl(info.Str("cover")),
+            Area = info.Str("area_name"),
+            ParentArea = info.Str("parent_area_name"),
+            Online = info.Long("online"),
+            OnlineText = watched.Bool("switch") ? watched.Str("text_small") : "",
+            LiveStatus = info.Int("live_status"),
+        };
+        if (live.Title.Length == 0) live.Title = info.Str("desc_first");
+        if (live.OnlineText.Length == 0) live.OnlineText = watched.Str("text_large");
+        if (live.Cover.Length == 0) live.Cover = J.AbsUrl(info.Str("user_cover"));
+        return live;
+    }
+
+    private static void CollectDynamicEmotes(JsonElement? body, Dictionary<string, MessageEmote> into)
+    {
+        if (body is not { ValueKind: JsonValueKind.Object } b) return;
+        foreach (var raw in b.Arr("rich_text_nodes"))
+        {
+            var node = (JsonElement?)raw;
+            if (!node.Str("type").Contains("EMOJI", StringComparison.Ordinal)) continue;
+            if (node.Prop("emoji") is not { ValueKind: JsonValueKind.Object } emoji) continue;
+            var text = emoji.Str("text");
+            if (text.Length == 0) text = node.Str("text");
+            if (text.Length == 0) continue;
+            var url = emoji.Str("webp_url");
+            if (url.Length == 0) url = emoji.Str("gif_url");
+            if (url.Length == 0) url = emoji.Str("icon_url");
+            url = J.AbsUrl(url);
+            if (url.Length == 0) continue;
+            into.TryAdd(text, new MessageEmote
+            {
+                Text = text,
+                Url = url,
+                Width = 32,
+                Height = 32,
+                Big = emoji.Int("size") == 2,
+            });
+        }
+    }
+
+    private static DynamicReservation? ReadDynamicReservation(JsonElement rv)
+    {
+        var button = rv.Prop("button");
+        var check = button.Prop("check");
+        var uncheck = button.Prop("uncheck");
+        var checkedText = check.Str("text");
+        if (checkedText.Length == 0) checkedText = "已预约";
+        var uncheckedText = uncheck.Str("text");
+        if (uncheckedText.Length == 0) uncheckedText = "预约";
+        var reserve = new DynamicReservation
+        {
+            ReserveId = rv.Long("rid"),
+            Title = rv.Str("title"),
+            TimeText = rv.Prop("desc1").Str("text"),
+            CountText = rv.Prop("desc2").Str("text"),
+            RewardText = rv.Prop("desc3").Str("text"),
+            CheckedText = checkedText,
+            UncheckedText = uncheckedText,
+            JumpUrl = rv.Str("jump_url"),
+            Total = rv.Long("reserve_total"),
+            Status = button.Int("status"),
+            ButtonType = button.Int("type"),
+            Ended = rv.Int("state") == -1 || uncheck.Int("disable") == 1,
+        };
+        if (reserve.ReserveId <= 0 && reserve.Title.Length == 0) return null;
+        return reserve;
     }
 
     // -----------------------------------------------------------------------
@@ -353,6 +466,27 @@ public partial class BiliClient
             ["dyn_id_str"] = dynId,
             ["content"] = content,
         }, RefererDynamic + dynId, ct).ConfigureAwait(false);
+    }
+
+    public async Task<DynamicReserveUpdate> DynReserveAsync(string dynId, string reserveId, int curStatus,
+        long total, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        var url = "https://api.bilibili.com/x/dynamic/feed/reserve/click?csrf=" + GoEscape(csrf);
+        var data = await PostJsonDataAsync(url, new Dictionary<string, object>
+        {
+            ["reserve_id"] = reserveId,
+            ["cur_btn_status"] = curStatus,
+            ["dynamic_id_str"] = dynId,
+            ["reserve_total"] = total,
+        }, RefererDynamic + dynId, ct).ConfigureAwait(false);
+        return new DynamicReserveUpdate
+        {
+            FinalBtnStatus = data.Int("final_btn_status"),
+            ReserveUpdate = data.Long("reserve_update"),
+            DescUpdate = data.Str("desc_update"),
+        };
     }
 
     public Task DynReplyAsync(string oid, int type, string message, CancellationToken ct = default)

@@ -499,6 +499,19 @@ public partial class BiliClient : IDisposable
         ParseEnvelope(bytes);
     }
 
+    /// <summary>JSON POST that also returns the envelope data (dynamic reserve updates).</summary>
+    public async Task<JsonElement> PostJsonDataAsync(string url, object payload, string? referer,
+        CancellationToken ct = default)
+    {
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        });
+        var bytes = await SendAsync(HttpMethod.Post, url, json, "application/json", referer ?? RefererMain, ct, 1 << 20)
+            .ConfigureAwait(false);
+        return ParseEnvelope(bytes);
+    }
+
     /// <summary>Raw GET (no envelope parsing), for .so / XML endpoints.</summary>
     public async Task<byte[]> RawGetAsync(string url, string? referer, CancellationToken ct = default,
         Dictionary<string, string>? headers = null)
@@ -741,17 +754,71 @@ public partial class BiliClient : IDisposable
     {
         var mid = CookieValue("DedeUserID");
         if (mid.Length == 0) return new List<FavFolder>();
-        var data = await GetAsync("https://api.bilibili.com/x/v3/fav/folder/created/list-all",
-            new Dictionary<string, string> { ["up_mid"] = mid }, RefererMain, ct).ConfigureAwait(false);
         var list = new List<FavFolder>();
-        foreach (var it in data.Arr("list"))
+        for (var page = 1; page <= 10; page++)
         {
-            list.Add(new FavFolder
+            var data = await GetAsync("https://api.bilibili.com/x/v3/fav/folder/created/list",
+                new Dictionary<string, string>
+                {
+                    ["up_mid"] = mid,
+                    ["pn"] = page.ToString(),
+                    ["ps"] = "20",
+                }, RefererMain, ct).ConfigureAwait(false);
+            var rows = data.Arr("list");
+            foreach (var it in rows)
             {
-                Id = it.Long("id"),
-                Title = it.Str("title"),
-                Count = it.Long("media_count"),
-            });
+                var id = it.Long("id");
+                if (id <= 0) continue;
+                list.Add(new FavFolder
+                {
+                    Id = id,
+                    Title = it.Str("title"),
+                    Count = it.Long("media_count"),
+                    Cover = J.AbsUrl(it.Str("cover")),
+                    OwnerName = it.Prop("upper").Str("name"),
+                    OwnerFace = J.AbsUrl(it.Prop("upper").Str("face")),
+                    IsDefault = (it.Long("attr") & 2) == 0,
+                    IsCollection = it.Long("type") == 21,
+                });
+            }
+            if (rows.Count < 20) break;
+        }
+        return list;
+    }
+
+    /// <summary>Favorite folders and UGC collections the account has subscribed to.</summary>
+    public async Task<List<FavFolder>> CollectedFavFoldersAsync(CancellationToken ct = default)
+    {
+        var mid = CookieValue("DedeUserID");
+        if (mid.Length == 0) return new List<FavFolder>();
+        var list = new List<FavFolder>();
+        for (var page = 1; page <= 10; page++)
+        {
+            var data = await GetAsync("https://api.bilibili.com/x/v3/fav/folder/collected/list",
+                new Dictionary<string, string>
+                {
+                    ["up_mid"] = mid,
+                    ["pn"] = page.ToString(),
+                    ["ps"] = "20",
+                    ["platform"] = "web",
+                }, RefererMain, ct).ConfigureAwait(false);
+            var rows = data.Arr("list");
+            foreach (var it in rows)
+            {
+                var id = it.Long("id");
+                if (id <= 0) continue;
+                list.Add(new FavFolder
+                {
+                    Id = id,
+                    Title = it.Str("title"),
+                    Count = it.Long("media_count"),
+                    Cover = J.AbsUrl(it.Str("cover")),
+                    OwnerName = it.Prop("upper").Str("name"),
+                    OwnerFace = J.AbsUrl(it.Prop("upper").Str("face")),
+                    IsCollection = it.Long("type") == 21,
+                });
+            }
+            if (rows.Count < 20) break;
         }
         return list;
     }
@@ -785,6 +852,84 @@ public partial class BiliClient : IDisposable
             card.Owner.Face = J.AbsUrl(it.Prop("upper").Str("face"));
             card.Stat.View = it.Prop("cnt_info").Long("play");
             card.Stat.Fav = it.Prop("cnt_info").Long("collect");
+            result.Items.Add(card);
+        }
+        if (result.Items.Count == 0) result.HasMore = false;
+        return result;
+    }
+
+    /// <summary>Videos inside a subscribed UGC collection.</summary>
+    public async Task<FeedPage> FavSeasonItemsAsync(long seasonId, int page, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/space/fav/season/list",
+            new Dictionary<string, string>
+            {
+                ["season_id"] = seasonId.ToString(),
+                ["pn"] = page.ToString(),
+                ["ps"] = "20",
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        var result = new FeedPage { Cursor = (page + 1).ToString(), HasMore = data.Bool("has_more") };
+        foreach (var it in data.Arr("medias"))
+        {
+            var card = new VideoCard
+            {
+                Kind = "video",
+                Aid = it.Long("id"),
+                Bvid = it.Str("bvid"),
+                Title = it.Str("title"),
+                Cover = it.Str("cover"),
+                Duration = it.Long("duration"),
+                Pubdate = it.Long("pubtime"),
+            };
+            card.Owner.Mid = it.Prop("upper").Long("mid");
+            card.Owner.Name = it.Prop("upper").Str("name");
+            card.Owner.Face = J.AbsUrl(it.Prop("upper").Str("face"));
+            card.Stat.View = it.Prop("cnt_info").Long("play");
+            card.Stat.Danmaku = it.Prop("cnt_info").Long("danmaku");
+            result.Items.Add(card);
+        }
+        if (result.Items.Count == 0) result.HasMore = false;
+        return result;
+    }
+
+    /// <summary>Followed bangumi (type 1) or cinema (type 2) seasons of the signed-in account.</summary>
+    public async Task<FeedPage> FollowedPgcAsync(int type, int page, CancellationToken ct = default)
+    {
+        var mid = CookieValue("DedeUserID");
+        if (mid.Length == 0) return new FeedPage();
+        var data = await GetAsync("https://api.bilibili.com/x/space/bangumi/follow/list",
+            new Dictionary<string, string>
+            {
+                ["vmid"] = mid,
+                ["type"] = type.ToString(),
+                ["pn"] = page.ToString(),
+                ["ps"] = "20",
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        var total = data.Long("total");
+        var result = new FeedPage
+        {
+            Cursor = (page + 1).ToString(),
+            HasMore = page * 20 < total,
+        };
+        foreach (var it in data.Arr("list"))
+        {
+            var indexShow = it.Str("index_show");
+            var progress = it.Str("progress");
+            var card = new VideoCard
+            {
+                Kind = type == 2 ? "cinema" : "bangumi",
+                SeasonId = it.Long("season_id"),
+                Epid = it.Prop("new_ep").Long("ep_id"),
+                Title = it.Str("title"),
+                Cover = J.AbsUrl(it.Str("cover")),
+                Desc = progress,
+                SubTitle = indexShow,
+                Badge = progress,
+                Score = it.Str("rating"),
+            };
+            card.Owner.Name = indexShow;
             result.Items.Add(card);
         }
         if (result.Items.Count == 0) result.HasMore = false;

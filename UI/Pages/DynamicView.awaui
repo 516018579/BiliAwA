@@ -75,7 +75,7 @@ else
             <span class="hint">仅显示该 UP 主的动态</span>
           </div>
         }
-        <div class="dyn-list" @onscroll="OnScroll">
+        <div class="dyn-list" @ref="_listRef" @onscroll="OnScroll">
           @foreach (var item in ShownItems)
           {
             <DynamicCard Item="@item" />
@@ -207,6 +207,7 @@ else
     private readonly State<Following?> _only = new((Following?)null);
 
     private readonly State<List<LiveFollow>?> _live = new((List<LiveFollow>?)null);
+    private readonly Ref<Element> _listRef = new();
 
     private CancellationTokenSource? _cts;
     private string _offset = "";
@@ -244,6 +245,7 @@ else
         base.OnMount();
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
+        Root?.RequestAfterLayout(DisableListScrollAnchoring);
         _ = StartAsync();
         _ = LiveLoopAsync(_cts.Token);
     }
@@ -257,7 +259,19 @@ else
 
     private void OnAuthChanged()
     {
-        if (AppState.Auth.Value.LoggedIn) _ = StartAsync();
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            _started = false;
+            _offset = "";
+            _items.Value = new List<DynamicItem>();
+            _follows.Value = new List<Following>();
+            _hasMore.Value = true;
+            _only.Value = null;
+            _live.Value = null;
+            return;
+        }
+        _ = StartAsync();
+        Root?.RequestAfterLayout(DisableListScrollAnchoring);
     }
 
     private async Task StartAsync()
@@ -354,9 +368,19 @@ else
 
     private void OnScroll(ScrollEvent e)
     {
+        // The list must only grow downward when a long dynamic expands: with
+        // scroll anchoring on, AwAUI raises the offset by the inserted height and
+        // pins the rows below, which makes the text appear to expand upward.
+        if (e.Controller is { ScrollAnchoring: true } ctl) ctl.ScrollAnchoring = false;
         if (_busy || !_hasMore.Value) return;
-        if (e.Controller is not { } ctl) return;
-        if (ctl.MaxOffset.Y - ctl.OffsetY <= 760) _ = LoadMoreAsync();
+        if (e.Controller is not { } scroll) return;
+        if (scroll.MaxOffset.Y - scroll.OffsetY <= 760) _ = LoadMoreAsync();
+    }
+
+    private void DisableListScrollAnchoring()
+    {
+        if (!IsMounted) return;
+        if (_listRef.Current?.ScrollController is { ScrollAnchoring: true } ctl) ctl.ScrollAnchoring = false;
     }
 
     private void ToggleOnly(Following f)

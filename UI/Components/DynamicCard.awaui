@@ -35,14 +35,7 @@
     </div>
   }
 
-  @if (!string.IsNullOrEmpty(Item.Text))
-  {
-    <div class="@("dyn-text" + (IsLong && !Expanded ? " clamp" : ""))">@Item.Text</div>
-  }
-  @if (IsLong)
-  {
-    <AwAUI.UI.Button class="btn-el dyn-more-text" @onclick="@(() => ToggleExpanded())">@(Expanded ? "收起" : "全文")</AwAUI.UI.Button>
-  }
+  <DynamicText Text="@Item.Text" Emotes="@Item.Emotes" Expanded="@Expanded" OnToggle="@(() => ToggleExpanded())" />
 
   @if (Item.Images.Count > 0)
   {
@@ -87,6 +80,52 @@
     </div>
   }
 
+  @if (Item.Live != null)
+  {
+    var live = Item.Live;
+    <div class="dyv dyn-live-card" @onclick="@(() => OpenLive(live.RoomId))">
+      <span class="dyv-cover">
+        <img src="@Fmt.Img(live.Cover, 480)" alt="" />
+        <span class="@("dyn-live-badge" + (live.LiveStatus == 0 ? " off" : ""))">@(live.LiveStatus == 0 ? "未开播" : "直播中")</span>
+      </span>
+      <span class="dyv-body">
+        <div class="dyv-title" title="@live.Title">@live.Title</div>
+        <div class="dyv-desc">@LiveMeta(live)</div>
+        <div class="dyv-meta">@LiveAudience(live)</div>
+      </span>
+    </div>
+  }
+
+  @if (Item.Reserve != null)
+  {
+    var reserve = Item.Reserve;
+    <div class="@("dyn-reserve" + (reserve.Ended ? " ended" : "") + (reserve.Checked ? " on" : ""))" @key="@($"reserve-{_reserveRev.Value}")">
+      <div class="dyn-reserve-main">
+        <div class="dyn-reserve-head">
+          <span class="dyn-reserve-tag">直播预约</span>
+          @if (reserve.TimeText.Length > 0)
+          {
+            <span class="dyn-reserve-time">@reserve.TimeText</span>
+          }
+        </div>
+        <div class="dyn-reserve-title" title="@reserve.Title">@reserve.Title</div>
+        <div class="dyn-reserve-meta">
+          @if (reserve.CountText.Length > 0)
+          {
+            <span>@reserve.CountText</span>
+          }
+          @if (reserve.RewardText.Length > 0)
+          {
+            <span class="dyn-reserve-reward" title="@reserve.RewardText">@reserve.RewardText</span>
+          }
+        </div>
+      </div>
+      <AwAUI.UI.Button class="@("btn-el dyn-reserve-btn" + (reserve.Checked ? " on" : ""))" Disabled="@(reserve.Ended || reserve.ReserveId <= 0 || _reserveBusy.Value)" title="@(reserve.Ended ? "预约已结束" : reserve.Checked ? "取消预约" : "预约直播")" @onclick="@(() => _ = ToggleReserve(reserve))">
+        <text>@(_reserveBusy.Value ? "处理中…" : reserve.ActionText)</text>
+      </AwAUI.UI.Button>
+    </div>
+  }
+
   @if (Item.Orig != null)
   {
     var o = Item.Orig;
@@ -97,7 +136,20 @@
       </div>
       @if (!string.IsNullOrEmpty(o.Text))
       {
-        <div class="dyn-repost-text">@o.Text</div>
+        <div class="dyn-repost-text">
+          @for (var i = 0; i < TextPieces(o.Text, o.Emotes).Count; i++)
+          {
+            var piece = TextPieces(o.Text, o.Emotes)[i];
+            if (piece.Emote is { } em)
+            {
+              <img @key="@($"emote-{i}")" class="@("dyn-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" />
+            }
+            else
+            {
+              <span @key="@($"text-{i}")" class="dyn-chunk">@piece.Text</span>
+            }
+          }
+        </div>
       }
       @if (o.Images.Count > 0)
       {
@@ -120,7 +172,18 @@
           <span>@ov.Title</span>
         </div>
       }
-      @if (string.IsNullOrEmpty(o.Text) && o.Images.Count == 0 && o.Video == null)
+      @if (o.Live != null)
+      {
+        var ol = o.Live;
+        <div class="dyn-repost-live" @onclick="@(() => OpenLive(ol.RoomId))">
+          <img src="@Fmt.Img(ol.Cover, 320)" alt="" />
+          <div class="dyn-repost-live-meta">
+            <div class="dyn-repost-live-title" title="@ol.Title">@ol.Title</div>
+            <div class="dyn-repost-live-sub">@LiveMeta(ol)</div>
+          </div>
+        </div>
+      }
+      @if (string.IsNullOrEmpty(o.Text) && o.Images.Count == 0 && o.Video == null && o.Live == null)
       {
         <div class="dyn-repost-text deleted">该动态已被原作者删除</div>
       }
@@ -187,6 +250,41 @@
 </div>
 
 @code {
+    private sealed record DynPiece(string Text, MessageEmote? Emote);
+
+    private static List<DynPiece> TextPieces(string? text, Dictionary<string, MessageEmote>? emotes)
+    {
+        var pieces = new List<DynPiece>();
+        text ??= "";
+        if (text.Length == 0) return pieces;
+        var tokens = (emotes ?? new Dictionary<string, MessageEmote>())
+            .Where(kv => kv.Key.Length > 0 && kv.Value is { IsText: false, Url.Length: > 0 })
+            .OrderByDescending(kv => kv.Key.Length)
+            .ToList();
+        var pos = 0;
+        while (pos < text.Length && tokens.Count > 0)
+        {
+            string? hit = null;
+            MessageEmote? hitEmote = null;
+            var at = int.MaxValue;
+            foreach (var kv in tokens)
+            {
+                var idx = text.IndexOf(kv.Key, pos, StringComparison.Ordinal);
+                if (idx < 0 || idx > at) continue;
+                if (idx == at && hit is not null && kv.Key.Length <= hit.Length) continue;
+                at = idx;
+                hit = kv.Key;
+                hitEmote = kv.Value;
+            }
+            if (hit is null || hitEmote is null) break;
+            if (at > pos) pieces.Add(new DynPiece(text[pos..at], null));
+            pieces.Add(new DynPiece(hit, hitEmote));
+            pos = at + hit.Length;
+        }
+        if (pos < text.Length) pieces.Add(new DynPiece(text[pos..], null));
+        return pieces;
+    }
+
     public DynamicItem Item { get; set; } = new();
 
     private sealed class LikeState
@@ -223,8 +321,6 @@
     private long Comments => _comment.Value is { } c && c.Id == Item.Id ? c.Value : Item.Comment;
 
     private bool Expanded => _expandedId.Value == Item.Id && Item.Id.Length > 0;
-
-    private bool IsLong => (Item.Text?.Length ?? 0) > 150;
 
     private List<string> ShownImages => Item.Images.Take(9).ToList();
 
@@ -272,6 +368,56 @@
         }
         if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
         else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+    }
+
+    private void OpenLive(long roomId)
+    {
+        if (roomId > 0) Router.Navigate($"/live/{roomId}");
+    }
+
+    private static string LiveMeta(DynamicLive live)
+    {
+        var area = string.Join(" · ", new[] { live.ParentArea, live.Area }.Where(s => s.Length > 0));
+        return area.Length > 0 ? area : "哔哩哔哩直播";
+    }
+
+    private static string LiveAudience(DynamicLive live)
+    {
+        if (live.OnlineText.Length > 0) return live.OnlineText + " 看过";
+        if (live.Online > 0) return Fmt.Count(live.Online) + " 人气";
+        return live.LiveStatus == 0 ? "未开播" : "直播中";
+    }
+
+    private readonly State<bool> _reserveBusy = new(false);
+    private readonly State<int> _reserveRev = new(0);
+
+    private async Task ToggleReserve(DynamicReservation r)
+    {
+        if (r.Ended || r.ReserveId <= 0 || _reserveBusy.Value) return;
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            AppState.Toast("请先登录");
+            return;
+        }
+        _reserveBusy.Value = true;
+        try
+        {
+            var update = await BiliAwA.Core.AppServices.Bili.DynReserve(
+                Item.Id, r.ReserveId.ToString(), r.Status, r.Total, CancellationToken.None);
+            r.Status = update.FinalBtnStatus;
+            r.Total = update.ReserveUpdate;
+            if (update.DescUpdate.Length > 0) r.CountText = update.DescUpdate;
+            _reserveRev.Value++;
+            AppState.Toast(r.Checked ? "预约成功" : "已取消预约");
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast("预约操作失败：" + (ex.Message.Length > 0 ? ex.Message : "请稍后重试"));
+        }
+        finally
+        {
+            _reserveBusy.Value = false;
+        }
     }
 
     private void OpenOrigVideo()

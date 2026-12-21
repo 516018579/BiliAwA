@@ -59,7 +59,7 @@ else
 
     @if (_roomId > 0)
     {
-      <LiveChatPanel Watched="@(_room.Value?.Watched ?? 0)" />
+      <LiveChatPanel Online="@(_online.Value)" />
     }
 
     <DanmakuSettingsModal Open="@_dmOpen.Value" Live="@true" OnClose="CloseDanmakuPanel" />
@@ -74,6 +74,9 @@ else
     private readonly State<PlayResult?> _play = new((PlayResult?)null);
     private readonly State<string> _error = new("");
     private readonly State<bool> _dmOpen = new(false);
+    /// <summary>当前在线观众数（高能榜 onlineNum）；-1 表示尚未取得。</summary>
+    private readonly State<long> _online = new(-1);
+    private CancellationTokenSource? _onlineCts;
 
     private string _loadJson = "";
     private long _roomId;
@@ -115,6 +118,9 @@ else
         if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         _danmakuTimer?.Dispose();
         _danmakuTimer = null;
+        _onlineCts?.Cancel();
+        _onlineCts?.Dispose();
+        _onlineCts = null;
         lock (_danmakuMu)
         {
             _danmakuPending.Clear();
@@ -138,6 +144,10 @@ else
         _room.Value = null;
         _play.Value = null;
         _error.Value = "";
+        _onlineCts?.Cancel();
+        _onlineCts?.Dispose();
+        _onlineCts = null;
+        _online.Value = -1;
         _loadJson = "";
         PlayerHost.ClearPendingLoad();
         _qn = 10000;
@@ -320,12 +330,54 @@ else
         if (_roomId != roomId) return;
 
         _room.Value = room;
+        if (room is { Uid: > 0 }) StartOnlinePoll(roomId);
         if (play is null) return;
         // The payload has to exist before _play flips, because that is the render that mounts
         // PlayerHost; a later assignment would never reach the freshly created player.
         _loadJson = LivePayload.Build(play, room, roomId, AppState.Settings.Value);
         PlayerHost.SetLoad(_loadJson);
         _play.Value = play;
+    }
+
+    private void StartOnlinePoll(long roomId)
+    {
+        _onlineCts?.Cancel();
+        _onlineCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _onlineCts = cts;
+        _ = OnlineLoopAsync(roomId, cts.Token);
+    }
+
+    // 在线人数既不是人气（room_info.online），也不是累计「看过」（WATCHED_CHANGE.num）：
+    // 读高能榜接口的 onlineNum 快照，每 20 秒刷新一次；失败时保留上次的值。
+    private async Task OnlineLoopAsync(long roomId, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && _roomId == roomId)
+            {
+                var uid = _room.Value?.Uid ?? 0;
+                if (uid > 0)
+                {
+                    try
+                    {
+                        var online = await AppServices.Bili.LiveOnline(roomId, uid, ct);
+                        if (ct.IsCancellationRequested || _roomId != roomId) return;
+                        if (online >= 0) _online.Value = online;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch
+                    {
+                        // Keep the last snapshot; the next tick retries.
+                    }
+                }
+                await Task.Delay(TimeSpan.FromSeconds(20), ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // leaving the room
+        }
     }
 
     private async Task<LiveRoom?> TryInfoAsync(long roomId)

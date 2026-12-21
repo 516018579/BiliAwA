@@ -14,7 +14,7 @@
     }
     <span class="cine-badge-kind">@(string.IsNullOrEmpty(Card.Desc) ? "热播中" : Card.Desc)</span>
   </div>
-  <div class="cine-title">@Card.Title</div>
+  <div class="cine-title" title="@Card.Title">@Card.Title</div>
   <div class="cine-sub">@(!string.IsNullOrEmpty(Card.SubTitle) ? Card.SubTitle : Card.Reason)</div>
 </div>
 
