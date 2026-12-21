@@ -693,8 +693,51 @@ public sealed class LiveMsg
     public long Price { get; set; }
     public long Time { get; set; }
     public long Online { get; set; }
+    /// <summary>Set for lottery-start / lottery-end / lottery-award frames.</summary>
+    public LiveLottery? Lottery { get; set; }
     public LiveEmote? Sticker { get; set; }
     public Dictionary<string, LiveEmote> Emotes { get; set; } = new();
+}
+
+public sealed class LiveLotteryWinner
+{
+    public long Uid { get; set; }
+    public string Name { get; set; } = "";
+    public string Face { get; set; } = "";
+}
+
+/// <summary>An ANCHOR_LOT (天选时刻 / 天选福袋) event in a live room.</summary>
+public sealed class LiveLottery
+{
+    public long Id { get; set; }
+    public long RoomId { get; set; }
+    public string AwardName { get; set; } = "";
+    public int AwardNum { get; set; }
+    public string AwardImage { get; set; } = "";
+    public string AssetIcon { get; set; } = "";
+    public string RequireText { get; set; } = "";
+    public int RequireType { get; set; }
+    public long RequireValue { get; set; }
+    public string Danmu { get; set; } = "";
+    /// <summary>0 = 弹幕, 1 = 投喂礼物, 2 = 游戏任务（official join_type）。</summary>
+    public int JoinType { get; set; }
+    /// <summary>0 = 文字弹幕, 1 = 表情弹幕（official danmu_type）。</summary>
+    public int DanmuType { get; set; }
+    public string JoinTypeText { get; set; } = "";
+    /// <summary>Text conditions from danmu_new[].danmu; falls back to <see cref="Danmu"/>.</summary>
+    public List<string> DanmuTexts { get; set; } = new();
+    /// <summary>Emoji-danmu image from danmu_new[0].danmu_view.</summary>
+    public string DanmuView { get; set; } = "";
+    public string GiftName { get; set; } = "";
+    public int GiftNum { get; set; }
+    public long GiftId { get; set; }
+    public long GiftPrice { get; set; }
+    /// <summary>UTC draw time; <see cref="default"/> when the payload carries no deadline.</summary>
+    public DateTimeOffset EndsAt { get; set; }
+    public bool Ended { get; set; }
+    public bool Awarded { get; set; }
+    public List<LiveLotteryWinner> Winners { get; set; } = new();
+    public bool HasDeadline => EndsAt != default;
 }
 
 public sealed class LiveEmote

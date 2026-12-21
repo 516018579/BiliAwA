@@ -33,6 +33,80 @@
     <!-- ------------------------------------------------ persistent super chat -->
     <div class="live-sc-dock" id="live-sc-dock" role="log" aria-live="polite" aria-label="醒目留言" hidden></div>
 
+    <!-- ------------------------------------------------ live lottery (天选福袋) -->
+    <div class="ll-layer" id="lottery-layer" hidden>
+      <section class="ll-pop" id="lottery-pop" role="dialog" aria-modal="true" aria-label="天选福袋">
+        <button type="button" class="ll-close" id="lottery-close" aria-label="关闭天选福袋">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 6.6 17.4 17.4M17.4 6.6 6.6 17.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+        <div class="ll-head">
+          <div class="ll-appicon" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <defs>
+                <linearGradient id="ll-card-front" x1="15" y1="9" x2="42" y2="50" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stop-color="#c09bff"/>
+                  <stop offset="0.5" stop-color="#9b70ff"/>
+                  <stop offset="1" stop-color="#7c4bf0"/>
+                </linearGradient>
+              </defs>
+              <g transform="rotate(10 37 31)">
+                <rect x="24" y="9" width="28" height="40" rx="6" fill="#6b3ee0"/>
+              </g>
+              <g transform="rotate(-8 29 31)">
+                <rect x="14" y="9" width="30" height="42" rx="6" fill="url(#ll-card-front)"/>
+                <path d="M18.6 15.4l6.6-2-4.8 5.5z" fill="#f1e8ff"/>
+                <path d="M39.4 45.6l-6.6 2 4.8-5.5z" fill="#f1e8ff"/>
+                <path d="M29 19.8l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.2-4.1 5.8-.8z" fill="#a983ff"/>
+                <path d="M24.7 26.4c0-2.8 2-4.7 4.6-4.7 2.6 0 4.5 1.9 4.5 4.3 0 1.9-1 3-2.5 4.1-1.2.9-1.9 1.6-1.9 3.1" fill="none" stroke="#ffffff" stroke-width="3.1" stroke-linecap="round"/>
+                <circle cx="29.4" cy="39.2" r="2" fill="#ffffff"/>
+              </g>
+            </svg>
+          </div>
+          <div class="ll-headline">
+            <span class="ll-tag" id="lottery-tag">天选福袋</span>
+            <span class="ll-sub" id="lottery-sub"></span>
+          </div>
+        </div>
+        <div class="ll-card">
+          <div class="ll-live" id="lottery-live">
+            <div class="ll-prize">
+              <span class="ll-prize-art">
+                <img id="lottery-img" alt="" hidden>
+                <svg class="ll-prize-fallback" id="lottery-fallback" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3.5" y="8" width="17" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M5 12v7.2c0 .8.6 1.3 1.3 1.3h11.4c.8 0 1.3-.6 1.3-1.3V12" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M12 8v12.5M12 8c-1.2-2.8-5.6-3.4-5.6-.6 0 1.2 1.2 1.8 2.6 1.8M12 8c1.2-2.8 5.6-3.4 5.6-.6 0 1.2-1.2 1.8-2.6 1.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <div class="ll-prize-text">
+                <div class="ll-prize-name"><span id="lottery-name"></span><b id="lottery-num"></b></div>
+              </div>
+            </div>
+            <div class="ll-conditions" id="lottery-conditions" hidden>
+              <div class="ll-cond-title">参与条件</div>
+              <div class="ll-cond-list" id="lottery-cond-list"></div>
+            </div>
+            <div class="ll-count-row">
+              <span class="ll-count-label">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 7.6V12l2.9 1.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span id="lottery-count-label">距离开奖</span>
+              </span>
+              <span class="ll-count" id="lottery-count">--:--</span>
+            </div>
+            <button type="button" class="ll-join" id="lottery-join">一键参与</button>
+            <p class="ll-note">奖品由主播提供，开奖前请勿离开直播间</p>
+          </div>
+          <div class="ll-result" id="lottery-result" hidden>
+            <div class="ll-result-title" id="lottery-result-title">已开奖</div>
+            <div class="ll-result-sub" id="lottery-result-sub"></div>
+            <div class="ll-winners" id="lottery-winners"></div>
+            <div class="ll-more" id="lottery-more" hidden></div>
+            <button type="button" class="ll-join ll-know" id="lottery-know">知道了</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <!-- ------------------------------------------------ title gradient -->
     <header class="topbar" id="topbar">
       <div class="titles">

@@ -461,6 +461,267 @@
     return { push: push, clear: clear, count: function () { return dock ? dock.children.length : 0; } };
   })();
 
+  /* ---- 3.5 live lottery (天选福袋) --------------------------------------- */
+
+  var LiveLottery = (function () {
+    var layer = $('lottery-layer');
+    var pop = $('lottery-pop');
+    var tagEl = $('lottery-tag');
+    var subEl = $('lottery-sub');
+    var liveEl = $('lottery-live');
+    var resultEl = $('lottery-result');
+    var imgEl = $('lottery-img');
+    var fallbackEl = $('lottery-fallback');
+    var nameEl = $('lottery-name');
+    var numEl = $('lottery-num');
+    var condBox = $('lottery-conditions');
+    var condList = $('lottery-cond-list');
+    var countEl = $('lottery-count');
+    var countLabelEl = $('lottery-count-label');
+    var joinBtn = $('lottery-join');
+    var knowBtn = $('lottery-know');
+    var closeBtn = $('lottery-close');
+    var resultTitleEl = $('lottery-result-title');
+    var resultSubEl = $('lottery-result-sub');
+    var winnersEl = $('lottery-winners');
+    var moreEl = $('lottery-more');
+    var current = null;
+    var open = false;
+    var tickTimer = 0;
+
+    function active() { return !!(current && current.active !== false); }
+    function expired() {
+      if (!active()) return false;
+      if (current.awarded || current.ended) return true;
+      var endsAt = num(current.endsAt, 0);
+      return endsAt > 0 && Date.now() >= endsAt;
+    }
+    function fmtLeft(ms) {
+      var sec = Math.max(0, Math.ceil(ms / 1000));
+      var h = Math.floor(sec / 3600);
+      var m = Math.floor((sec % 3600) / 60);
+      var s = sec % 60;
+      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+    }
+    function setText(node, text) {
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+    function setShown(node, on) { if (node) node.hidden = !on; }
+    function showLayer(on) {
+      if (!layer) return;
+      if (on === !layer.hidden) return;
+      layer.hidden = !on;
+    }
+    function ensureTick() {
+      if (tickTimer) return;
+      tickTimer = setInterval(function () {
+        if (!active()) {
+          clearInterval(tickTimer);
+          tickTimer = 0;
+          return;
+        }
+        if (open && !current.awarded) renderLive();
+      }, 500);
+    }
+    function conditionItems() {
+      var items = [];
+      if (Math.floor(num(current.requireType, 0)) !== 0) {
+        var req = String(current.requireText == null ? '' : current.requireText);
+        if (req) items.push({ text: req });
+      }
+      var joinType = Math.floor(num(current.joinType, 0));
+      if (joinType === 0) {
+        if (Math.floor(num(current.danmuType, 0)) === 1 && current.danmuView) {
+          items.push({ text: '发送表情弹幕', emoji: String(current.danmuView) });
+        } else {
+          var list = Array.isArray(current.danmuList) ? current.danmuList : [];
+          if (!list.length && current.danmu) list = [String(current.danmu)];
+          for (var i = 0; i < list.length; i++) {
+            if (list[i]) items.push({ text: '发送弹幕 “' + list[i] + '”' });
+          }
+        }
+      } else if (joinType === 1) {
+        var gname = String(current.giftName == null ? '' : current.giftName);
+        var gnum = Math.floor(num(current.giftNum, 0));
+        if (gname && gnum > 0) items.push({ text: '投喂' + gname + '*' + gnum });
+      } else if (joinType === 2) {
+        var jt = String(current.joinTypeText == null ? '' : current.joinTypeText);
+        if (jt) items.push({ text: jt });
+      }
+      return items;
+    }
+    function renderConditions() {
+      if (!condBox || !condList) return;
+      var items = conditionItems();
+      condList.textContent = '';
+      for (var i = 0; i < items.length; i++) {
+        var row = document.createElement('div');
+        row.className = 'll-cond-item';
+        var star = document.createElement('span');
+        star.className = 'll-cond-star';
+        star.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.7 6.3 6.7.6-5.1 4.4 1.6 6.6L12 17.2l-5.9 3.5 1.6-6.6L2.6 9.5l6.7-.6z" fill="currentColor"/></svg>';
+        row.appendChild(star);
+        var text = document.createElement('span');
+        text.textContent = items[i].text;
+        if (items[i].emoji) {
+          var em = document.createElement('img');
+          em.alt = '表情';
+          em.src = items[i].emoji;
+          em.addEventListener('error', function () { if (this.parentNode) this.parentNode.removeChild(this); });
+          text.appendChild(em);
+        }
+        row.appendChild(text);
+        condList.appendChild(row);
+      }
+      setShown(condBox, items.length > 0);
+    }
+    function renderLive() {
+      var ended = expired();
+      var joined = !!current.joined;
+      var busy = !!current.busy;
+      var awardName = String(current.awardName == null ? '' : current.awardName) || '天选福袋';
+      var awardNum = Math.max(0, Math.floor(num(current.awardNum, 0)));
+      setText(nameEl, awardName);
+      setText(numEl, '×' + awardNum);
+      if (nameEl) nameEl.title = awardName + ' ×' + awardNum;
+      renderConditions();
+
+      var art = typeof current.awardImage === 'string' ? current.awardImage : '';
+      if (imgEl) {
+        if (art) {
+          if (imgEl.getAttribute('src') !== art) imgEl.src = art;
+          imgEl.hidden = false;
+        } else {
+          imgEl.hidden = true;
+        }
+      }
+      setShown(fallbackEl, !art);
+
+      var endsAt = num(current.endsAt, 0);
+      if (ended && !current.awarded) {
+        setText(countLabelEl, '正在开奖');
+        setText(countEl, '开奖中…');
+      } else if (endsAt > 0) {
+        setText(countLabelEl, '距离开奖');
+        setText(countEl, fmtLeft(endsAt - Date.now()));
+      } else {
+        setText(countLabelEl, '活动状态');
+        setText(countEl, '进行中');
+      }
+
+      var label = '一键参与';
+      var disabled = false;
+      if (ended) { label = '已结束'; disabled = true; }
+      else if (joined) { label = '已参与'; disabled = true; }
+      else if (busy) { label = '参与中…'; disabled = true; }
+      setText(joinBtn, label);
+      if (joinBtn) {
+        joinBtn.disabled = disabled;
+        joinBtn.classList.toggle('is-done', joined && !ended);
+      }
+    }
+    function renderResult() {
+      var winners = Array.isArray(current.winners) ? current.winners : [];
+      var count = Math.max(Math.floor(num(current.winnerCount, 0)), winners.length);
+      var title = current.iWon ? '恭喜你中奖了！' : (current.joined ? '很遗憾，未中奖' : '已开奖');
+      setText(resultTitleEl, title);
+      if (resultTitleEl) resultTitleEl.classList.toggle('won', !!current.iWon);
+      setText(resultSubEl, count > 0 ? ('共 ' + count + ' 位中奖者') : '本次暂无中奖者');
+      if (winnersEl) {
+        winnersEl.textContent = '';
+        for (var i = 0; i < winners.length; i++) {
+          var w = winners[i] || {};
+          var wname = String(w.name == null ? '' : w.name);
+          var chip = document.createElement('span');
+          chip.className = 'll-winner';
+          chip.title = wname;
+          if (typeof w.face === 'string' && w.face) {
+            var face = document.createElement('img');
+            face.alt = '';
+            face.src = w.face;
+            face.addEventListener('error', function () { if (this.parentNode) this.parentNode.removeChild(this); });
+            chip.appendChild(face);
+          }
+          var label = document.createElement('span');
+          label.textContent = wname || '匿名用户';
+          chip.appendChild(label);
+          winnersEl.appendChild(chip);
+        }
+        setShown(winnersEl, winners.length > 0);
+      }
+      var rest = count - winners.length;
+      if (moreEl) {
+        setText(moreEl, rest > 0 ? ('等 ' + count + ' 人') : '');
+        setShown(moreEl, rest > 0);
+      }
+    }
+    function render() {
+      if (!active()) { showLayer(false); return; }
+      var awarded = !!current.awarded;
+      setText(tagEl, awarded ? '已开奖' : '天选福袋');
+      setText(subEl, awarded ? '感谢参与，快来看看结果' : '主播发福利啦，快来参与吧');
+      setShown(liveEl, !awarded);
+      setShown(resultEl, awarded);
+      if (awarded) renderResult();
+      else renderLive();
+      showLayer(open);
+      ensureTick();
+    }
+    function set(value) {
+      if (!value || value.active === false || !state.isLive) {
+        current = null;
+        open = false;
+        showLayer(false);
+        return;
+      }
+      current = value;
+      open = !!value.open;
+      render();
+    }
+    function reset() {
+      current = null;
+      open = false;
+      if (tickTimer) { clearInterval(tickTimer); tickTimer = 0; }
+      showLayer(false);
+    }
+    function closePopup() {
+      if (!open) return;
+      open = false;
+      showLayer(false);
+      Bridge.send('lottery', { action: 'close' });
+    }
+    function dismiss() {
+      open = false;
+      showLayer(false);
+      Bridge.send('lottery', { action: 'dismiss' });
+    }
+    function join() {
+      if (!active() || expired() || current.joined || current.busy) return;
+      Bridge.send('lottery', { action: 'join', id: current.id });
+    }
+
+    if (joinBtn) joinBtn.addEventListener('click', function (e) { e.stopPropagation(); join(); });
+    if (knowBtn) knowBtn.addEventListener('click', function (e) { e.stopPropagation(); dismiss(); });
+    if (closeBtn) closeBtn.addEventListener('click', function (e) { e.stopPropagation(); closePopup(); });
+    if (layer) layer.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (e.target === layer) closePopup();
+    });
+    window.addEventListener('keydown', function (e) {
+      if (!open || (e.key !== 'Escape' && e.key !== 'Esc')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      closePopup();
+    }, true);
+
+    return {
+      set: set, reset: reset,
+      isOpen: function () { return open; },
+      count: function () { return active() ? 1 : 0; },
+    };
+  })();
+
   /* ---- 4. danmaku engine ------------------------------------------------ */
 
   var Danmaku = (function () {
@@ -2249,6 +2510,8 @@
     // A reconnect of the same live room keeps its pinned SC history; every other
     // load (another room or back to VOD) starts with an empty dock.
     if (!(state.isLive && wasLive && state.roomId === previousRoomId)) LiveSuperChat.clear();
+    // The lottery state is owned by the native room view and re-sent after every load.
+    LiveLottery.reset();
 
     state.kind = (typeof p.kind === 'string' && p.kind) ? p.kind : 'dash';
     state.url = (typeof p.url === 'string') ? p.url : '';
@@ -2395,6 +2658,7 @@
         else if (value && typeof value === 'object') Danmaku.pushLive(value);
         break;
       case 'live-superchat': LiveSuperChat.push(value); break;
+      case 'live-lottery': LiveLottery.set(value); break;
       // Panels belong to the player surface; a press anywhere in the host shell dismisses them.
       case 'dismiss-popovers': closePops(); return;
       // An audience refresh is passive: return before wake() so it never brings
@@ -4433,7 +4697,8 @@
         var node = path[pi];
         if (node && node.classList && (node.classList.contains('controls') || node.classList.contains('popover')
           || node.classList.contains('center-play') || node.classList.contains('skip-pill')
-          || node.classList.contains('error-overlay') || node.classList.contains('loading'))) return;
+          || node.classList.contains('error-overlay') || node.classList.contains('loading')
+          || node.classList.contains('ll-layer'))) return;
       }
       if (anyPopoverOpen()) { closePops(); return; }
       if (suppressFrameClickAt && nowMs() - suppressFrameClickAt < 450) { suppressFrameClickAt = 0; return; }
@@ -4798,6 +5063,7 @@
     Danmaku.clear();
     Subtitles.clear();
     LiveSuperChat.clear();
+    LiveLottery.reset();
     state.loaded = false;
     state.playing = false;
     state.viewerCount = 0;
@@ -4879,6 +5145,7 @@
     setDanmakuEnabled: setDanmakuEnabled,
     pushLiveDanmaku: function (list) { Danmaku.pushLive(list); wake(); },
     pushLiveSuperChat: function (list) { LiveSuperChat.push(list); },
+    pushLiveLottery: function (value) { LiveLottery.set(value); },
     /* extras for native EvaluateScript / debugging */
     toggle: toggle,
     setMuted: setMuted,
@@ -4899,6 +5166,7 @@
         fullscreen: state.fullscreen,
         danmaku: Danmaku.count(),
         superChat: LiveSuperChat.count(),
+        lottery: LiveLottery.count(),
         mirror: !!state.settings.mirror,
         loopSingle: !!state.settings.loopSingle,
         loopList: !!state.settings.loopList,

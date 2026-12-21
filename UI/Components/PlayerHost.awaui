@@ -41,6 +41,7 @@ else
     private static string s_pendingSettings = "";
     private static bool? s_pendingFullscreen;
     private static string s_viewerMessage = "";
+    private static string s_liveLottery = "";
     private static bool s_pendingRail = true;
 
     private bool _ready;
@@ -60,6 +61,7 @@ else
     private bool _hasSentFullscreen;
     private bool _sentFullscreen;
     private string _sentSurface = "";
+    private string _sentLottery = "";
     private bool _sentRail;
     private float _w = 846f;
     private float _h = 480f;
@@ -334,6 +336,13 @@ else
             _ctl.PostWebMessage(s_pendingLoad);
             // A reload resets the page's audience chip; let the latest count follow it.
             _sentViewer = "";
+            // The page clears its lottery popup on load; resend the room's current state.
+            _sentLottery = "";
+        }
+        if (s_liveLottery.Length > 0 && s_liveLottery != _sentLottery)
+        {
+            _sentLottery = s_liveLottery;
+            _ctl.PostWebMessage(s_liveLottery);
         }
         if (s_pendingSettings.Length > 0 && s_pendingSettings != _sentSettings)
         {
@@ -386,6 +395,7 @@ else
     public static void ClearPendingLoad()
     {
         s_pendingLoad = "";
+        s_liveLottery = "";
     }
 
     /// <summary>
@@ -446,6 +456,8 @@ else
         if (!_ready && raw.Contains("\"ready\"", StringComparison.Ordinal))
         {
             _ready = true;
+            // A reloaded page starts without a lottery popup; resend the latest state.
+            _sentLottery = "";
             Pump();
         }
         if (!_revealed && (IsPlayerEvent(raw, "present") || IsPlayerEvent(raw, "error")))
@@ -488,6 +500,17 @@ else
     /// <summary>Pins newly received live Super Chats on the stage; the page keeps them until the room changes.</summary>
     public static void PushLiveSuperChat(string superChatJson) =>
         s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-superchat\",\"value\":{superChatJson}}}");
+
+    /// <summary>
+    /// Hands the current 天选福袋 state (or {"active":false}) to the player page. The latest
+    /// envelope is remembered so a page that is still booting or reloads still receives it.
+    /// </summary>
+    public static void PushLiveLottery(string valueJson)
+    {
+        if (string.IsNullOrEmpty(valueJson)) valueJson = "{\"active\":false}";
+        s_liveLottery = $"{{\"type\":\"cmd\",\"name\":\"live-lottery\",\"value\":{valueJson}}}";
+        s_live?.Pump();
+    }
 
 
     /// <summary>Updates the VOD audience badge. Pushing a count never wakes idle controls.</summary>

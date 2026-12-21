@@ -516,6 +516,13 @@ public sealed class BiliService
     public Task LiveSendDanmaku(long roomId, string text, CancellationToken ct = default)
         => _bili.SendDanmakuAsync(roomId, text, ct);
 
+    /// <summary>当前房间进行中的天选时刻/天选福袋；没有时返回 null。</summary>
+    public Task<LiveLottery?> LiveLotteryCheck(long roomId, CancellationToken ct = default)
+        => _bili.LiveLotteryCheckAsync(roomId, ct);
+
+    public Task LiveLotteryJoin(long id, long giftId, int giftNum, CancellationToken ct = default)
+        => _bili.LiveLotteryJoinAsync(id, giftId, giftNum, ct);
+
     // -----------------------------------------------------------------------
     // Dynamic
     // -----------------------------------------------------------------------

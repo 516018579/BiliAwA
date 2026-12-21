@@ -50,6 +50,15 @@ else
           </div>
         </div>
         <div class="grow"></div>
+        @if (_lottery.Value is { } lotChip)
+        {
+          <AwAUI.UI.Button class="btn-el ll-chip" title="@LotteryChipTitle(lotChip)" @onclick="OpenLotteryPopup">
+            <span class="ll-chip-icon">
+              <Icon Document="@Icons.Get("MysteryCard")" Size="38px" />
+            </span>
+            <span class="ll-chip-time">@LotteryChipTime(lotChip)</span>
+          </AwAUI.UI.Button>
+        }
         <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="OpenWeb">
           <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
           <text>网页打开</text>
@@ -77,6 +86,16 @@ else
     /// <summary>当前在线观众数（高能榜 onlineNum）；-1 表示尚未取得。</summary>
     private readonly State<long> _online = new(-1);
     private CancellationTokenSource? _onlineCts;
+    private readonly State<LiveLottery?> _lottery = new((LiveLottery?)null);
+    // Logic flags are plain fields on purpose: AwAUI's State<T> applies writes asynchronously,
+    // so reading a State back right after assigning it returns the previous value. Everything
+    // pushed to the player page is an explicit snapshot passed by the caller.
+    private bool _lotteryJoined;
+    private bool _lotteryBusy;
+    private bool _lotteryJoining;
+    private bool _lotteryOpen;
+    private Timer? _lotteryTimer;
+    private DateTimeOffset _lotteryAwardAt;
 
     private string _loadJson = "";
     private long _roomId;
@@ -107,6 +126,7 @@ else
         _danmakuSync = SynchronizationContext.Current;
         AppServices.LiveMessage += OnLiveMessage;
         _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
+        _lotteryTimer = new Timer(_ => TickLottery(), null, 500, 500);
         PlayerHost.ClearPendingLoad();
         _ = LoadAsync(roomId);
     }
@@ -118,9 +138,12 @@ else
         if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         _danmakuTimer?.Dispose();
         _danmakuTimer = null;
+        _lotteryTimer?.Dispose();
+        _lotteryTimer = null;
         _onlineCts?.Cancel();
         _onlineCts?.Dispose();
         _onlineCts = null;
+        ResetLottery();
         lock (_danmakuMu)
         {
             _danmakuPending.Clear();
@@ -148,6 +171,7 @@ else
         _onlineCts?.Dispose();
         _onlineCts = null;
         _online.Value = -1;
+        ResetLottery();
         _loadJson = "";
         PlayerHost.ClearPendingLoad();
         _qn = 10000;
@@ -162,6 +186,11 @@ else
 
     private void OnLiveMessage(LiveMsg msg)
     {
+        if (msg.Kind is "lottery-start" or "lottery-end" or "lottery-award")
+        {
+            ApplyLotteryMessage(msg);
+            return;
+        }
         if (msg.Kind == "superchat")
         {
             // Super Chats get their own persistent dock on the stage; they are not moving danmaku.
@@ -180,6 +209,253 @@ else
             if (_danmakuPending.Count >= MaxPendingDanmaku) _danmakuPending.Dequeue();
             _danmakuPending.Enqueue(msg);
         }
+    }
+
+    private void ApplyLotteryMessage(LiveMsg msg)
+    {
+        if (_danmakuSync is { } sync && SynchronizationContext.Current != sync)
+        {
+            sync.Post(_ => ApplyLotteryMessage(msg), null);
+            return;
+        }
+        if (!IsMounted || msg.Lottery is not { } incoming) return;
+        var currentRoom = _room.Value?.RoomId ?? 0;
+        if (incoming.RoomId > 0 && currentRoom > 0 && incoming.RoomId != currentRoom) return;
+
+        switch (msg.Kind)
+        {
+            case "lottery-start":
+            {
+                if (incoming.Id <= 0) return;
+                var same = _lottery.Value?.Id == incoming.Id;
+                if (!same)
+                {
+                    _lotteryJoined = false;
+                    _lotteryBusy = false;
+                }
+                _lottery.Value = incoming;
+                _lotteryOpen = true;
+                _lotteryAwardAt = default;
+                PushLotteryToPlayer(incoming, open: true, joined: _lotteryJoined, busy: _lotteryBusy);
+                break;
+            }
+            case "lottery-end":
+            {
+                if (_lottery.Value is not { } current || current.Id != incoming.Id) return;
+                current.Ended = true;
+                Invalidate();
+                PushLotteryToPlayer(current, _lotteryOpen, _lotteryJoined, _lotteryBusy);
+                break;
+            }
+            case "lottery-award":
+            {
+                var current = _lottery.Value;
+                if (current is null || current.Id != incoming.Id)
+                {
+                    _lottery.Value = incoming;
+                    _lotteryJoined = false;
+                    _lotteryBusy = false;
+                    _lotteryAwardAt = DateTimeOffset.UtcNow;
+                    _lotteryOpen = true;
+                    PushLotteryToPlayer(incoming, open: true, joined: false, busy: false);
+                }
+                else
+                {
+                    if (incoming.AwardName.Length > 0) current.AwardName = incoming.AwardName;
+                    if (incoming.AwardNum > 0) current.AwardNum = incoming.AwardNum;
+                    if (incoming.AwardImage.Length > 0) current.AwardImage = incoming.AwardImage;
+                    current.Winners = incoming.Winners;
+                    current.Awarded = true;
+                    current.Ended = true;
+                    _lotteryBusy = false;
+                    _lotteryAwardAt = DateTimeOffset.UtcNow;
+                    _lotteryOpen = true;
+                    Invalidate();
+                    PushLotteryToPlayer(current, open: true, joined: _lotteryJoined, busy: false);
+                }
+                break;
+            }
+        }
+    }
+
+    private void ResetLottery()
+    {
+        _lottery.Value = null;
+        _lotteryJoined = false;
+        _lotteryBusy = false;
+        _lotteryJoining = false;
+        _lotteryOpen = false;
+        _lotteryAwardAt = default;
+        PlayerHost.PushLiveLottery("{\"active\":false}");
+    }
+
+    private void DismissLottery() => ResetLottery();
+
+    /// <summary>Re-opens the in-player 天选福袋 popup from the footer chip.</summary>
+    private void OpenLotteryPopup()
+    {
+        if (_lottery.Value is not { } lot) return;
+        _lotteryOpen = true;
+        PushLotteryToPlayer(lot, open: true, joined: _lotteryJoined, busy: _lotteryBusy);
+    }
+
+    /// <summary>The player page closed its popup (× / backdrop); the footer chip stays.</summary>
+    private void CloseLotteryPopup()
+    {
+        _lotteryOpen = false;
+        if (_lottery.Value is not { } lot) return;
+        PushLotteryToPlayer(lot, open: false, joined: _lotteryJoined, busy: _lotteryBusy);
+    }
+
+    /// <summary>
+    /// Mirrors an explicit snapshot of the lottery into the player page's popup. The snapshot
+    /// is passed in rather than read back from the State fields, whose writes apply later.
+    /// </summary>
+    private void PushLotteryToPlayer(LiveLottery lot, bool open, bool joined, bool busy)
+    {
+        var payload = new
+        {
+            active = true,
+            id = lot.Id,
+            roomId = lot.RoomId,
+            awardName = lot.AwardName,
+            awardNum = lot.AwardNum,
+            awardImage = lot.AwardImage,
+            requireText = lot.RequireText,
+            requireType = lot.RequireType,
+            giftName = lot.GiftName,
+            giftNum = lot.GiftNum,
+            joinType = lot.JoinType,
+            danmuType = lot.DanmuType,
+            joinTypeText = lot.JoinTypeText,
+            danmuList = lot.DanmuTexts,
+            danmuView = lot.DanmuView,
+            endsAt = lot.HasDeadline ? lot.EndsAt.ToUnixTimeMilliseconds() : 0,
+            ended = LotteryExpired(lot),
+            awarded = lot.Awarded,
+            joined,
+            busy,
+            open,
+            winners = lot.Winners.Take(12).Select(w => new { uid = w.Uid, name = w.Name, face = w.Face }).ToArray(),
+            winnerCount = lot.Winners.Count,
+            iWon = LotteryIWon(lot),
+        };
+        PlayerHost.PushLiveLottery(System.Text.Json.JsonSerializer.Serialize(payload));
+    }
+
+    /// <summary>
+    /// Runs twice a second on the UI thread. Re-rendering evaluates the countdown and the
+    /// post-award auto-dismiss against the current clock; the card is optional, so this
+    /// never allocates state when there is no lottery.
+    /// </summary>
+    private void TickLottery()
+    {
+        if (_danmakuSync is { } sync && SynchronizationContext.Current != sync)
+        {
+            sync.Post(_ => TickLottery(), null);
+            return;
+        }
+        if (!IsMounted) return;
+        var lot = _lottery.Value;
+        if (lot is null) return;
+        if (lot.Awarded && _lotteryAwardAt != default &&
+            DateTimeOffset.UtcNow - _lotteryAwardAt >= TimeSpan.FromSeconds(30))
+        {
+            ResetLottery();
+            return;
+        }
+        Invalidate();
+    }
+
+    private async Task LoadLotteryAsync(long roomId)
+    {
+        try
+        {
+            var checkId = _room.Value?.RoomId ?? 0;
+            if (checkId <= 0) checkId = roomId;
+            var found = await AppServices.Bili.LiveLotteryCheck(checkId);
+            if (!IsMounted || _roomId != roomId || found is null) return;
+            if (_lottery.Value is { } existing &&
+                (existing.Id == found.Id || (!existing.Ended && !existing.Awarded))) return;
+            _lottery.Value = found;
+            _lotteryJoined = false;
+            _lotteryBusy = false;
+            _lotteryOpen = true;
+            _lotteryAwardAt = default;
+            PushLotteryToPlayer(found, open: true, joined: false, busy: false);
+        }
+        catch
+        {
+            // The lottery card is optional; a failed probe must not affect playback.
+        }
+    }
+
+    private async Task JoinLotteryAsync(LiveLottery lot)
+    {
+        if (_lotteryJoining || _lotteryBusy) return;
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            AppState.Toast("请先登录");
+            return;
+        }
+        if (_lottery.Value is not { } current || current.Id != lot.Id || LotteryExpired(current)) return;
+        _lotteryJoining = true;
+        _lotteryBusy = true;
+        var open = _lotteryOpen;
+        var joined = _lotteryJoined;
+        PushLotteryToPlayer(lot, open, joined, busy: true);
+        try
+        {
+            await AppServices.Bili.LiveLotteryJoin(lot.Id, lot.GiftId, lot.GiftNum);
+            if (_lottery.Value?.Id != lot.Id) return;
+            joined = true;
+            // 一键参与成功后收起播放器里的弹窗，底栏的福袋入口继续显示倒计时。
+            open = false;
+            _lotteryJoined = true;
+            _lotteryOpen = false;
+            AppState.Toast("参与成功");
+        }
+        catch (Exception ex)
+        {
+            if (_lottery.Value?.Id == lot.Id) AppState.Toast(ex.Message);
+        }
+        finally
+        {
+            _lotteryJoining = false;
+            if (IsMounted && _lottery.Value?.Id == lot.Id)
+            {
+                _lotteryBusy = false;
+                PushLotteryToPlayer(lot, open, joined, busy: false);
+            }
+        }
+    }
+
+    private static long CurrentUid => AppState.Auth.Value.User?.Mid ?? 0;
+
+    private static bool LotteryExpired(LiveLottery lot) =>
+        lot.Ended || (lot.HasDeadline && lot.EndsAt <= DateTimeOffset.UtcNow);
+
+    private static string LotteryCountdown(LiveLottery lot)
+    {
+        if (!lot.HasDeadline) return lot.Ended ? "已结束" : "进行中";
+        var left = lot.EndsAt - DateTimeOffset.UtcNow;
+        if (left <= TimeSpan.Zero) return "开奖中…";
+        var sec = (long)Math.Ceiling(left.TotalSeconds);
+        return sec >= 3600
+            ? $"{sec / 3600}:{(sec % 3600) / 60:00}:{sec % 60:00}"
+            : $"{(sec % 3600) / 60:00}:{sec % 60:00}";
+    }
+
+    private static string LotteryChipTime(LiveLottery lot) =>
+        lot.Awarded || LotteryExpired(lot) ? "已开奖" : LotteryCountdown(lot);
+
+    private static string LotteryChipTitle(LiveLottery lot) =>
+        $"天选福袋 · {lot.AwardName} ×{lot.AwardNum}";
+
+    private static bool LotteryIWon(LiveLottery lot)
+    {
+        var uid = CurrentUid;
+        return uid > 0 && lot.Winners.Any(w => w.Uid == uid);
     }
 
     private void FlushOutgoing()
@@ -330,6 +606,7 @@ else
         if (_roomId != roomId) return;
 
         _room.Value = room;
+        _ = LoadLotteryAsync(roomId);
         if (room is { Uid: > 0 }) StartOnlinePoll(roomId);
         if (play is null) return;
         // The payload has to exist before _play flips, because that is the render that mounts
@@ -528,6 +805,28 @@ else
                     break;
                 case "refresh-live":
                     _ = RefreshAsync();
+                    break;
+                case "lottery":
+                    if (root.TryGetProperty("action", out var lotActEl))
+                    {
+                        switch (lotActEl.GetString() ?? "")
+                        {
+                            case "join":
+                                if (root.TryGetProperty("id", out var lotIdEl) &&
+                                    lotIdEl.TryGetInt64(out var lotId) &&
+                                    _lottery.Value is { } joining && joining.Id == lotId)
+                                {
+                                    _ = JoinLotteryAsync(joining);
+                                }
+                                break;
+                            case "close":
+                                CloseLotteryPopup();
+                                break;
+                            case "dismiss":
+                                DismissLottery();
+                                break;
+                        }
+                    }
                     break;
                 case "toast":
                 case "error":

@@ -398,6 +398,114 @@ public partial class BiliClient
     }
 
     // -----------------------------------------------------------------------
+    // Anchor lottery (天选时刻 / 天选福袋)
+    // -----------------------------------------------------------------------
+
+    /// <summary>Reads one ANCHOR_LOT payload (WS data or Anchor/Check data).</summary>
+    private static LiveLottery ParseLiveLottery(JsonElement? d)
+    {
+        var lot = new LiveLottery
+        {
+            Id = d.Long("id"),
+            RoomId = d.Long("room_id"),
+            AwardName = d.Str("award_name"),
+            AwardNum = d.Int("award_num"),
+            AwardImage = J.AbsUrl(d.Str("award_image")),
+            AssetIcon = J.AbsUrl(d.Str("asset_icon")),
+            RequireText = d.Str("require_text"),
+            RequireType = d.Int("require_type"),
+            RequireValue = d.Long("require_value"),
+            Danmu = d.Str("danmu"),
+            JoinType = d.Int("join_type"),
+            DanmuType = d.Int("danmu_type"),
+            JoinTypeText = d.Str("join_type_text"),
+            GiftName = d.Str("gift_name"),
+            GiftNum = d.Int("gift_num"),
+            GiftId = d.Long("gift_id"),
+            GiftPrice = d.Long("gift_price"),
+        };
+        // Anchor/Check lists every accepted danmu in danmu_new; WS START only carries danmu.
+        foreach (var it in d.Arr("danmu_new"))
+        {
+            var item = (JsonElement?)it;
+            var text = item.Str("danmu");
+            if (text.Length > 0) lot.DanmuTexts.Add(text);
+            if (lot.DanmuView.Length == 0)
+            {
+                var view = item.Str("danmu_view");
+                if (view.Length > 0)
+                {
+                    lot.DanmuView = view.StartsWith("http", StringComparison.OrdinalIgnoreCase) || view.StartsWith("//")
+                        ? J.AbsUrl(view)
+                        : view;
+                }
+            }
+        }
+        if (lot.DanmuTexts.Count == 0 && lot.Danmu.Length > 0) lot.DanmuTexts.Add(lot.Danmu);
+
+        // WS START carries current_time (unix seconds) + time (remaining seconds).
+        // Anchor/Check may only carry time and/or end_time, so accept both shapes.
+        var now = DateTimeOffset.UtcNow;
+        var timeProp = d.Prop("time");
+        var endProp = d.Prop("end_time");
+        var time = timeProp.Long();
+        var endTime = endProp.Long();
+        var currentTime = d.Long("current_time");
+        if (time > 0)
+        {
+            lot.EndsAt = currentTime > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(currentTime + time)
+                : now.AddSeconds(time);
+        }
+        else if (endTime > 0)
+        {
+            var unix = endTime > 1_000_000_000 ? endTime : now.ToUnixTimeSeconds() + endTime;
+            lot.EndsAt = DateTimeOffset.FromUnixTimeSeconds(unix);
+        }
+        // Anchor/Check keeps status=1 after the draw and reports time=0 (with award_users
+        // filled in), so status==2 alone is not enough to detect an expired lottery.
+        // A present, non-positive remaining time with no end_time means it is over; a
+        // payload that carries neither field still falls back to "进行中".
+        var expired = timeProp is not null && time <= 0 && endProp is null;
+        lot.Ended = d.Int("status") == 2 || expired ||
+            (lot.EndsAt != default && lot.EndsAt <= now);
+        return lot;
+    }
+
+    /// <summary>
+    /// Returns the lottery already running in a room (it may have started before the
+    /// danmaku socket connected), or null when there is none / it already ended
+    /// (status==2, a zero remaining time, or a deadline in the past).
+    /// </summary>
+    public async Task<LiveLottery?> LiveLotteryCheckAsync(long roomId, CancellationToken ct = default)
+    {
+        var data = await GetAsync("https://api.live.bilibili.com/xlive/lottery-interface/v1/Anchor/Check",
+            new Dictionary<string, string> { ["roomid"] = roomId.ToString() }, RefererLive, ct).ConfigureAwait(false);
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        var lot = ParseLiveLottery(data);
+        if (lot.Id <= 0 || lot.Ended) return null;
+        return lot;
+    }
+
+    public async Task LiveLotteryJoinAsync(long id, long giftId, int giftNum, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "请先登录");
+        var form = new Dictionary<string, string>
+        {
+            ["id"] = id.ToString(),
+            ["gift_id"] = giftId.ToString(),
+            ["gift_num"] = giftNum.ToString(),
+            ["csrf"] = csrf,
+            ["csrf_token"] = csrf,
+            ["visit_id"] = Guid.NewGuid().ToString("N")[..10],
+            ["platform"] = "pc",
+        };
+        await PostFormAsync("https://api.live.bilibili.com/xlive/lottery-interface/v1/Anchor/Join",
+            form, RefererLive, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
     // Live chat websocket
     // -----------------------------------------------------------------------
 
@@ -697,6 +805,49 @@ public partial class BiliClient
                 var d = root.Prop("data");
                 if (d is null) return;
                 onMsg(new LiveMsg { Kind = "online", Online = d.Value.Long("num") });
+                break;
+            }
+
+            case "ANCHOR_LOT_START":
+            {
+                var d = root.Prop("data");
+                if (d is null) return;
+                var lot = ParseLiveLottery(d);
+                if (lot.Id <= 0) return;
+                onMsg(new LiveMsg { Kind = "lottery-start", Lottery = lot });
+                break;
+            }
+
+            case "ANCHOR_LOT_END":
+            {
+                var d = root.Prop("data");
+                if (d is null) return;
+                onMsg(new LiveMsg
+                {
+                    Kind = "lottery-end",
+                    Lottery = new LiveLottery { Id = d.Value.Long("id"), Ended = true },
+                });
+                break;
+            }
+
+            case "ANCHOR_LOT_AWARD":
+            {
+                var d = root.Prop("data");
+                if (d is null) return;
+                var lot = ParseLiveLottery(d);
+                lot.Awarded = true;
+                lot.Ended = true;
+                foreach (var it in d.Value.Arr("award_users"))
+                {
+                    var u = (JsonElement?)it;
+                    lot.Winners.Add(new LiveLotteryWinner
+                    {
+                        Uid = u.Long("uid"),
+                        Name = u.Str("uname"),
+                        Face = J.AbsUrl(u.Str("face")),
+                    });
+                }
+                onMsg(new LiveMsg { Kind = "lottery-award", Lottery = lot });
                 break;
             }
 

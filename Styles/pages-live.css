@@ -86,6 +86,66 @@
   flex: none;
 }
 
+/* 天选入口（参考官网）：深色圆角方块 + 活动图标，底部叠深色胶囊显示倒计时 / 已开奖。 */
+.live-head .ll-chip {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 0 4px 0 2px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), filter 0.16s var(--ease);
+}
+.live-head .ll-chip:hover {
+  background: transparent;
+  border: none;
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+.live-head .ll-chip .ll-chip-icon {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.live-head .ll-chip .ll-chip-time {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  transform: translateX(-50%);
+  z-index: 1;
+  min-width: 31px;
+  height: 13px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(52, 52, 60, 0.96);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .live-page .chat-panel {
   position: relative;
   top: auto;
