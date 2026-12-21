@@ -1,7 +1,7 @@
-<div class="@TitleBarClass" @onpointerdown="OnTitlePointerDown">
-  @if (!UseWindowsChrome)
+<div class="@TitleBarClass" data-window-region="caption">
+  @if (!UseWindowsChrome && !OperatingSystem.IsMacOS())
   {
-    <div class="@("window-lights" + (_windowActive.Value ? "" : " inactive"))">
+    <div class="@("window-lights" + (_windowActive.Value ? "" : " inactive"))" data-window-region="client" @onpointerdown="@(e => e.StopPropagation())">
       <AwAUI.UI.Button class="btn-el light close" title="关闭" @onclick="@(() => CloseWindow())"><span class="light-glyph">×</span></AwAUI.UI.Button>
       <AwAUI.UI.Button class="btn-el light min" title="最小化" @onclick="@(() => MinimizeWindow())"><span class="light-glyph">−</span></AwAUI.UI.Button>
       <AwAUI.UI.Button class="btn-el light max" title="最大化" @onclick="@(() => ToggleMaximize())"><span class="light-glyph">+</span></AwAUI.UI.Button>
@@ -16,21 +16,21 @@
   <div class="@(_searching.Value ? "tb-back sb-hide" : "tb-back")">
     @if (Router.Current.Value.Name == "video" || (Router.Current.Value.Name == "live" && Router.Current.Value.Part(1) is not null))
     {
-      <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" @onclick="@(() => Back())">
+      <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" data-window-region="client" @onclick="@(() => Back())">
         <Icon Document="@Icons.Get("ArrowLeft")" Size="15px" />
       </AwAUI.UI.Button>
     }
   </div>
 
   <div class="@(_searching.Value ? "tb-slot tb-slot-anim on sb-hide" : "tb-slot tb-slot-anim on")">
-    <div class="tb-host">
+    <div class="tb-host" data-window-region="client">
       @if (Router.Current.Value.Name == "home")
       {
         <Tabs Items="@_tabs" Value="@HomeTab" Changed="OnHomeTab" />
       }
       @if (Router.Current.Value.Name == "dynamic")
       {
-        <div class="seg">
+        <div class="seg" data-window-region="client">
           @foreach (var (key, label) in _filters)
           {
             <AwAUI.UI.Button class="@("btn-el" + (AppState.DynamicFilter.Value == key ? " on" : ""))" @onclick="@(() => AppState.DynamicFilter.Value = key)">@label</AwAUI.UI.Button>
@@ -46,7 +46,7 @@
     <div class="tb-host"></div>
   </div>
 
-  <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()" @onpointerdown="@(e => e.StopPropagation())">
+  <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()" data-window-region="client" @onpointerdown="@(e => e.StopPropagation())">
     <div class="@(_searching.Value ? "search-pill sp-big" : "search-pill")" style="@SearchPillStyle()">
       <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
         <Icon Document="@Icons.Get("Search")" Size="14px" />
@@ -139,17 +139,17 @@
   {
     <!-- Playback pages suppress the dropdown, so this page-sized layer replaces
          its veil: clicking anywhere outside the search box retracts it. -->
-    <div class="search-dismiss" @onpointerdown="DismissSearchLayer"></div>
+    <div class="search-dismiss" data-window-region="client" @onpointerdown="DismissSearchLayer"></div>
   }
 
   @if (UseWindowsChrome)
   {
     <!-- Caption controls stay at the right edge, above the search overlay. -->
     <div class="win-caption">
-      <AwAUI.UI.Button class="btn-el win-btn win-min" title="最小化" @onclick="@(() => MinimizeWindow())">
+      <AwAUI.UI.Button class="btn-el win-btn win-min" title="最小化" data-window-region="minimize" @onclick="@(() => MinimizeWindow())">
         <Icon Document="@Icons.Get("CaptionMin")" Size="10px" />
       </AwAUI.UI.Button>
-      <AwAUI.UI.Button class="btn-el win-btn win-max" title="@(_maximized.Value ? "还原" : "最大化")" @onclick="@(() => ToggleMaximize())">
+      <AwAUI.UI.Button class="btn-el win-btn win-max" title="@(_maximized.Value ? "还原" : "最大化")" data-window-region="maximize" @onclick="@(() => ToggleMaximize())">
         @if (_maximized.Value)
         {
           <Icon Document="@Icons.Get("CaptionRestore")" Size="10px" />
@@ -159,7 +159,7 @@
           <Icon Document="@Icons.Get("CaptionMax")" Size="10px" />
         }
       </AwAUI.UI.Button>
-      <AwAUI.UI.Button class="btn-el win-btn win-close" title="关闭" @onclick="@(() => CloseWindow())">
+      <AwAUI.UI.Button class="btn-el win-btn win-close" title="关闭" data-window-region="close" @onclick="@(() => CloseWindow())">
         <Icon Document="@Icons.Get("CaptionClose")" Size="10px" />
       </AwAUI.UI.Button>
     </div>
@@ -180,31 +180,17 @@
     // as _text/_open: Shell rebuilds children and per-instance state would reset.
     private static readonly State<bool> _searching = new(false);
     private readonly Ref<Element> _input = new();
-    // Windows uses right-aligned caption controls instead of the macOS traffic lights.
-    // The maximize glyph follows the live window state (Snap, Win+Up, double-click).
+    // Windows draws right-aligned caption buttons in native caption hit regions;
+    // macOS keeps AppKit's traffic lights above the extended client area.
     private static bool UseWindowsChrome => OperatingSystem.IsWindows();
     private const double WindowsCaptionWidth = 138;
     private readonly State<bool> _maximized = new(false);
-    // macOS traffic lights mirror the system: colored while the window is key,
-    // flat gray when it is inactive, with hover glyphs only while active.
+    // In-flow traffic lights for platforms without native caption controls.
     private readonly State<bool> _windowActive = new(true);
     private AwAUI.UI.Window? _captionWindow;
     private AwAUI.UI.Window? _lightWindow;
-    // A native drag loop owns pointer-up while moving the window, so AwAUI's
-    // DoubleTap gesture never completes on this bar. Track titlebar presses
-    // from their events instead (screen-space distance, platform interval).
-    private const double FallbackDoubleClickMs = 500;
-    private const double FallbackDoubleClickDistance = 6;
-    private bool _hasTitlePress;
-    private long _lastMaximizeToggleAt;
-    // macOS is still running its zoom animation for ~0.25s. Re-entering zoom
-    // during that animation can leave AppKit's window event loop stuck, so
-    // ignore repeated maximize/restore requests until it has settled.
-    private const long MaximizeToggleGuardMs = 450;
-    private TimeSpan _lastTitlePressAt;
-    private double _lastTitlePressX;
-    private double _lastTitlePressY;
-    private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "") + (UseWindowsChrome ? " titlebar-win" : "");
+    private string TitleBarClass => "titlebar" + (_searching.Value ? " searching" : "")
+        + (UseWindowsChrome ? " titlebar-win" : "") + (OperatingSystem.IsMacOS() ? " titlebar-mac" : "");
     // The open/close glide is a CSS transition between two explicit inline
     // geometries. _searchExpanded is the geometry target, while _searching keeps
     // the titlebar takeover class until the closing transition has landed.
@@ -268,9 +254,8 @@
             _lightWindow = hostWindow;
             _windowActive.Value = hostWindow.IsActive;
             hostWindow.IsActiveChanged += OnWindowActiveChanged;
-            // Track the live maximized state on every platform: macOS needs it
-            // for the custom traffic lights, double-click restore guidance and
-            // the maximize-toggle guard while the zoom animation settles.
+            // Windows caption glyphs follow the live window state. Keep AppKit's
+            // zoom animation off on the heavy feed so maximize/restore lands in one frame.
             _captionWindow = hostWindow;
             _maximized.Value = hostWindow.IsMaximized;
             hostWindow.StateChanged += OnWindowStateChanged;
@@ -288,7 +273,6 @@
 
     protected override void OnUnmount()
     {
-        _hasTitlePress = false;
         if (_lightWindow is { } lightWindow)
         {
             lightWindow.IsActiveChanged -= OnWindowActiveChanged;
@@ -314,7 +298,11 @@
     // it from anywhere, matching the reference titlebar.
     private void OnPreviewKey(KeyEvent e)
     {
-        if (e.HasPrimaryModifier && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
+        // Ctrl+Cmd+F is the system Enter Full Screen shortcut; only Cmd+F opens search.
+        var systemFullScreenChord = OperatingSystem.IsMacOS()
+            && e.Modifiers.HasFlag(AwAUI.Platform.KeyModifiers.Control);
+        if (e.HasPrimaryModifier && !systemFullScreenChord
+            && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
         {
             OpenSearch();
             _input.Current?.Focus();
@@ -322,6 +310,12 @@
         else if (Keys.IsEscape(e) && (_open.Value || _searching.Value))
         {
             CloseSearch();
+        }
+        else if (Keys.IsEscape(e) && AppState.PlayerFullscreen.Value)
+        {
+            // Entering the native full screen space from the titlebar leaves key
+            // focus outside the WebView, so the page cannot handle Esc itself.
+            AppState.SetPlayerFullscreen(false);
         }
     }
 
@@ -665,18 +659,6 @@
 
     // window chrome ---------------------------------------------------------
 
-    // Native move: AppKit owns the drag loop, so there is no round trip through
-    // window-local pointer coordinates while the window itself is moving.
-    private void OnTitlePointerDown(PointerEvent e)
-    {
-        if (_searching.Value)
-        {
-            CloseSearch();
-            return;
-        }
-        DragDown(e);
-    }
-
     private void DismissSearchLayer(PointerEvent e)
     {
         e.StopPropagation();
@@ -688,98 +670,22 @@
         if (_searching.Value) CloseSearch();
     }
 
-    private void DragDown(PointerEvent e)
-    {
-        if (!e.IsPrimary || HostWindow is null)
-        {
-            _hasTitlePress = false;
-            return;
-        }
-        // While searching, the centered box and its veil own pointer input.
-        if (_searching.Value)
-        {
-            _hasTitlePress = false;
-            return;
-        }
-        // Pressing on a button / input inside the titlebar must not move the window:
-        // walk up from the target and bail if interactive chrome is in the way.
-        for (var el = e.Target; el is not null; el = el.Parent)
-        {
-            var tag = (el.Tag ?? "").ToLowerInvariant();
-            if (tag is "button" or "input" or "textarea" or "select" or "a" || (el.ClassName ?? "").Contains("btn-el"))
-            {
-                _hasTitlePress = false;
-                return;
-            }
-            if (el.Parent is null) break;
-        }
-
-        // The native drag consumes pointer-up, so detect a second press here before
-        // handing it to the drag loop. Comparing window + local coordinates keeps
-        // this a screen-space check even after the first press moved the window.
-        var settings = HostWindow.PlatformSettings;
-        var interval = settings.DoubleClickTime.TotalMilliseconds;
-        if (interval <= 0 || interval > 2000) interval = FallbackDoubleClickMs;
-        var slop = settings.DoubleClickDistance;
-        if (slop <= 0 || slop > 32) slop = FallbackDoubleClickDistance;
-        var origin = HostWindow.Position;
-        var screenX = origin.X + e.Position.X;
-        var screenY = origin.Y + e.Position.Y;
-        var elapsed = (e.Timestamp - _lastTitlePressAt).TotalMilliseconds;
-        var dx = screenX - _lastTitlePressX;
-        var dy = screenY - _lastTitlePressY;
-        if (_hasTitlePress && elapsed >= 0 && elapsed <= interval && dx * dx + dy * dy <= slop * slop)
-        {
-            _hasTitlePress = false;
-            ToggleMaximize();
-            return;
-        }
-
-        _hasTitlePress = true;
-        _lastTitlePressAt = e.Timestamp;
-        _lastTitlePressX = screenX;
-        _lastTitlePressY = screenY;
-        // A zoomed window cannot be moved by its titlebar; calling the native
-        // drag loop here only logs "move completed without beginning" and can
-        // wedge the zoom/drag transition. Keep the press so a second click
-        // still restores the window through the double-click path above.
-        if (_maximized.Value || HostWindow.WindowState != AwAUI.Platform.WindowState.Normal) return;
-        HostWindow.BeginDragMove();
-    }
-
     private void OnWindowStateChanged(AwAUI.UI.Window window)
     {
-        _hasTitlePress = false;
         var maximized = window.IsMaximized;
         if (_maximized.Value != maximized) _maximized.Value = maximized;
     }
 
     private void OnWindowActiveChanged(AwAUI.UI.Window window, bool active)
     {
-        if (!active) _hasTitlePress = false;
         if (_windowActive.Value != active) _windowActive.Value = active;
     }
 
     private void CloseWindow() => HostWindow?.Close();
 
-    private void MinimizeWindow()
-    {
-        if (HostWindow is not null) HostWindow.WindowState = AwAUI.Platform.WindowState.Minimized;
-    }
+    private void MinimizeWindow() => HostWindow?.Minimize();
 
-    private void ToggleMaximize()
-    {
-        if (HostWindow is null) return;
-        var now = Environment.TickCount64;
-        if (now - _lastMaximizeToggleAt < MaximizeToggleGuardMs) return;
-        _lastMaximizeToggleAt = now;
-        var maximize = !_maximized.Value;
-        if (OperatingSystem.IsMacOS()) WindowResizeTracker.MarkInstantResize();
-        HostWindow.WindowState = maximize
-            ? AwAUI.Platform.WindowState.Maximized
-            : AwAUI.Platform.WindowState.Normal;
-        _maximized.Value = maximize;
-    }
+    private void ToggleMaximize() => HostWindow?.ToggleMaximize();
 
     private void Back() => Router.Back();
 }

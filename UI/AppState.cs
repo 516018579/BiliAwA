@@ -28,6 +28,25 @@ public static class AppState
     public static State<bool> Unread { get; } = new(false);
     /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>
     public static State<string> DynamicFilter { get; } = new("all");
+    /// <summary>True while the player page owns the screen (player fullscreen button / F key).</summary>
+    public static State<bool> PlayerFullscreen { get; } = new(false);
+
+    /// <summary>Raised on the UI thread after <see cref="PlayerFullscreen"/> changes.</summary>
+    public static event Action<bool>? PlayerFullscreenChanged;
+
+    /// <summary>
+    /// Enters or leaves the shell-driven player fullscreen. The shell owns the native window
+    /// state so every player page (video and live) shares one window transition.
+    /// </summary>
+    public static void SetPlayerFullscreen(bool on)
+    {
+        Commit(() =>
+        {
+            if (PlayerFullscreen.Value == on) return;
+            PlayerFullscreen.Value = on;
+            PlayerFullscreenChanged?.Invoke(on);
+        });
+    }
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;

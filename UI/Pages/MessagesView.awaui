@@ -926,8 +926,8 @@
     private async Task PickImageAsync()
     {
         if (_active.Value == 0 || _sending.Value || _uploading.Value) return;
-        var picker = HostWindow?.StorageProvider;
-        if (picker is null) { AppState.Toast("当前平台不支持选择图片"); return; }
+        var picker = HostWindow?.Platform.Files;
+        if (picker is null || !picker.IsSupported) { AppState.Toast("当前平台不支持选择图片"); return; }
         AwAUI.Platform.StorageFile? file;
         try
         {

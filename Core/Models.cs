@@ -190,6 +190,8 @@ public sealed class LiveRoom
     public string Cover { get; set; } = "";
     public string Keyframe { get; set; } = "";
     public long Online { get; set; }
+    /// <summary>Watched/viewer count shown in the room's 「看过」 slot (watched_show.num).</summary>
+    public long Watched { get; set; }
     public int LiveStatus { get; set; }
     public string AreaName { get; set; } = "";
     public string Uname { get; set; } = "";

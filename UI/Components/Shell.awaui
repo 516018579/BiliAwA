@@ -1,16 +1,5 @@
-<div class="@AppState.ShellClass" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
+<div class="@(AppState.ShellClass + (AppState.PlayerFullscreen.Value ? " player-fs" : ""))" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
   <div class="backdrop"></div>
-
-  <!-- Borderless resize grips: the window has no native frame, so the shell owns
-       the edge/corner hot zones and hands them to AwAUI's platform resize loop. -->
-  <div class="rz rz-n" @onpointerdown="OnResizeTop"></div>
-  <div class="rz rz-s" @onpointerdown="OnResizeBottom"></div>
-  <div class="rz rz-w" @onpointerdown="OnResizeLeft"></div>
-  <div class="rz rz-e" @onpointerdown="OnResizeRight"></div>
-  <div class="rz rz-nw" @onpointerdown="OnResizeTopLeft"></div>
-  <div class="rz rz-ne" @onpointerdown="OnResizeTopRight"></div>
-  <div class="rz rz-sw" @onpointerdown="OnResizeBottomLeft"></div>
-  <div class="rz rz-se" @onpointerdown="OnResizeBottomRight"></div>
 
   @if (!_popup)
   {
@@ -105,6 +94,12 @@
     private readonly Ref<Element> _stage = new();
     private bool _popup;
     private string _lastKey = "";
+    private IDisposable? _restoreTimer;
+    private int _restoreSeq;
+    private AwAUI.UI.Window? _fullscreenWindow;
+    private AwAUI.Platform.WindowState _fullscreenRestore = AwAUI.Platform.WindowState.Normal;
+    private bool _enteringFullscreen;
+    private long _fullscreenRequestAt;
 
     protected override async void OnMount()
     {
@@ -117,6 +112,12 @@
         _lastKey = _route.Value.Hash;
         Router.Changed += OnRouteChanged;
         AppState.SettingsChanged += OnSettingsChanged;
+        AppState.PlayerFullscreenChanged += OnPlayerFullscreenChanged;
+        if (HostWindow is { } shellWindow)
+        {
+            _fullscreenWindow = shellWindow;
+            shellWindow.StateChanged += OnFullscreenWindowStateChanged;
+        }
 
         try
         {
@@ -132,8 +133,19 @@
     protected override void OnUnmount()
     {
         ScrollMotion.Cancel();
+        _restoreTimer?.Dispose();
+        _restoreTimer = null;
         Router.Changed -= OnRouteChanged;
         AppState.SettingsChanged -= OnSettingsChanged;
+        AppState.PlayerFullscreenChanged -= OnPlayerFullscreenChanged;
+        if (_fullscreenWindow is { } shellWindow)
+        {
+            shellWindow.StateChanged -= OnFullscreenWindowStateChanged;
+            if (shellWindow.WindowState == AwAUI.Platform.WindowState.FullScreen)
+                shellWindow.WindowState = _fullscreenRestore;
+            _fullscreenWindow = null;
+        }
+        AppState.SetPlayerFullscreen(false);
         base.OnUnmount();
     }
 
@@ -146,9 +158,10 @@
         if (IsMounted) Invalidate();
     }
 
-    private async void OnRouteChanged()
+    private void OnRouteChanged()
     {
         ScrollMotion.Cancel();
+        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         if (_stage.Current?.ScrollController is { } ctl)
         {
             _scroll[_lastKey] = ctl.OffsetY;
@@ -157,13 +170,46 @@
         _route.Value = next;
         _popup = next.Get("popup") == "1";
         _lastKey = next.Hash;
-        // restore the remembered offset after the new page lays out
-        await Task.Delay(16);
-        if (_stage.Current?.ScrollController is { } ctl2)
+        if (IsPlayerRoute(next) && _fullscreenWindow is { WindowState: AwAUI.Platform.WindowState.FullScreen }
+            && !AppState.PlayerFullscreen.Value)
         {
-            var y = _scroll.TryGetValue(next.Hash, out var saved) ? saved : 0;
-            ctl2.JumpTo(0, y);
+            AppState.SetPlayerFullscreen(true);
+            PlayerHost.SetFullscreen(true);
         }
+        var seq = ++_restoreSeq;
+        _restoreTimer?.Dispose();
+        _restoreTimer = null;
+        var y = _scroll.TryGetValue(next.Hash, out var saved) ? saved : 0;
+        // The swapped-in page changes the scroll extent; a fixed short delay can
+        // land while the old (shorter) extent still caps the offset at 0.
+        Root?.RequestAfterLayout(() => RestoreScroll(seq, next.Hash, y, 0));
+    }
+
+    private void RestoreScroll(int seq, string hash, double y, int attempt)
+    {
+        if (!IsMounted || seq != _restoreSeq || !string.Equals(_lastKey, hash, StringComparison.Ordinal)) return;
+        _restoreTimer?.Dispose();
+        _restoreTimer = null;
+        if (_stage.Current?.ScrollController is { } ctl)
+        {
+            if (y <= 0.5)
+            {
+                if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
+                return;
+            }
+            if (ctl.MaxOffset.Y + 0.5 >= y)
+            {
+                if (Math.Abs(ctl.OffsetY - y) > 0.5) ctl.JumpTo(0, y);
+                if (Math.Abs(ctl.OffsetY - y) <= 0.5)
+                {
+                    _scroll[hash] = y;
+                    return;
+                }
+            }
+        }
+        if (attempt >= 30) return;
+        _restoreTimer = Root?.Clock?.Schedule(TimeSpan.FromMilliseconds(16),
+            () => RestoreScroll(seq, hash, y, attempt + 1));
     }
 
     private void OnScroll(ScrollEvent e)
@@ -174,6 +220,53 @@
 
     private void OnWheel(WheelEvent e) => ScrollMotion.HandleWheel(e, Root);
 
+    private void OnPlayerFullscreenChanged(bool on)
+    {
+        if (_fullscreenWindow is not { } win) return;
+        if (on)
+        {
+            _fullscreenRestore = win.WindowState == AwAUI.Platform.WindowState.Maximized
+                ? AwAUI.Platform.WindowState.Maximized
+                : AwAUI.Platform.WindowState.Normal;
+            if (win.WindowState == AwAUI.Platform.WindowState.FullScreen) return;
+            _enteringFullscreen = true;
+            _fullscreenRequestAt = Environment.TickCount64;
+            win.WindowState = AwAUI.Platform.WindowState.FullScreen;
+        }
+        else
+        {
+            _enteringFullscreen = false;
+            if (win.WindowState == AwAUI.Platform.WindowState.FullScreen)
+                win.WindowState = _fullscreenRestore;
+            PlayerHost.SetFullscreen(false);
+        }
+    }
+
+    private static bool IsPlayerRoute(Route route) =>
+        route.Name == "video" || (route.Name == "live" && route.Part(1) is not null);
+
+    private void OnFullscreenWindowStateChanged(AwAUI.UI.Window window)
+    {
+        if (window.WindowState == AwAUI.Platform.WindowState.FullScreen)
+        {
+            _enteringFullscreen = false;
+            // Entering the native macOS full screen space from the green button,
+            // double-click or Ctrl+Cmd+F should hand the whole screen to the
+            // player instead of keeping the regular sidebar/rail layout.
+            if (!AppState.PlayerFullscreen.Value && IsPlayerRoute(_route.Value))
+            {
+                AppState.SetPlayerFullscreen(true);
+                PlayerHost.SetFullscreen(true);
+            }
+            return;
+        }
+        if (!AppState.PlayerFullscreen.Value) return;
+        // The OS can leave fullscreen on its own (green button, Cmd+Ctrl+F, Esc).
+        if (_enteringFullscreen && Environment.TickCount64 - _fullscreenRequestAt < 1500) return;
+        AppState.SetPlayerFullscreen(false);
+        PlayerHost.SetFullscreen(false);
+    }
+
     // A press on the AwAUI shell outside the native video dismisses panels opened inside it.
     private static void DismissPlayerPanels()
     {
@@ -181,22 +274,4 @@
         AppState.RequestFloatingPanelsDismiss();
     }
 
-    // window resize grips ---------------------------------------------------
-
-    private void OnResizeTop(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.North);
-    private void OnResizeBottom(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.South);
-    private void OnResizeLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.West);
-    private void OnResizeRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.East);
-    private void OnResizeTopLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.NorthWest);
-    private void OnResizeTopRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.NorthEast);
-    private void OnResizeBottomLeft(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.SouthWest);
-    private void OnResizeBottomRight(PointerEvent e) => Resize(e, AwAUI.Platform.WindowResizeEdge.SouthEast);
-    private void Resize(PointerEvent e, AwAUI.Platform.WindowResizeEdge edge)
-    {
-        if (!e.IsPrimary || e.Button != AwAUI.Platform.PointerButtons.Left) return;
-        if (HostWindow is not { } win) return;
-        // Maximised/minimised windows have no resize loop; the OS owns those states.
-        if (win.WindowState != AwAUI.Platform.WindowState.Normal) return;
-        win.BeginDragResize(edge);
-    }
 }

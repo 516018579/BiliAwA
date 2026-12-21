@@ -18,11 +18,11 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (!SingleInstance.TryAcquire())
+        if (!SingleInstance.TryAcquire(args))
         {
             // A second launch reuses the open window instead of creating another
             // renderer, WebView, media server and background sync loop.
-            SingleInstance.ActivateExisting();
+            SingleInstance.Release();
             return 0;
         }
 
@@ -69,9 +69,7 @@ public static class Program
         bool preferGpu = !forceSoftware;
 
         var builder = AwAppBuilder.Create()
-            .UsePlatformDetect()
             .UseGpuRenderer(preferGpu)
-            .UseDefaultTextEngine()
             .UseWindowOptions(new WindowOptions
             {
                 Title = "BiliAwA",
@@ -79,7 +77,9 @@ public static class Program
                 Size = new Size(1320, 905),
                 MinWidth = 390,
                 MinHeight = 844,
-                Decorations = WindowDecorations.None,
+                // Native AppKit/Win32 window frame with our custom title bar content
+                // extended into it; the OS keeps ownership of the traffic lights/caption.
+                Decorations = WindowDecorations.ExtendClientArea,
                 // Keep the host window opaque. A maximized transparent 5K window
                 // makes WindowServer composite the whole display continuously
                 // (GPU pinned at 100% while idle), so trade the rounded window
@@ -179,7 +179,7 @@ public sealed class BiliApplication : Application
                     Size = new Size(1320, 905),
                     MinWidth = 390,
                     MinHeight = 844,
-                    Decorations = WindowDecorations.None,
+                    Decorations = WindowDecorations.ExtendClientArea,
                     // Opaque on every platform: see the note at UseWindowOptions.
                     TransparentBackground = false,
                     TextAntialiasing = TextAntialiasingMode.Auto,

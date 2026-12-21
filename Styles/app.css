@@ -145,31 +145,6 @@ img {
   overflow: hidden;
 }
 
-/* Borderless resize grips. The window has no native frame to hit, so the shell
-   exposes its own edge/corner hot zones and starts the platform resize loop via
-   Window.BeginDragResize. The right band and the top-right corner stop at the
-   32px caption buttons (top 11px, three 46px buttons) so close/minimise/maximise
-   keep every pixel. The top-left corner stops at 14px: the macOS traffic lights
-   start 16px from the left edge and sit 21px down, so a 30px corner would cover
-   the close button and turn its clicks into window resizes. Corner zones are
-   declared last and win where they overlap an edge. The cursor values are AwAUI
-   CssCursor names. Released AwAUI 0.2.20
-   still maps the diagonal ones to the arrow cursor, so WindowsWindowShape
-   supplies the four corner cursors natively. */
-.rz {
-  position: absolute;
-  z-index: 80;
-}
-
-.rz-n { top: 0; left: 14px; right: 30px; height: 11px; cursor: ns-resize; }
-.rz-s { bottom: 0; left: 30px; right: 30px; height: 12px; cursor: ns-resize; }
-.rz-w { left: 0; top: 30px; bottom: 30px; width: 12px; cursor: ew-resize; }
-.rz-e { right: 0; top: 44px; bottom: 30px; width: 12px; cursor: ew-resize; }
-.rz-nw { top: 0; left: 0; width: 14px; height: 30px; cursor: nwse-resize; }
-.rz-ne { top: 0; right: 0; width: 30px; height: 11px; cursor: nesw-resize; }
-.rz-sw { bottom: 0; left: 0; width: 30px; height: 30px; cursor: nesw-resize; }
-.rz-se { bottom: 0; right: 0; width: 30px; height: 30px; cursor: nwse-resize; }
-
 .titlebar {
   position: relative;
   z-index: 50;
@@ -9307,4 +9282,129 @@ div.confirm-delete .btn.danger:hover {
 
 .home-top-side-cell {
   min-width: 0;
+}
+
+/* ---------- player fullscreen ------------------------------------------- */
+/* Driven by the player's fullscreen button through AppState.PlayerFullscreen.
+   The shell hides its chrome and lets the native player surface fill the window;
+   the window itself is switched to FullScreen by Shell.awaui. */
+
+.shell.player-fs .titlebar,
+.shell.player-fs .sidebar,
+.shell.player-fs .rz {
+  display: none;
+}
+
+.shell.player-fs .body {
+  padding: 0;
+  gap: 0;
+}
+
+.shell.player-fs .main {
+  border: none;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+}
+
+.shell.player-fs .main-scroll {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Client video layout */
+.shell.player-fs .vw-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  display: flex;
+}
+
+.shell.player-fs .vw {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+
+.shell.player-fs .vw-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.shell.player-fs .vw-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.shell.player-fs .vw-side {
+  display: none;
+}
+
+/* Legacy video layout */
+.shell.player-fs .video-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 0;
+}
+
+.shell.player-fs .video-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell.player-fs .video-main > :not(.player),
+.shell.player-fs .video-side {
+  display: none;
+}
+
+/* Live room */
+.shell.player-fs .live-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 0;
+}
+
+.shell.player-fs .live-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell.player-fs .live-head,
+.shell.player-fs .chat-panel {
+  display: none;
+}
+
+.shell.player-fs .vw-stage .player,
+.shell.player-fs .video-main > .player,
+.shell.player-fs .live-main > .player {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0 !important;
 }

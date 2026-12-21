@@ -12,7 +12,7 @@ public static class SystemLauncher
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return;
 
-        var launcher = root?.Launcher;
+        var launcher = root?.Platform.Launcher;
         if (launcher is null || !launcher.CanLaunchUri(uri)) return;
         _ = LaunchAsync(launcher, uri);
     }

@@ -39,6 +39,7 @@ else
     /// </summary>
     private static string s_pendingLoad = "";
     private static string s_pendingSettings = "";
+    private static bool? s_pendingFullscreen;
     private static string s_viewerMessage = "";
     private static bool s_pendingRail = true;
 
@@ -56,6 +57,8 @@ else
     private string _sentLoad = "";
     private string _sentViewer = "";
     private string _sentSettings = "";
+    private bool _hasSentFullscreen;
+    private bool _sentFullscreen;
     private string _sentSurface = "";
     private bool _sentRail;
     private float _w = 846f;
@@ -337,6 +340,12 @@ else
             _sentSettings = s_pendingSettings;
             _ctl.PostWebMessage(s_pendingSettings);
         }
+        if (s_pendingFullscreen is { } fullscreen && (!_hasSentFullscreen || _sentFullscreen != fullscreen))
+        {
+            _hasSentFullscreen = true;
+            _sentFullscreen = fullscreen;
+            _ctl.PostWebMessage("{\"type\":\"cmd\",\"name\":\"fullscreen\",\"value\":" + (fullscreen ? "true" : "false") + "}");
+        }
         // Web messaging starts before the page says ready. Remember the latest count
         // and hand it over on ready (or right after a reload), never waking controls.
         if (s_viewerMessage.Length > 0 && s_viewerMessage != _sentViewer)
@@ -407,6 +416,13 @@ else
     /// <summary>Closes any open quality, speed or danmaku panel on the player page.</summary>
     public static void DismissPlayerPanels() =>
         s_live?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
+
+    /// <summary>Mirrors the shell's fullscreen state back into the player page.</summary>
+    public static void SetFullscreen(bool on)
+    {
+        s_pendingFullscreen = on;
+        s_live?.Pump();
+    }
 
     /// <summary>Sends player-side CDN speed test results back to the mounted page.</summary>
     public static void PushCdnResults(string json) =>

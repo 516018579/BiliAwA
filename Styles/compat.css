@@ -123,10 +123,11 @@
 .sp-go { width:18px; height:22px; padding:0; margin:0; border:none; background:transparent; color:var(--text-2); }
 .sp-go:hover { color:var(--text); }
 
-/* The window is borderless (WindowDecorations.None), so no native traffic lights
-   exist and the 92px reserve left for them in app.css only pushed our own dots
-   inward. Sit them where macOS puts the real ones: 16px from the window edge. */
+/* Extended client area keeps the native frame. macOS owns the traffic lights at
+   the top-left, so reserve their 92px inset before the brand; other platforms
+   start the custom content 16px from the window edge. */
 .titlebar { padding: 0 16px 0 16px; }
+.titlebar-mac { padding-left: 92px; }
 /* Windows reserves the trailing 138px for its three caption buttons. */
 .titlebar-win { padding-right: 138px; }
 

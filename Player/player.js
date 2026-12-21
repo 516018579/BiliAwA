@@ -2159,40 +2159,11 @@
     setTimeout(scheduleLayout, 240);
   }
 
-  /* fullscreen: the WKWebView container may refuse, so failures surface loudly */
-
-  function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
-
-  function enterFullscreen() {
-    var root = document.documentElement;
-    var fn = root.requestFullscreen || root.webkitRequestFullscreen;
-    if (!fn) { fsUnavailable(); return; }
-    var p;
-    try { p = fn.call(root, { navigationUI: 'hide' }); } catch (e) { p = null; }
-    if (!p || typeof p.then !== 'function') {
-      if (!isFullscreen()) fsUnavailable();
-      return;
-    }
-    p.catch(function () { fsUnavailable(); });
-  }
-
-  function exitFullscreen() {
-    var fn = document.exitFullscreen || document.webkitExitFullscreen;
-    if (!fn) return;
-    try {
-      var p = fn.call(document);
-      if (p && typeof p.catch === 'function') p.catch(function () { /* noop */ });
-    } catch (e) { /* noop */ }
-  }
-
-  function fsUnavailable() {
-    toast('无法进入全屏');
-    Bridge.send('toast', { message: '无法进入全屏' });
-  }
-  function toggleFullscreen() { if (isFullscreen()) exitFullscreen(); else enterFullscreen(); }
-
-  function onFullscreenChange() {
-    var on = isFullscreen();
+  /* Fullscreen is owned by the native shell: WKWebView refuses DOM element
+     fullscreen, so the page mirrors the host state and asks the shell to enter
+     or leave its immersive player mode through the bridge. */
+  function setFullscreen(on) {
+    on = !!on;
     if (on === state.fullscreen) return;
     state.fullscreen = on;
     el.stage.classList.toggle('fullscreen-on', on);
@@ -2203,6 +2174,8 @@
     wake();
     setTimeout(scheduleLayout, 200);
   }
+
+  function toggleFullscreen() { setFullscreen(!state.fullscreen); }
 
   /* ---- 9. native messages ----------------------------------------------- */
 
@@ -2433,8 +2406,7 @@
         break;
       case 'cdn-results': handleCdnResults(value); break;
       case 'fullscreen':
-        if (value === false) exitFullscreen();
-        else if (value === true) enterFullscreen();
+        if (typeof value === 'boolean') setFullscreen(value);
         else toggleFullscreen();
         break;
       default: log('unknown cmd', name);
@@ -3666,6 +3638,17 @@
     el.stage.classList.add('idle');
   }
 
+  /* Leaving the picture hides the VOD toolbar at once, even while paused or with the
+     pointer resting on the controls (maybeIdle keeps those awake inside the player). */
+  function hideVodChrome() {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+    hidePreview();
+    hideControlTip();
+    closePops();
+    if (el.volWrap) el.volWrap.classList.remove('open');
+    el.stage.classList.add('idle');
+  }
+
   /* A small reach from the bottom edge reveals the live toolbar. The slightly
      wider release zone (once visible) avoids flicker at the boundary. Controls
      themselves and any popover opened from them also keep it awake, so moving
@@ -4098,6 +4081,11 @@
     hidePreview();
     sendState(true);
     wake();
+    if (!state.isLive) {
+      var rect = el.frame.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+        hideVodChrome();
+    }
   }
 
   function bindSeek() {
@@ -4459,9 +4447,10 @@
       if (state.isLive) syncLiveChrome(e);
       else wake();
     });
-    el.frame.addEventListener('pointerleave', function () {
+    el.frame.addEventListener('pointerleave', function (e) {
       if (!state.seeking) hidePreview();
       if (state.isLive) revealLiveChrome(false);
+      else if (e.pointerType !== 'touch' && !state.seeking) hideVodChrome();
     });
     el.controls.addEventListener('pointermove', wake);
     bindControlTips();
@@ -4500,7 +4489,7 @@
           if (!$('ctx-menu').hidden) hideCtxMenu();
           else if (anyPopoverOpen()) closePops();
           else if (anyToolPanelOpen()) closeToolPanels();
-          else if (isFullscreen()) exitFullscreen();
+          else if (state.fullscreen) setFullscreen(false);
           break;
         default: handled = false;
       }
@@ -4788,9 +4777,6 @@
   }
 
   function bindWindow() {
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(function () { scheduleLayout(); });
       ro.observe(el.frame);

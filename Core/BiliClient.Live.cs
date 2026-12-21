@@ -6,6 +6,18 @@ namespace BiliAwA.Core;
 
 public partial class BiliClient
 {
+    // The recommendation list already carries watched_show.num, the same viewer count the
+    // live socket later pushes as WATCHED_CHANGE.num. Keep it so the chat header can show
+    // the room count immediately instead of 0 while the socket handshake is in flight.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> LiveWatched = new();
+
+    private static void RememberLiveWatched(JsonElement? room)
+    {
+        var id = room.Long("roomid");
+        var num = room.Prop("watched_show").Long("num");
+        if (id > 0 && num > 0) LiveWatched[id] = num;
+    }
+
     // -----------------------------------------------------------------------
     // Live rooms (REST)
     // -----------------------------------------------------------------------
@@ -21,6 +33,7 @@ public partial class BiliClient
         foreach (var it in data.Items())
         {
             var e = (JsonElement?)it;
+            RememberLiveWatched(e);
             var cover = e.Str("user_cover");
             if (cover.Length == 0) cover = e.Str("system_cover");
             result.Items.Add(new VideoCard
@@ -56,6 +69,7 @@ public partial class BiliClient
             Cover = J.AbsUrl(data.Str("user_cover")),
             Keyframe = J.AbsUrl(data.Str("keyframe")),
             Online = data.Long("online"),
+            Watched = LiveWatched.TryGetValue(data.Long("room_id"), out var watched) ? watched : 0,
             LiveStatus = data.Int("live_status"),
             AreaName = data.Str("area_name"),
             Uid = data.Long("uid"),
@@ -320,6 +334,7 @@ public partial class BiliClient
         foreach (var it in items)
         {
             var e = (JsonElement?)it;
+            RememberLiveWatched(e);
             var cover = e.Str("cover");
             if (cover.Length == 0) cover = e.Str("user_cover");
             result.Items.Add(new VideoCard

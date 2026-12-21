@@ -59,7 +59,7 @@ else
 
     @if (_roomId > 0)
     {
-      <LiveChatPanel />
+      <LiveChatPanel Watched="@(_room.Value?.Watched ?? 0)" />
     }
 
     <DanmakuSettingsModal Open="@_dmOpen.Value" Live="@true" OnClose="CloseDanmakuPanel" />
@@ -112,6 +112,7 @@ else
     {
         Router.Changed -= OnRouteChanged;
         AppServices.LiveMessage -= OnLiveMessage;
+        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         _danmakuTimer?.Dispose();
         _danmakuTimer = null;
         lock (_danmakuMu)
@@ -132,6 +133,7 @@ else
     {
         var next = RoomIdFromRoute();
         if (next == _roomId) return;
+        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         _roomId = next;
         _room.Value = null;
         _play.Value = null;
@@ -455,15 +457,8 @@ else
             switch (typeEl.GetString() ?? "")
             {
                 case "fullscreen-change":
-                    {
-                        if (HostWindow is not { } win) break;
-                        var on = root.TryGetProperty("value", out var v)
-                                 && v.ValueKind == System.Text.Json.JsonValueKind.True;
-                        if (on && win.WindowState != AwAUI.Platform.WindowState.Maximized)
-                            win.WindowState = AwAUI.Platform.WindowState.Maximized;
-                        else if (!on && win.WindowState == AwAUI.Platform.WindowState.Maximized)
-                            win.WindowState = AwAUI.Platform.WindowState.Normal;
-                    }
+                    AppState.SetPlayerFullscreen(
+                        root.TryGetProperty("value", out var fsv) && fsv.ValueKind == System.Text.Json.JsonValueKind.True);
                     break;
                 case "open-danmaku-settings":
                     if (AppState.Settings.Value.DanmakuPopup) _dmOpen.Value = true;

@@ -1857,7 +1857,8 @@ body.theater .stage .frame {
 body.theater .frame-ring { box-shadow: none; }
 
 .stage:fullscreen .frame,
-.stage:-webkit-full-screen .frame {
+.stage:-webkit-full-screen .frame,
+.stage.fullscreen-on .frame {
   border-radius: 0;
   box-shadow: none;
   height: 100vh;
@@ -1866,6 +1867,7 @@ body.theater .frame-ring { box-shadow: none; }
 
 .stage:fullscreen { width: 100vw; }
 .stage:-webkit-full-screen { width: 100vw; }
+.stage.fullscreen-on .frame-ring { box-shadow: none; }
 
 /* ------------------------------------------------------------------ compact */
 

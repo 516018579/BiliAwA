@@ -4,9 +4,9 @@
       <Icon Document="@Icons.Get("Radio")" Size="13px" />
       <text>弹幕</text>
     </span>
-    <span class="online">
+    <span class="online" title="直播间人数" aria-label="@($"直播间人数 {RoomViewerText}")">
       <Icon Document="@Icons.Get("Users")" Size="12px" />
-      <text>@Fmt.Count(_online.Value)</text>
+      <text>@RoomViewerText</text>
     </span>
   </div>
   <div class="chat-list" @ref="_list">
@@ -96,6 +96,9 @@
 @code {
     // Port of the ChatPanel inside BiliGo src/pages/Live.tsx: socket lines capped at 240,
     // sticky-follow scrolling, superchat blocks and the danmaku composer.
+    /// <summary>Initial viewer count seeded from the room list until the socket pushes updates.</summary>
+    public long Watched { get; set; }
+
     private const int MaxChat = 240;
     private const int MaxDraft = 20;
 
@@ -118,6 +121,14 @@
 
     private readonly State<List<Line>> _lines = new(new List<Line>());
     private readonly State<long> _online = new(0);
+    private string RoomViewerText
+    {
+        get
+        {
+            var viewers = _online.Value > 0 ? _online.Value : Watched;
+            return viewers > 0 ? Fmt.Count(viewers) : "—";
+        }
+    }
     private readonly State<string> _draft = new("");
     private readonly State<bool> _sending = new(false);
 

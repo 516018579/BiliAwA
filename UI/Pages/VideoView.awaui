@@ -278,6 +278,7 @@ else
     {
         Router.Changed -= OnRoute;
         AppState.MainScrolled -= OnMainScrolled;
+        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
         Flush();
@@ -288,6 +289,7 @@ else
     {
         if (Router.Current.Value.Name != "video") return;
         if (Router.Current.Value.Part(1) == _bvid) return;
+        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
         _cts = null;
@@ -850,7 +852,6 @@ else
                     }
                     break;
                 case "theater-change":
-                case "fullscreen-change":
                     if (root.TryGetProperty("value", out var vEl) && vEl.ValueKind == JsonValueKind.True)
                     {
                         if (HostWindow.WindowState != AwAUI.Platform.WindowState.Maximized)
@@ -861,6 +862,10 @@ else
                         if (HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized)
                             HostWindow.WindowState = AwAUI.Platform.WindowState.Normal;
                     }
+                    break;
+                case "fullscreen-change":
+                    AppState.SetPlayerFullscreen(
+                        root.TryGetProperty("value", out var fsEl) && fsEl.ValueKind == JsonValueKind.True);
                     break;
                 case "open-danmaku-settings":
                     Router.Navigate("/settings?tab=danmaku");
