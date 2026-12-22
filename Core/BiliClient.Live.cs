@@ -462,6 +462,7 @@ public partial class BiliClient
             GiftNum = d.Int("gift_num"),
             GiftId = d.Long("gift_id"),
             GiftPrice = d.Long("gift_price"),
+            Joined = d.Int("status") == 2,
         };
         // Anchor/Check lists every accepted danmu in danmu_new; WS START only carries danmu.
         foreach (var it in d.Arr("danmu_new"))
@@ -503,10 +504,12 @@ public partial class BiliClient
         }
         // Anchor/Check keeps status=1 after the draw and reports time=0 (with award_users
         // filled in), so status==2 alone is not enough to detect an expired lottery.
-        // A present, non-positive remaining time with no end_time means it is over; a
-        // payload that carries neither field still falls back to "进行中".
+        // For a signed-in request `status` is per user (2 = the account already joined),
+        // while `lot_status` is the event state (2 = drawn/ended). A present, non-positive
+        // remaining time with no end_time also means it is over; a payload that carries
+        // neither field still falls back to "进行中".
         var expired = timeProp is not null && time <= 0 && endProp is null;
-        lot.Ended = d.Int("status") == 2 || expired ||
+        lot.Ended = d.Int("lot_status") == 2 || expired ||
             (lot.EndsAt != default && lot.EndsAt <= now);
         return lot;
     }

@@ -19,7 +19,7 @@ else
       @if (_play.Value != null)
       {
         <div class="@(Rounded ? "player" : "player flat-corners")">
-          <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" LiveRoom="@true" CornerRadius="@PlayerRadius" />
+          <PlayerHost Message="@OnPlayerMessage" LiveRoom="@true" CornerRadius="@PlayerRadius" />
         </div>
       }
       else
@@ -76,6 +76,10 @@ else
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     // Port of BiliGo src/pages/Live.tsx. The stream itself plays in the shared WebView2
     // player (Player/player.html, isLive mode). The socket drives both the chat transcript
     // (LiveChatPanel) and the danmaku canvas over the video (PlayerHost.PushLiveDanmaku).
@@ -111,6 +115,7 @@ else
     private Timer? _danmakuTimer;
     private long _qn = 10000;
     private bool _refreshing;
+    private long _autoJoinTriedId;
 
     private bool Rounded => AppState.Settings.Value.Player.RoundedCorners;
     private float PlayerRadius => Rounded ? 24f : 0f;
@@ -119,7 +124,8 @@ else
     protected override void OnMount()
     {
         base.OnMount();
-        Router.Changed += OnRouteChanged;
+        _windowCtx = Ctx;
+        Ctx.Route.Changed += OnRouteChanged;
         var roomId = RoomIdFromRoute();
         if (roomId <= 0) return;
         _roomId = roomId;
@@ -127,15 +133,16 @@ else
         AppServices.LiveMessage += OnLiveMessage;
         _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
         _lotteryTimer = new Timer(_ => TickLottery(), null, 500, 500);
-        PlayerHost.ClearPendingLoad();
+        Ctx.Player.ClearPendingLoad();
+        _qn = RememberedQuality();
         _ = LoadAsync(roomId);
     }
 
     protected override void OnUnmount()
     {
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         AppServices.LiveMessage -= OnLiveMessage;
-        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
+        if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         _danmakuTimer?.Dispose();
         _danmakuTimer = null;
         _lotteryTimer?.Dispose();
@@ -152,9 +159,9 @@ else
         base.OnUnmount();
     }
 
-    private static long RoomIdFromRoute()
+    private long RoomIdFromRoute()
     {
-        var part = Router.Current.Value.Part(1);
+        var part = Ctx.Route.Current.Value.Part(1);
         return long.TryParse(part, out var id) ? id : 0;
     }
 
@@ -162,7 +169,8 @@ else
     {
         var next = RoomIdFromRoute();
         if (next == _roomId) return;
-        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
+        if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
+        LiveLotteryFilter.Clear(_roomId);
         _roomId = next;
         _room.Value = null;
         _play.Value = null;
@@ -173,8 +181,8 @@ else
         _online.Value = -1;
         ResetLottery();
         _loadJson = "";
-        PlayerHost.ClearPendingLoad();
-        _qn = 10000;
+        Ctx.Player.ClearPendingLoad();
+        _qn = RememberedQuality();
         lock (_danmakuMu)
         {
             _danmakuPending.Clear();
@@ -204,6 +212,8 @@ else
         // Ordinary chat (text, picture stickers and inline emote tokens) flies over the video;
         // other notices stay in the chat list.
         if (msg.Kind != "chat" || string.IsNullOrEmpty(msg.Text)) return;
+        // Hide the repeated text danmaku required by a running 天选 when enabled.
+        if (LiveLotteryFilter.ShouldBlock(_roomId, msg)) return;
         lock (_danmakuMu)
         {
             if (_danmakuPending.Count >= MaxPendingDanmaku) _danmakuPending.Dequeue();
@@ -230,13 +240,16 @@ else
                 var same = _lottery.Value?.Id == incoming.Id;
                 if (!same)
                 {
-                    _lotteryJoined = false;
+                    _lotteryJoined = incoming.Id == AppState.Settings.Value.Live.LastJoinedLotteryId;
                     _lotteryBusy = false;
                 }
                 _lottery.Value = incoming;
-                _lotteryOpen = true;
+                LiveLotteryFilter.Update(_roomId, incoming);
+                // With auto-join on the lottery is handled silently in the background:
+                // no participation popup (the footer chip still shows the countdown).
+                _lotteryOpen = !AutoJoinActive && !_lotteryJoined;
                 _lotteryAwardAt = default;
-                PushLotteryToPlayer(incoming, open: true, joined: _lotteryJoined, busy: _lotteryBusy);
+                PushLotteryToPlayer(incoming, open: _lotteryOpen, joined: _lotteryJoined, busy: _lotteryBusy);
                 break;
             }
             case "lottery-end":
@@ -244,6 +257,7 @@ else
                 if (_lottery.Value is not { } current || current.Id != incoming.Id) return;
                 current.Ended = true;
                 Invalidate();
+                LiveLotteryFilter.Update(_roomId, current);
                 PushLotteryToPlayer(current, _lotteryOpen, _lotteryJoined, _lotteryBusy);
                 break;
             }
@@ -257,6 +271,7 @@ else
                     _lotteryBusy = false;
                     _lotteryAwardAt = DateTimeOffset.UtcNow;
                     _lotteryOpen = true;
+                    LiveLotteryFilter.Update(_roomId, incoming);
                     PushLotteryToPlayer(incoming, open: true, joined: false, busy: false);
                 }
                 else
@@ -271,6 +286,7 @@ else
                     _lotteryAwardAt = DateTimeOffset.UtcNow;
                     _lotteryOpen = true;
                     Invalidate();
+                    LiveLotteryFilter.Update(_roomId, current);
                     PushLotteryToPlayer(current, open: true, joined: _lotteryJoined, busy: false);
                 }
                 break;
@@ -280,13 +296,15 @@ else
 
     private void ResetLottery()
     {
+        LiveLotteryFilter.Clear(_roomId);
+        _autoJoinTriedId = 0;
         _lottery.Value = null;
         _lotteryJoined = false;
         _lotteryBusy = false;
         _lotteryJoining = false;
         _lotteryOpen = false;
         _lotteryAwardAt = default;
-        PlayerHost.PushLiveLottery("{\"active\":false}");
+        Ctx.Player.PushLiveLottery("{\"active\":false}");
     }
 
     private void DismissLottery() => ResetLottery();
@@ -340,7 +358,7 @@ else
             winnerCount = lot.Winners.Count,
             iWon = LotteryIWon(lot),
         };
-        PlayerHost.PushLiveLottery(System.Text.Json.JsonSerializer.Serialize(payload));
+        Ctx.Player.PushLiveLottery(System.Text.Json.JsonSerializer.Serialize(payload));
     }
 
     /// <summary>
@@ -358,6 +376,7 @@ else
         if (!IsMounted) return;
         var lot = _lottery.Value;
         if (lot is null) return;
+        MaybeAutoJoinLottery();
         if (lot.Awarded && _lotteryAwardAt != default &&
             DateTimeOffset.UtcNow - _lotteryAwardAt >= TimeSpan.FromSeconds(3))
         {
@@ -375,22 +394,25 @@ else
         Invalidate();
     }
 
-    private async Task LoadLotteryAsync(long roomId)
+    private async Task LoadLotteryAsync(long roomId, long checkId)
     {
         try
         {
-            var checkId = _room.Value?.RoomId ?? 0;
             if (checkId <= 0) checkId = roomId;
             var found = await AppServices.Bili.LiveLotteryCheck(checkId);
             if (!IsMounted || _roomId != roomId || found is null) return;
             if (_lottery.Value is { } existing &&
                 (existing.Id == found.Id || (!existing.Ended && !existing.Awarded))) return;
             _lottery.Value = found;
-            _lotteryJoined = false;
+            LiveLotteryFilter.Update(_roomId, found);
+            _lotteryJoined = found.Joined || found.Id == AppState.Settings.Value.Live.LastJoinedLotteryId;
             _lotteryBusy = false;
-            _lotteryOpen = true;
+            // A lottery this device already joined reuses the post-join state: footer
+            // countdown only. While auto-join is on the lottery is handled silently in
+            // the background, without the participation popup.
+            _lotteryOpen = !_lotteryJoined && !AutoJoinActive;
             _lotteryAwardAt = default;
-            PushLotteryToPlayer(found, open: true, joined: false, busy: false);
+            PushLotteryToPlayer(found, open: _lotteryOpen, joined: _lotteryJoined, busy: false);
         }
         catch
         {
@@ -398,7 +420,7 @@ else
         }
     }
 
-    private async Task JoinLotteryAsync(LiveLottery lot)
+    private async Task JoinLotteryAsync(LiveLottery lot, bool auto = false)
     {
         if (_lotteryJoining || _lotteryBusy) return;
         if (!AppState.Auth.Value.LoggedIn)
@@ -421,7 +443,10 @@ else
             open = false;
             _lotteryJoined = true;
             _lotteryOpen = false;
-            AppState.Toast("参与成功");
+            if (AppState.Settings.Value.Live.LastJoinedLotteryId != lot.Id)
+                _ = AppState.UpdateSettingsJsonAsync("{\"live\":{\"lastJoinedLotteryId\":" + lot.Id + "}}");
+            // Auto-join is meant to be silent; only a manual click reports success.
+            if (!auto) AppState.Toast("参与成功");
         }
         catch (Exception ex)
         {
@@ -547,7 +572,7 @@ else
             json.Append('}');
         }
         json.Append(']');
-        PlayerHost.PushLiveDanmaku(json.ToString());
+        Ctx.Player.PushLiveDanmaku(json.ToString());
     }
 
     private void FlushSuperChat()
@@ -585,7 +610,7 @@ else
             json.Append('}');
         }
         json.Append(']');
-        PlayerHost.PushLiveSuperChat(json.ToString());
+        Ctx.Player.PushLiveSuperChat(json.ToString());
     }
 
     // Only provider pictures already validated by the socket parser are sent to the player.
@@ -614,13 +639,16 @@ else
         if (_roomId != roomId) return;
 
         _room.Value = room;
-        _ = LoadLotteryAsync(roomId);
+        // AwAUI State writes are asynchronous: reading _room.Value right after the
+        // assignment above still yields null, and the short room id (e.g. 999) makes
+        // Anchor/Check return no running lottery. Use the fetched real room_id directly.
+        _ = LoadLotteryAsync(roomId, room?.RoomId ?? roomId);
         if (room is { Uid: > 0 }) StartOnlinePoll(roomId);
         if (play is null) return;
         // The payload has to exist before _play flips, because that is the render that mounts
         // PlayerHost; a later assignment would never reach the freshly created player.
         _loadJson = LivePayload.Build(play, room, roomId, AppState.Settings.Value);
-        PlayerHost.SetLoad(_loadJson);
+        Ctx.Player.SetLoad(_loadJson);
         _play.Value = play;
     }
 
@@ -697,13 +725,13 @@ else
         if (_roomId <= 0) return;
         _play.Value = null;
         _loadJson = "";
-        PlayerHost.ClearPendingLoad();
+        Ctx.Player.ClearPendingLoad();
         _error.Value = "";
         try
         {
             var play = await AppServices.Bili.LivePlay(_roomId, _qn);
             _loadJson = LivePayload.Build(play, _room.Value, _roomId, AppState.Settings.Value);
-            PlayerHost.SetLoad(_loadJson);
+            Ctx.Player.SetLoad(_loadJson);
             _play.Value = play;
         }
         catch (Exception ex)
@@ -736,7 +764,7 @@ else
             // Refresh only the live stream: keep the mounted player page and hand it
             // the freshly resolved stream (quiet swaps the media source in place).
             _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value, quiet: true);
-            PlayerHost.SetLoad(_loadJson);
+            Ctx.Player.SetLoad(_loadJson);
             _play.Value = play;
             AppState.Toast("直播流已刷新");
         }
@@ -758,8 +786,10 @@ else
             var play = await AppServices.Bili.LivePlay(roomId, qn);
             if (_roomId != roomId || _qn != qn) return;
             _qn = play.Qn > 0 ? play.Qn : qn;
+            if (AppState.Settings.Value.Live.RememberQuality)
+                _ = AppState.UpdateSettingsJsonAsync("{\"live\":{\"quality\":" + _qn + "}}");
             _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value);
-            PlayerHost.SetLoad(_loadJson);
+            Ctx.Player.SetLoad(_loadJson);
             _play.Value = play;
         }
         catch (Exception ex)
@@ -770,12 +800,12 @@ else
             if (previousPlay is not null)
             {
                 _loadJson = LivePayload.Build(previousPlay, _room.Value, roomId, AppState.Settings.Value);
-                PlayerHost.SetLoad(_loadJson);
+                Ctx.Player.SetLoad(_loadJson);
             }
         }
     }
 
-    private static void BackToHub() => Router.Navigate("/live");
+    private void BackToHub() => Ctx.Route.Navigate("/live");
 
     private void OpenWeb()
     {
@@ -794,12 +824,16 @@ else
             switch (typeEl.GetString() ?? "")
             {
                 case "fullscreen-change":
-                    AppState.SetPlayerFullscreen(
+                    Ctx.SetPlayerFullscreen(
                         root.TryGetProperty("value", out var fsv) && fsv.ValueKind == System.Text.Json.JsonValueKind.True);
+                    break;
+                case "theater-change":
+                    Ctx.SetPlayerTheater(root.TryGetProperty("value", out var thEl)
+                        && thEl.ValueKind == System.Text.Json.JsonValueKind.True);
                     break;
                 case "open-danmaku-settings":
                     if (AppState.Settings.Value.DanmakuPopup) _dmOpen.Value = true;
-                    else Router.Navigate("/settings?tab=live-danmaku");
+                    else Ctx.Route.Navigate("/settings?tab=live-danmaku");
                     break;
                 case "danmaku-settings":
                     if (root.TryGetProperty("settings", out var ds))
@@ -855,5 +889,27 @@ else
     private void CloseDanmakuPanel()
     {
         _dmOpen.Value = false;
+    }
+
+    private static long RememberedQuality()
+    {
+        var live = AppState.Settings.Value.Live;
+        return live.RememberQuality && live.Quality > 0 ? live.Quality : 10000;
+    }
+
+    /// <summary>Auto-join only applies while the setting is on and the account is signed in.</summary>
+    private static bool AutoJoinActive =>
+        AppState.Settings.Value.Live.AutoJoinLottery && AppState.Auth.Value.LoggedIn;
+
+    private void MaybeAutoJoinLottery()
+    {
+        if (!AppState.Settings.Value.Live.AutoJoinLottery) return;
+        if (_lottery.Value is not { } lot || _autoJoinTriedId == lot.Id) return;
+        if (_lotteryJoined || _lotteryJoining || _lotteryBusy) return;
+        if (LotteryExpired(lot) || lot.Awarded) return;
+        if (!AppState.Auth.Value.LoggedIn) return;
+        // One silent attempt per lottery; a failure is toasted once and not retried every tick.
+        _autoJoinTriedId = lot.Id;
+        _ = JoinLotteryAsync(lot, auto: true);
     }
 }

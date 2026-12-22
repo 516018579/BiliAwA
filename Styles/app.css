@@ -2546,6 +2546,11 @@ img {
   background: var(--panel-2);
 }
 
+/* Live rooms only show the loading ring and caption, not an opaque panel over the stage. */
+.live-main > .player.player-loading {
+  background: transparent;
+}
+
 .video-head {
   padding: 18px 2px 4px;
 }
@@ -3144,6 +3149,17 @@ img {
 
 .settings-body {
   min-width: 0;
+}
+
+/* 弹幕设置: video and live danmaku share one page, split by these tabs. */
+.dm-settings-tabs {
+  display: flex;
+  margin-bottom: 16px;
+}
+
+.dm-settings-tabs .seg .btn-el {
+  height: 28px;
+  padding: 0 14px;
 }
 
 .accent-row {
@@ -5467,12 +5483,6 @@ img {
   align-self: stretch;
 }
 
-.vw-info-actions .ve-coin-tray {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-}
-
 /* Client info tab: views, danmaku and the full publish timestamp sit between
    the title and the like/coin/favourite toolbar. */
 .vw-info-meta {
@@ -5546,6 +5556,9 @@ img {
 
 /* popup windows hide the sidebar and the brand to save room */
 .popup-shell .titlebar {
+  /* The detached player window has no brand, tabs, search or back button: a compact
+     titlebar still leaves room for the macOS traffic lights and drag region. */
+  height: 24px;
   padding-left: 16px;
 }
 
@@ -5557,8 +5570,11 @@ img {
   padding-bottom: 10px;
 }
 
-.popup-shell .main-scroll {
-  padding-bottom: 40px;
+/* Keep the sticky rail in the web layout flush with the bottom of the shorter popup
+   window (titlebar 24px + body 10px + main borders 2px + scroller top margin 20px). */
+.popup-shell .video-side {
+  height: calc(100vh - 56px);
+  max-height: calc(100vh - 56px);
 }
 
 /* ---------- round 17: feeds, cinema, tile hover ---------- */
@@ -9421,7 +9437,20 @@ div.confirm-delete .btn.danger:hover {
 @keyframes ve-spin { to { transform: rotate(360deg); } }
 
 .ve-tray { position: absolute; top: calc(100% + 8px); right: 0; z-index: 45; display: flex; flex-direction: column; gap: 11px; width: min(560px, calc(100vw - 140px)); max-width: 560px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); transform-origin: top right; animation: ve-tray-in .18s ease-out; }
-.ve-coin-tray { width: min(350px, calc(100vw - 140px)); }
+/* Coin chooser: the same right-edge side flight as the favorite chooser. It lives in
+   the overlay root so the collection cards in the right rail can never cover it. */
+.ve-coin-layer { position: fixed; top: 0; right: 24px; bottom: 0; z-index: 220; display: flex; align-items: center; justify-content: flex-end; width: min(316px, calc(100vw - 48px)); padding: 0; box-sizing: border-box; }
+.ve-coin-backdrop { position: absolute; inset: 0; background: transparent; }
+/* Opaque surfaces: the portal paints above the page and native player, so no underlying card/text may bleed through. */
+.ve-coin-tray { position: relative; top: auto; right: auto; z-index: 1; width: 100%; max-width: none; min-width: 0; max-height: calc(100vh - 48px); gap: 12px; padding: 16px 16px 15px; border-radius: 18px; border: 1px solid var(--line-strong); background: #181923; box-shadow: 0 24px 68px rgba(3, 6, 16, .38), 0 4px 14px rgba(3, 6, 16, .16); transform-origin: right center; animation: ve-fav-pop .2s var(--ease) both; overflow-y: auto; overscroll-behavior: contain; }
+.theme-light .ve-coin-tray { background: #ffffff; border-color: var(--line-strong); box-shadow: 0 28px 80px rgba(20, 24, 40, .24), 0 4px 14px rgba(20, 24, 40, .12); }
+.ve-coin-tray .ve-tray-head { min-height: 0; }
+.ve-coin-tray .ve-tray-close { flex: none; width: 28px; height: 28px; border: 1px solid transparent; }
+.ve-coin-tray .ve-tray-foot { flex-wrap: nowrap; }
+.ve-coin-tray .ve-tray-foot .btn.small { height: 32px; min-width: 68px; padding: 0 14px; border-radius: 9px; }
+.ve-coin-tray .ve-tray-foot .btn.primary:not(:disabled) { color: #fff; background: linear-gradient(120deg, #f15a8c, #fb7299); border-color: transparent; text-shadow: 0 1px 1px rgba(123, 20, 53, .22); }
+.ve-coin-tray .ve-tray-foot .btn.primary:not(:disabled):hover { color: #fff; background: linear-gradient(120deg, #ea4d82, #ff85aa); }
+.ve-coin-tray .ve-tray-foot .btn:disabled { opacity: 1; color: var(--text-3); background: rgba(128, 128, 144, .11); border-color: var(--line); box-shadow: none; text-shadow: none; }
 @keyframes ve-tray-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 .ve-tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
 .ve-tray-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
@@ -9487,8 +9516,8 @@ div.confirm-delete .btn.danger:hover {
 .ve-fav-tray .ve-tray-foot .btn:disabled { opacity: 1; color: var(--text-3); background: rgba(128, 128, 144, .11); border-color: var(--line); box-shadow: none; text-shadow: none; }
 @keyframes ve-fav-pop { from { opacity: 0; transform: translateX(16px) scale(.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
 @media (max-width: 520px) {
-  .ve-fav-layer { right: 12px; width: min(316px, calc(100vw - 24px)); padding: 0; }
-  .ve-fav-tray { max-height: calc(100vh - 24px); padding: 15px 14px 13px; border-radius: 16px; }
+  .ve-fav-layer, .ve-coin-layer { right: 12px; width: min(316px, calc(100vw - 24px)); padding: 0; }
+  .ve-fav-tray, .ve-coin-tray { max-height: calc(100vh - 24px); padding: 15px 14px 13px; border-radius: 16px; }
   .ve-fav-tray .ve-folders { max-height: min(620px, calc(100vh - 190px)); }
 }
 
@@ -9658,6 +9687,125 @@ div.confirm-delete .btn.danger:hover {
 .shell.player-fs .vw-stage .player,
 .shell.player-fs .video-main > .player,
 .shell.player-fs .live-main > .player {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0 !important;
+}
+
+/* ---------- player theater (in-page maximize) --------------------------- */
+/* Driven by the player's theater button. Unlike player-fs the shell chrome and the
+   native window state stay untouched; the player fills the current page's content
+   area (sidebar/titlebar remain visible). */
+
+.shell.player-theater .body {
+  padding: 0;
+  gap: 0;
+}
+
+.shell.player-theater .main {
+  border: none;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+}
+
+.shell.player-theater .main-scroll:has(> .vw-page),
+.shell.player-theater .main-scroll:has(> .live-page) {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell.player-theater .vw-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  display: flex;
+}
+
+.shell.player-theater .vw {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+
+.shell.player-theater .vw-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.shell.player-theater .vw-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.shell.player-theater .vw-side {
+  display: none;
+}
+
+/* Legacy web layout */
+.shell.player-theater .video-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 0;
+}
+
+.shell.player-theater .video-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell.player-theater .video-main > :not(.player),
+.shell.player-theater .video-side {
+  display: none;
+}
+
+/* Live room */
+.shell.player-theater .live-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 0;
+}
+
+.shell.player-theater .live-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell.player-theater .live-head,
+.shell.player-theater .chat-panel {
+  display: none;
+}
+
+.shell.player-theater .vw-stage .player,
+.shell.player-theater .video-main > .player,
+.shell.player-theater .live-main > .player {
   flex: 1 1 auto;
   width: 100%;
   height: 100%;

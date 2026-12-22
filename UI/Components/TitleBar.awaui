@@ -14,7 +14,7 @@
   </div>
 
   <div class="@(_searching.Value ? "tb-back sb-hide" : "tb-back")">
-    @if (Router.Current.Value.Name == "video" || Router.Current.Value.Name == "space" || (Router.Current.Value.Name == "live" && Router.Current.Value.Part(1) is not null))
+    @if (!Ctx.Route.IsPopup && (Ctx.Route.Current.Value.Name == "video" || Ctx.Route.Current.Value.Name == "space" || (Ctx.Route.Current.Value.Name == "live" && Ctx.Route.Current.Value.Part(1) is not null)))
     {
       <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" data-window-region="client" @onclick="@(() => Back())">
         <Icon Document="@Icons.Get("ArrowLeft")" Size="15px" />
@@ -24,11 +24,11 @@
 
   <div class="@(_searching.Value ? "tb-slot tb-slot-anim on sb-hide" : "tb-slot tb-slot-anim on")">
     <div class="tb-host" data-window-region="client">
-      @if (Router.Current.Value.Name == "home")
+      @if (Ctx.Route.Current.Value.Name == "home")
       {
         <Tabs Items="@_tabs" Value="@HomeTab" Changed="OnHomeTab" />
       }
-      @if (Router.Current.Value.Name == "dynamic")
+      @if (Ctx.Route.Current.Value.Name == "dynamic")
       {
         <div class="seg" data-window-region="client">
           @foreach (var (key, label) in _filters)
@@ -37,7 +37,7 @@
           }
         </div>
       }
-      @if (Router.Current.Value.Name == "mine" && AppState.Auth.Value.LoggedIn)
+      @if (Ctx.Route.Current.Value.Name == "mine" && AppState.Auth.Value.LoggedIn)
       {
         <div class="seg mine-tabs" data-window-region="client">
           @foreach (var (key, label, icon) in MineTabs)
@@ -66,6 +66,8 @@
     <div class="tb-host"></div>
   </div>
 
+  @if (!Ctx.Route.IsPopup)
+  {
   <div class="@(_searching.Value ? "search-box sb-open" : "search-box")" style="@SearchBoxStyle()" data-window-region="client" @onpointerdown="@(e => e.StopPropagation())">
     <div class="@(_searching.Value ? "search-pill sp-big" : "search-pill")" style="@SearchPillStyle()">
       <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
@@ -161,6 +163,7 @@
          its veil: clicking anywhere outside the search box retracts it. -->
     <div class="search-dismiss" data-window-region="client" @onpointerdown="DismissSearchLayer"></div>
   }
+  }
 
   @if (UseWindowsChrome)
   {
@@ -187,6 +190,10 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     // types from AwAUI.Platform (WindowState) are referenced fully qualified below
     // ReSharper disable once UnusedMember.Local
     // window chrome
@@ -258,15 +265,15 @@
     private readonly Tabs.Item[] _tabs = HomeTabs
         .Select(t => new Tabs.Item { Key = t.Key, Label = t.Label, Icon = t.Icon })
         .ToArray();
-    private string HomeTab => Router.Current.Value.Get("tab") ?? "recommend";
+    private string HomeTab => Ctx.Route.Current.Value.Get("tab") ?? "recommend";
 
     // Playback pages keep the search box usable but skip the history/hot dropdown:
     // it would cover the native player and force a snapshot handoff.
-    private static bool SearchPopSuppressed
+    private bool SearchPopSuppressed
     {
         get
         {
-            var route = Router.Current.Value;
+            var route = Ctx.Route.Current.Value;
             return route.Name == "video" || (route.Name == "live" && route.Part(1) is not null);
         }
     }
@@ -274,10 +281,11 @@
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _picks.Value = LoadHistory();
         _searching.Value = _open.Value;
         _searchExpanded.Value = _open.Value;
-        _lastRouteName = Router.Current.Value.Name;
+        _lastRouteName = Ctx.Route.Current.Value.Name;
         if (HostWindow is { } hostWindow)
         {
             _lightWindow = hostWindow;
@@ -290,7 +298,7 @@
             hostWindow.StateChanged += OnWindowStateChanged;
             MacWindowAnimation.DisableZoomAnimation(hostWindow);
         }
-        Router.Changed += OnRouteChanged;
+        Ctx.Route.Changed += OnRouteChanged;
         AppState.SearchDismissRequested += OnSearchDismissRequested;
         Root.Input.PreviewKeyDown += OnPreviewKey;
         if (Root is { } layoutRoot)
@@ -312,7 +320,7 @@
             captionWindow.StateChanged -= OnWindowStateChanged;
             _captionWindow = null;
         }
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         AppState.SearchDismissRequested -= OnSearchDismissRequested;
         Root.Input.PreviewKeyDown -= OnPreviewKey;
         if (Root is { } layoutRoot) layoutRoot.LayoutCompleted -= OnLayoutCompleted;
@@ -330,7 +338,7 @@
         // Ctrl+Cmd+F is the system Enter Full Screen shortcut; only Cmd+F opens search.
         var systemFullScreenChord = OperatingSystem.IsMacOS()
             && e.Modifiers.HasFlag(AwAUI.Platform.KeyModifiers.Control);
-        if (e.HasPrimaryModifier && !systemFullScreenChord
+        if (e.HasPrimaryModifier && !systemFullScreenChord && !Ctx.Route.IsPopup
             && string.Equals(e.Key, "f", StringComparison.OrdinalIgnoreCase))
         {
             OpenSearch();
@@ -340,11 +348,11 @@
         {
             CloseSearch();
         }
-        else if (Keys.IsEscape(e) && AppState.PlayerFullscreen.Value)
+        else if (Keys.IsEscape(e) && Ctx.PlayerFullscreen.Value)
         {
             // Entering the native full screen space from the titlebar leaves key
             // focus outside the WebView, so the page cannot handle Esc itself.
-            AppState.SetPlayerFullscreen(false);
+            Ctx.SetPlayerFullscreen(false);
         }
     }
 
@@ -392,7 +400,7 @@
         Task<bool> capture;
         try
         {
-            capture = PlayerHost.PrepareOverlaySnapshotAsync();
+            capture = Ctx.Player.PrepareOverlaySnapshotAsync();
         }
         catch
         {
@@ -416,7 +424,7 @@
         if (version != _playerFreezeVersion)
         {
             // A close or newer open superseded this capture; do not leave it frozen.
-            if (frozen) PlayerHost.ReleaseOverlaySnapshot();
+            if (frozen) Ctx.Player.ReleaseOverlaySnapshot();
             return;
         }
         _playerFreezeReady = true;
@@ -430,7 +438,7 @@
         _playerFreezeVersion++;
         _playerFreezeReady = true;
         // Also cancels a capture still in flight, so it cannot freeze after closing.
-        PlayerHost.ReleaseOverlaySnapshot();
+        Ctx.Player.ReleaseOverlaySnapshot();
         _playerFrozenForSearch = false;
     }
 
@@ -599,7 +607,7 @@
 
     private void OnRouteChanged()
     {
-        var route = Router.Current.Value;
+        var route = Ctx.Route.Current.Value;
         // MineView is rebuilt on navigation, so its tab used to start on history
         // every time the page opened. Mirror that with the shared titlebar state.
         if (route.Name == "mine" && _lastRouteName != "mine") AppState.MineTab.Value = "history";
@@ -614,7 +622,7 @@
         else FinishSearchClosed();
     }
 
-    private void OnHomeTab(string key) => Router.Replace("/home?tab=" + key);
+    private void OnHomeTab(string key) => Ctx.Route.Replace("/home?tab=" + key);
 
     private void OnInput(InputEvent e) => _text.Value = e.Value ?? "";
 
@@ -644,7 +652,7 @@
         SaveHistory(history);
         _picks.Value = history;
         CloseSearch();
-        Router.Navigate("/search?q=" + Uri.EscapeDataString(query));
+        Ctx.Route.Navigate("/search?q=" + Uri.EscapeDataString(query));
     }
 
     private void ClearInput()
@@ -720,5 +728,5 @@
 
     private void ToggleMaximize() => HostWindow?.ToggleMaximize();
 
-    private void Back() => Router.Back();
+    private void Back() => Ctx.Route.Back();
 }

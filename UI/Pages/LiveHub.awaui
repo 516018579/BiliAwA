@@ -117,6 +117,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     // Port of BiliGo src/pages/LiveHub.tsx: following strip, group seg, area chips, paged grid.
     /// <summary>Rendered inside Home as a panel (no page padding, no refresh FAB).</summary>
     public bool Embedded { get; set; }
@@ -218,8 +221,8 @@
         Load();
     }
 
-    private static void OpenRoom(long roomId)
+    private void OpenRoom(long roomId)
     {
-        if (roomId > 0) Router.Navigate($"/live/{roomId}");
+        if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
     }
 }

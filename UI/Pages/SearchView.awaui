@@ -819,6 +819,10 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private static readonly (string Key, string Label, string CountKey)[] Tabs =
     [
         ("all", "综合", "total"),
@@ -875,8 +879,8 @@
     private static readonly List<SearchMedia> NoMedia = new();
     private static readonly List<UserCard> NoUsers = new();
 
-    private readonly State<string> _q = new(InitialQuery());
-    private readonly State<string> _tab = new(InitialTab());
+    private readonly State<string> _q = new("");
+    private readonly State<string> _tab = new("all");
     private readonly State<string> _sort = new("totalrank");
     private readonly State<bool> _latest = new(false);
     private readonly State<long> _duration = new(0L);
@@ -893,11 +897,9 @@
     private string _articleKey = "";
     private string _usersKey = "";
 
-    private static string InitialQuery() => Router.Current.Value.Get("q") ?? "";
-
-    private static string InitialTab()
+    private static string TabFromRoute(Route route)
     {
-        var t = Router.Current.Value.Get("tab") ?? "";
+        var t = route.Get("tab") ?? "";
         foreach (var x in Tabs)
         {
             if (x.Key == t) return t;
@@ -1086,7 +1088,11 @@
     protected override void OnMount()
     {
         base.OnMount();
-        Router.Changed += OnRouteChanged;
+        _windowCtx = Ctx;
+        var initial = Ctx.Route.Current.Value;
+        _q.Value = initial.Get("q") ?? "";
+        _tab.Value = TabFromRoute(initial);
+        Ctx.Route.Changed += OnRouteChanged;
         if (_q.Value.Length > 0)
         {
             LoadMeta();
@@ -1096,13 +1102,13 @@
 
     protected override void OnUnmount()
     {
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         base.OnUnmount();
     }
 
     private void OnRouteChanged()
     {
-        var route = Router.Current.Value;
+        var route = Ctx.Route.Current.Value;
         if (route.Name != "search") return;
         var q = route.Get("q") ?? "";
         if (q == _q.Value) return;
@@ -1200,7 +1206,7 @@
     {
         if (v.Kind == "live" && v.RoomId > 0)
         {
-            Router.Navigate("/live/" + v.RoomId);
+            Ctx.Route.Navigate("/live/" + v.RoomId);
             return;
         }
         if (IsPgc(v.Kind))
@@ -1216,11 +1222,11 @@
             OpenExternal("https://www.bilibili.com/read/cv" + v.Aid);
             return;
         }
-        if (v.Bvid.Length > 0) Router.Navigate("/video/" + v.Bvid);
-        else if (v.Aid > 0) Router.Navigate("/video/av" + v.Aid);
+        if (v.Bvid.Length > 0) Ctx.Route.Navigate("/video/" + v.Bvid);
+        else if (v.Aid > 0) Ctx.Route.Navigate("/video/av" + v.Aid);
     }
 
-    private void OpenUser(UserCard u) => Router.Navigate("/space/" + u.Mid);
+    private void OpenUser(UserCard u) => Ctx.Route.Navigate("/space/" + u.Mid);
 
     private void OpenMedia(SearchMedia m)
     {

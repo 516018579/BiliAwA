@@ -10,7 +10,7 @@
             <div class="tags">
                 @foreach (var t in d.Tags)
                 {
-                    <AwAUI.UI.Button class="btn-el tag" @onclick="@(() => Router.Navigate("/search?q=" + Uri.EscapeDataString(t)))">
+                    <AwAUI.UI.Button class="btn-el tag" @onclick="@(() => Ctx.Route.Navigate("/search?q=" + Uri.EscapeDataString(t)))">
                         <text>@t</text>
                     </AwAUI.UI.Button>
                 }
@@ -29,6 +29,9 @@
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     public VideoDetail? Detail { get; set; }
     /// <summary>Client layout renders the description inside its title expander instead.</summary>
     public bool HideDescription { get; set; }

@@ -738,6 +738,8 @@ public sealed class LiveLottery
     public DateTimeOffset EndsAt { get; set; }
     public bool Ended { get; set; }
     public bool Awarded { get; set; }
+    /// <summary>Anchor/Check for a signed-in request: this account already joined (status == 2).</summary>
+    public bool Joined { get; set; }
     public List<LiveLotteryWinner> Winners { get; set; } = new();
     public bool HasDeadline => EndsAt != default;
 }

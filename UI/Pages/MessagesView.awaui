@@ -563,6 +563,10 @@
 
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private sealed record CategoryTab(string Key, string Label, string Icon);
     private sealed record RichPiece(string Text, MessageEmote? Emote, string? Href = null);
     private sealed record RichLine(List<RichPiece> Pieces);
@@ -662,11 +666,12 @@
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
         AppState.MessagesRead += OnMessagesRead;
-        Router.Changed += OnRouteChanged;
-        _wantTo = Router.Current.Value.Long("to");
+        Ctx.Route.Changed += OnRouteChanged;
+        _wantTo = Ctx.Route.Current.Value.Long("to");
         if (AppState.Auth.Value.LoggedIn)
         {
             _ = LoadEmotesAsync(true);
@@ -680,7 +685,7 @@
     {
         AppState.AuthChanged -= OnAuthChanged;
         AppState.MessagesRead -= OnMessagesRead;
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         _cts?.Cancel();
         _draftWatch?.Dispose();
         _draftWatch = null;
@@ -689,8 +694,8 @@
 
     private void OnRouteChanged()
     {
-        if (Router.Current.Value.Name != "messages") return;
-        var to = Router.Current.Value.Long("to");
+        if (Ctx.Route.Current.Value.Name != "messages") return;
+        var to = Ctx.Route.Current.Value.Long("to");
         if (to <= 0) return;
         _wantTo = to;
         if (_category.Value != "chat") _category.Value = "chat";

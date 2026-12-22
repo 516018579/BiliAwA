@@ -191,4 +191,13 @@
     min-height: 320px;
     max-height: 420px;
   }
+
+  /* Stacked layout: the stage override above removes the 16:9 box (the player
+     flexes to fill its column at wide widths). Restore it so the video never
+     collapses to zero height when the column layout is below the breakpoint. */
+  .live-page .live-main > .player {
+    flex: none;
+    aspect-ratio: 16 / 9;
+    height: auto;
+  }
 }

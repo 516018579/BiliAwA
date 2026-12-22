@@ -11,20 +11,33 @@
     </div>
 
     <div class="settings-body">
-      <SettingsForm Section="@_tab.Value" @key="_tab.Value" />
+      @if (_tab.Value == "danmaku")
+      {
+        <div class="dm-settings-tabs">
+          <div class="seg" role="group" aria-label="弹幕设置分类">
+            <AwAUI.UI.Button class="@("btn-el" + (_dmTab.Value == "video" ? " on" : ""))" aria-pressed="@(_dmTab.Value == "video" ? "true" : "false")" @onclick="@(() => GoDm("video"))"><text>视频弹幕</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (_dmTab.Value == "live" ? " on" : ""))" aria-pressed="@(_dmTab.Value == "live" ? "true" : "false")" @onclick="@(() => GoDm("live"))"><text>直播弹幕</text></AwAUI.UI.Button>
+          </div>
+        </div>
+      }
+      <SettingsForm Section="@FormSection" @key="FormSection" />
     </div>
   </div>
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     // The ten Go settings tabs in their original order, plus the WebView cache page.
     private static readonly (string Key, string Label, string Icon, string Subtitle)[] Tabs =
     {
         ("appearance", "外观主题", "Palette", "主题、强调色与动效"),
         ("window", "窗口布局", "AppWindow", "窗口模式与视频界面"),
         ("recommend", "推荐流", "Sparkles", "推荐卡片与屏蔽规则"),
-        ("danmaku", "弹幕设置", "Subtitles", "视频弹幕样式与屏蔽"),
-        ("live-danmaku", "直播弹幕", "Radio", "直播弹幕样式与屏蔽"),
+        ("danmaku", "弹幕设置", "Subtitles", "视频与直播弹幕样式及屏蔽"),
+        ("live", "直播设置", "Radio", "天选福袋与直播画质"),
         ("player", "播放设置", "PlayCircle", "清晰度、音量与进度"),
         ("assist", "空降助手", "Zap", "自动跳过片头片尾"),
         ("messages", "私信", "MessageSquare", "新消息提示方式"),
@@ -34,26 +47,32 @@
     };
 
     private readonly State<string> _tab = new("appearance");
+    // Video and live danmaku keep separate settings; both are classified under
+    // the single "弹幕设置" page with two tabs.
+    private readonly State<string> _dmTab = new("video");
     private string _chrome = "";
+    private string FormSection =>
+        _tab.Value != "danmaku" ? _tab.Value : (_dmTab.Value == "live" ? "live-danmaku" : "danmaku");
 
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         SyncFromRoute();
-        Router.Changed += SyncFromRoute;
+        Ctx.Route.Changed += SyncFromRoute;
         _chrome = ChromeKey();
         AppState.SettingsChanged += OnSettingsChanged;
     }
 
     protected override void OnUnmount()
     {
-        Router.Changed -= SyncFromRoute;
+        Ctx.Route.Changed -= SyncFromRoute;
         AppState.SettingsChanged -= OnSettingsChanged;
         base.OnUnmount();
     }
 
     // Shell paints its root class from the static AppState.ShellClass and only
-    // re-renders on Router.Changed, so theme/accent/sidebar changes would only
+    // re-renders on Ctx.Route.Changed, so theme/accent/sidebar changes would only
     // show up after the next navigation. Re-enter the settings route when one of
     // those keys actually changes so the shell repaints immediately; sliders and
     // other local settings skip this (their own components already react).
@@ -68,16 +87,25 @@
         var next = ChromeKey();
         if (next == _chrome) return;
         _chrome = next;
-        Router.Replace("/settings?tab=" + _tab.Value);
+        Ctx.Route.Replace("/settings?tab=" + _tab.Value);
     }
 
     // Honours /settings?tab=... so the player's "open danmaku settings" jump
     // lands on the right tab, then keeps the tab in the URL when clicked.
     private void SyncFromRoute()
     {
-        var tab = Router.Current.Value.Get("tab");
-        if (tab is null || !IsTab(tab) || tab == _tab.Value) return;
-        _tab.Value = tab;
+        var tab = Ctx.Route.Current.Value.Get("tab");
+        var dm = Ctx.Route.Current.Value.Get("dm");
+        // The former standalone live-danmaku page now lives in the live tab of
+        // the 弹幕设置 page; keep old links working.
+        if (tab == "live-danmaku")
+        {
+            tab = "danmaku";
+            dm = "live";
+        }
+        if (tab is null || !IsTab(tab)) return;
+        if (dm == "live" || dm == "video") _dmTab.Value = dm;
+        if (tab != _tab.Value) _tab.Value = tab;
     }
 
     private static bool IsTab(string key)
@@ -90,7 +118,15 @@
     private void Go(string key)
     {
         if (_tab.Value != key) _tab.Value = key;
-        Router.Replace("/settings?tab=" + key);
+        var dm = key == "danmaku" && _dmTab.Value == "live" ? "&dm=live" : "";
+        Ctx.Route.Replace("/settings?tab=" + key + dm);
+    }
+
+    private void GoDm(string dm)
+    {
+        if (_tab.Value != "danmaku") _tab.Value = "danmaku";
+        if (_dmTab.Value != dm) _dmTab.Value = dm;
+        Ctx.Route.Replace("/settings?tab=danmaku" + (dm == "live" ? "&dm=live" : ""));
     }
 
     private static string Subtitle(string key)

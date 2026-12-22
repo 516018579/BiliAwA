@@ -30,7 +30,14 @@
   </div>
   @if (_panel.Value == "coin")
   {
-    <div class="ve-tray ve-coin-tray" role="region" aria-label="投币设置">
+    <!-- Like the favorite chooser, float the coin chooser in the overlay root beside
+         the player. Inside the right rail the collection cards painted over it and
+         intercepted its buttons. The box stays to the right of the native player so
+         opening it never freezes the video. -->
+    <AwAUI.UI.Portal>
+      <div class="@("ve-coin-layer " + AppState.AccentClass)" role="presentation">
+        <div class="ve-coin-backdrop" @onclick="ClosePanel"></div>
+        <div class="ve-tray ve-coin-tray" role="dialog" aria-modal="true" aria-label="投币设置">
       <div class="ve-tray-head">
         <text class="ve-tray-title">给这个视频投币</text>
         <AwAUI.UI.Button class="btn-el ve-tray-close" title="关闭投币设置" aria-label="关闭投币设置" Disabled="@(_busy.Value.Length > 0)" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
@@ -57,7 +64,9 @@
         </AwAUI.UI.Button>
       </div>
       <text class="ve-hint">@(_coined.Value > 0 ? "已为这个视频投过 " + _coined.Value + " 枚，还可投 " + (2 - _coined.Value) + " 枚。硬币投出后无法退回。" : "每个视频最多投 2 枚硬币，投出后无法退回。")</text>
-    </div>
+        </div>
+      </div>
+    </AwAUI.UI.Portal>
   }
   @if (_panel.Value == "fav")
   {

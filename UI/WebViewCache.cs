@@ -21,6 +21,7 @@ public static class WebViewCache
     private static readonly object Gate = new();
     private static AwAUI.Threading.IDispatcher? _ui;
     private static System.Threading.Timer? _timer;
+    private static int _shells;
     private static bool _started;
     private static bool _clearing;
     private static long _lastCheckTicks = long.MinValue / 2;
@@ -44,6 +45,7 @@ public static class WebViewCache
     {
         lock (Gate)
         {
+            _shells++;
             if (_started) return;
             _started = true;
         }
@@ -58,6 +60,8 @@ public static class WebViewCache
     {
         lock (Gate)
         {
+            if (_shells > 0) _shells--;
+            if (_shells > 0) return;
             if (!_started) return;
             _started = false;
             _timer?.Dispose();
@@ -98,12 +102,11 @@ public static class WebViewCache
             // Clearing while a player is attached could interrupt the stream it is fetching.
             // The next timer tick (or the player unmounting) retries once the page is gone.
             if (PlayerHost.HasPlayer) return;
-            var before = bytes;
+            // Automatic cleanup is silent by design: the settings page still shows the
+            // fresh size through Changed, and only the manual button reports a toast.
             if (!await ClearCoreAsync()) return;
             var after = Measure();
             RaiseChanged(after);
-            if (before > after)
-                AppState.Toast("已自动清理 WebView 缓存，释放 " + FormatBytes(before - after));
         }
         catch (Exception ex)
         {

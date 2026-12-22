@@ -772,13 +772,20 @@
 
     function resize() {
       var r = contentRect();
-      dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+      var nextDpr = clamp(window.devicePixelRatio || 1, 1, 3);
+      var cw = Math.max(1, Math.round(r.width * nextDpr)), ch = Math.max(1, Math.round(r.height * nextDpr));
+      // handleLoad()/onMeta() call resize() on every quality switch and refresh. When the
+      // canvas geometry did not change, keep the in-flight comments alive instead of
+      // wiping `active` (live danmaku cannot be replayed from a timeline).
+      if (W === r.width && H === r.height && dpr === nextDpr &&
+          canvas.width === cw && canvas.height === ch &&
+          canvas.style.left === r.left + 'px' && canvas.style.top === r.top + 'px') return;
+      dpr = nextDpr;
       W = r.width; H = r.height;
       canvas.style.left = r.left + 'px';
       canvas.style.top = r.top + 'px';
       canvas.style.width = W + 'px';
       canvas.style.height = H + 'px';
-      var cw = Math.max(1, Math.round(W * dpr)), ch = Math.max(1, Math.round(H * dpr));
       if (canvas.width !== cw) canvas.width = cw;
       if (canvas.height !== ch) canvas.height = ch;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2037,14 +2044,22 @@
     media.flv = p;
     p.attachMediaElement(video);
 
+    var token = state.loadToken;
     var ev = flvjs.Events;
     if (ev && ev.ERROR) {
       p.on(ev.ERROR, function (type, detail) {
+        // A torn-down player can emit a late error (e.g. CodecUnsupported while its
+        // MediaSource is being detached) after a quality switch already replaced it
+        // with the native HLS pipeline; never let that stale error cover the new stream.
+        if (media.flv !== p || token !== state.loadToken) return;
         var tail = detail || type || '';
         fail('FLV 播放出错' + (tail ? '：' + tail : ''));
       });
     }
-    if (ev && ev.MEDIA_INFO) p.on(ev.MEDIA_INFO, function () { setBuffering(false); });
+    if (ev && ev.MEDIA_INFO) p.on(ev.MEDIA_INFO, function () {
+      if (media.flv !== p || token !== state.loadToken) return;
+      setBuffering(false);
+    });
     if (ev && ev.STATISTICS_INFO) {
       p.on(ev.STATISTICS_INFO, function (info) {
         if (info && info.speed > 0) { clearStallWatchdog(); SpeedMeter.reportFlv(info.speed); }
@@ -2881,7 +2896,7 @@
     el.centerPlay.setAttribute('aria-label', video.paused ? '播放' : '暂停');
   }
 
-  function setBuffering(on, text) {
+    function setBuffering(on, text) {
     state.buffering = !!on;
     if (bufferUiTimer) { clearTimeout(bufferUiTimer); bufferUiTimer = 0; }
     if (on && state.quietLoad) {
@@ -4788,6 +4803,9 @@
       if (anyPopoverOpen()) { closePops(); return; }
       if (suppressFrameClickAt && nowMs() - suppressFrameClickAt < 450) { suppressFrameClickAt = 0; return; }
       if (!state.loaded) return;
+      // Live rooms: clicking the picture is never a play/pause toggle. Playback is
+      // controlled only by the explicit buttons (control bar and center play button).
+      if (state.isLive) return;
       toggle();
       wake();
     });

@@ -1,10 +1,7 @@
-<div class="@(AppState.ShellClass + (AppState.PlayerFullscreen.Value ? " player-fs" : ""))" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
+<div class="@(AppState.ShellClass + (Ctx.PlayerFullscreen.Value ? " player-fs" : "") + (Ctx.PlayerTheater.Value ? " player-theater" : "") + (_popup ? " popup-shell" : ""))" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
   <div class="backdrop"></div>
 
-  @if (!_popup)
-  {
-    <TitleBar />
-  }
+  <TitleBar />
 
   <div class="body">
     @if (!_popup)
@@ -15,16 +12,19 @@
       <div class="@("main-scroll route-" + _route.Value.Name)" @ref="_stage" @onscroll="OnScroll">
         @if (_ready.Value)
         {
-          <!-- Keep the home page mounted while another route is open so
-               returning to it does not refetch and rebuild the whole feed. -->
-          <div class="home-cache" style="@(_route.Value.Name == "home" ? "display:block" : "display:none")">
-            <Home />
-          </div>
-          <!-- Keep the dynamic page mounted too so returning to it keeps its
-               loaded timeline and inner .dyn-list scroll position. -->
-          <div class="dyn-cache" style="@(_route.Value.Name == "dynamic" ? "display:block" : "display:none")">
-            <DynamicView />
-          </div>
+          @if (!_popup)
+          {
+            <!-- Keep the home page mounted while another route is open so
+                 returning to it does not refetch and rebuild the whole feed. -->
+            <div class="home-cache" style="@(_route.Value.Name == "home" ? "display:block" : "display:none")">
+              <Home />
+            </div>
+            <!-- Keep the dynamic page mounted too so returning to it keeps its
+                 loaded timeline and inner .dyn-list scroll position. -->
+            <div class="dyn-cache" style="@(_route.Value.Name == "dynamic" ? "display:block" : "display:none")">
+              <DynamicView />
+            </div>
+          }
           @switch (_route.Value.Name)
           {
             case "home":
@@ -64,7 +64,7 @@
                 <div class="state">
                   <text class="t-h3">页面不存在</text>
                   <text class="t-p">这条路径没有对应的界面。</text>
-                  <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => Router.Navigate("/home"))">回到首页</AwAUI.UI.Button>
+                  <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => Ctx.Route.Navigate("/home"))">回到首页</AwAUI.UI.Button>
                 </div>
               </div>
               break;
@@ -92,6 +92,10 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private readonly State<Route> _route = new(Route.Parse("/home"));
     private readonly State<bool> _ready = new(false);
     private readonly Dictionary<string, double> _scroll = new();
@@ -108,16 +112,17 @@
     protected override async void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         AppState.LoadSettings();
         WebViewCache.Start();
         RemoteImages.Install(Root);
 
-        _route.Value = Router.Current.Value;
+        _route.Value = Ctx.Route.Current.Value;
         _popup = _route.Value.Get("popup") == "1";
         _lastKey = _route.Value.Hash;
-        Router.Changed += OnRouteChanged;
+        Ctx.Route.Changed += OnRouteChanged;
         AppState.SettingsChanged += OnSettingsChanged;
-        AppState.PlayerFullscreenChanged += OnPlayerFullscreenChanged;
+        Ctx.PlayerFullscreenChanged += OnPlayerFullscreenChanged;
         if (HostWindow is { } shellWindow)
         {
             _fullscreenWindow = shellWindow;
@@ -138,12 +143,13 @@
     protected override void OnUnmount()
     {
         WebViewCache.Stop();
+        if (ReferenceEquals(_windowCtx, WindowContext.Main)) DetachedWindows.CloseIfAny();
         ScrollMotion.Cancel();
         _restoreTimer?.Dispose();
         _restoreTimer = null;
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         AppState.SettingsChanged -= OnSettingsChanged;
-        AppState.PlayerFullscreenChanged -= OnPlayerFullscreenChanged;
+        Ctx.PlayerFullscreenChanged -= OnPlayerFullscreenChanged;
         if (_fullscreenWindow is { } shellWindow)
         {
             shellWindow.StateChanged -= OnFullscreenWindowStateChanged;
@@ -151,7 +157,7 @@
                 shellWindow.WindowState = _fullscreenRestore;
             _fullscreenWindow = null;
         }
-        AppState.SetPlayerFullscreen(false);
+        Ctx.SetPlayerFullscreen(false);
         base.OnUnmount();
     }
 
@@ -159,6 +165,11 @@
     {
         // A mode/motion change must take effect immediately, not finish an old curve.
         ScrollMotion.Cancel();
+        // Leaving multi-window mode closes the detached player window so the main window
+        // can never end up sharing the single player view state with it.
+        if (ReferenceEquals(_windowCtx, WindowContext.Main)
+            && AppState.Settings.Value.WindowMode != "multi")
+            DetachedWindows.CloseIfAny();
         // Theme, accent, glass and compact sidebar all change the shell's own styling,
         // so the chrome has to rebuild along with the page inside it.
         if (IsMounted) Invalidate();
@@ -167,20 +178,25 @@
     private void OnRouteChanged()
     {
         ScrollMotion.Cancel();
-        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
+        if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
+        if (Ctx.PlayerTheater.Value)
+        {
+            Ctx.SetPlayerTheater(false);
+            Ctx.Player.SetTheater(false);
+        }
         if (_stage.Current?.ScrollController is { } ctl)
         {
             _scroll[_lastKey] = ctl.OffsetY;
         }
-        var next = Router.Current.Value;
+        var next = Ctx.Route.Current.Value;
         _route.Value = next;
         _popup = next.Get("popup") == "1";
         _lastKey = next.Hash;
         if (IsPlayerRoute(next) && _fullscreenWindow is { WindowState: AwAUI.Platform.WindowState.FullScreen }
-            && !AppState.PlayerFullscreen.Value)
+            && !Ctx.PlayerFullscreen.Value)
         {
-            AppState.SetPlayerFullscreen(true);
-            PlayerHost.SetFullscreen(true);
+            Ctx.SetPlayerFullscreen(true);
+            Ctx.Player.SetFullscreen(true);
         }
         var seq = ++_restoreSeq;
         _restoreTimer?.Dispose();
@@ -244,7 +260,7 @@
             _enteringFullscreen = false;
             if (win.WindowState == AwAUI.Platform.WindowState.FullScreen)
                 win.WindowState = _fullscreenRestore;
-            PlayerHost.SetFullscreen(false);
+            Ctx.Player.SetFullscreen(false);
         }
     }
 
@@ -259,24 +275,24 @@
             // Entering the native macOS full screen space from the green button,
             // double-click or Ctrl+Cmd+F should hand the whole screen to the
             // player instead of keeping the regular sidebar/rail layout.
-            if (!AppState.PlayerFullscreen.Value && IsPlayerRoute(_route.Value))
+            if (!Ctx.PlayerFullscreen.Value && IsPlayerRoute(_route.Value))
             {
-                AppState.SetPlayerFullscreen(true);
-                PlayerHost.SetFullscreen(true);
+                Ctx.SetPlayerFullscreen(true);
+                Ctx.Player.SetFullscreen(true);
             }
             return;
         }
-        if (!AppState.PlayerFullscreen.Value) return;
+        if (!Ctx.PlayerFullscreen.Value) return;
         // The OS can leave fullscreen on its own (green button, Cmd+Ctrl+F, Esc).
         if (_enteringFullscreen && Environment.TickCount64 - _fullscreenRequestAt < 1500) return;
-        AppState.SetPlayerFullscreen(false);
-        PlayerHost.SetFullscreen(false);
+        Ctx.SetPlayerFullscreen(false);
+        Ctx.Player.SetFullscreen(false);
     }
 
     // A press on the AwAUI shell outside the native video dismisses panels opened inside it.
-    private static void DismissPlayerPanels()
+    private void DismissPlayerPanels()
     {
-        PlayerHost.DismissPlayerPanels();
+        Ctx.Player.DismissPlayerPanels();
         AppState.RequestFloatingPanelsDismiss();
     }
 

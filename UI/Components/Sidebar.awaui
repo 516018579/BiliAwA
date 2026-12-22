@@ -47,6 +47,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private sealed record NavItem(string Key, string Label, string Icon, string To);
 
     private readonly NavItem[] _top =
@@ -96,16 +99,16 @@
         _dark.Value = AppState.IsDark;
     }
 
-    private bool Is(string name) => Router.Current.Value.Name == name;
+    private bool Is(string name) => Ctx.Route.Current.Value.Name == name;
 
     private bool Active(string key) => key switch
     {
-        "home" => Router.Current.Value.Name is "home" or "video" or "search",
-        "live" => Router.Current.Value.Name == "live",
-        _ => Router.Current.Value.Name == key,
+        "home" => Ctx.Route.Current.Value.Name is "home" or "video" or "search",
+        "live" => Ctx.Route.Current.Value.Name == "live",
+        _ => Ctx.Route.Current.Value.Name == key,
     };
 
-    private void Go(string to) => Router.Navigate(to);
+    private void Go(string to) => Ctx.Route.Navigate(to);
 
     private void ToggleTheme(PointerEvent e)
     {
@@ -123,8 +126,8 @@
             AppState.LoginOpen.Value = true;
             return;
         }
-        if (auth.User?.Mid > 0) Router.Navigate($"/space/{auth.User.Mid}");
-        else Router.Navigate("/mine");
+        if (auth.User?.Mid > 0) Ctx.Route.Navigate($"/space/{auth.User.Mid}");
+        else Ctx.Route.Navigate("/mine");
     }
 
     private async Task PollAsync(CancellationToken ct)

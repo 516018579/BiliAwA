@@ -585,6 +585,10 @@ else
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private sealed record DynPiece(string Text, MessageEmote? Emote);
 
     private static List<DynPiece> TextPieces(string? text, Dictionary<string, MessageEmote>? emotes)
@@ -677,16 +681,17 @@ else
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _cts = new CancellationTokenSource();
-        Router.Changed += OnRoute;
-        Apply(Router.Current.Value);
+        Ctx.Route.Changed += OnRoute;
+        Apply(Ctx.Route.Current.Value);
         Root?.RequestAfterLayout(DisableMainScrollAnchoring);
     }
 
     protected override void OnUnmount()
     {
         RestoreMainScrollAnchoring();
-        Router.Changed -= OnRoute;
+        Ctx.Route.Changed -= OnRoute;
         _cts?.Cancel();
         base.OnUnmount();
     }
@@ -712,7 +717,7 @@ else
         _anchoringWasOn = false;
     }
 
-    private void OnRoute() => Apply(Router.Current.Value);
+    private void OnRoute() => Apply(Ctx.Route.Current.Value);
 
     private static long MidOf(Route route) =>
         long.TryParse(route.Part(1), out var mid) ? mid : 0;
@@ -1066,17 +1071,17 @@ else
 
     private void OpenOwner(long mid)
     {
-        if (mid > 0) Router.Navigate($"/space/{mid}");
+        if (mid > 0) Ctx.Route.Navigate($"/space/{mid}");
     }
 
     private void OpenVideo(string bvid)
     {
-        if (!string.IsNullOrEmpty(bvid)) Router.Navigate($"/video/{bvid}");
+        if (!string.IsNullOrEmpty(bvid)) Ctx.Route.Navigate($"/video/{bvid}");
     }
 
     private void OpenLiveRoom(long roomId)
     {
-        if (roomId > 0) Router.Navigate($"/live/{roomId}");
+        if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
     }
 
     private static string LiveMeta(DynamicLive live)

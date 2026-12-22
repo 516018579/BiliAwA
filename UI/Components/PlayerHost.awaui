@@ -17,7 +17,7 @@ else
    native view continues the current turn instead of restarting the indicator. *@
 @if (_ctl is null || !_revealed)
 {
-    <div class="ph-gate" role="status" aria-live="polite">
+    <div class="@("ph-gate" + (LiveRoom ? " ph-gate-live" : ""))" role="status" aria-live="polite">
         <span class="ph-gate-spinner" aria-hidden="true" style="@GateSpinnerPhase"></span>
         <span>@(LiveRoom ? "正在连接直播间…" : "正在加载视频…")</span>
     </div>
@@ -29,23 +29,25 @@ else
     /// <summary>Non-null view of the controller; the element is only rendered once it exists.</summary>
     private WebViewController Ctl => _ctl!;
 
-    /// <summary>The mounted host, so a page can push late data (danmaku, storyboard) without a ref.</summary>
-    private static PlayerHost? s_live;
+    /// <summary>Number of mounted players (any window); cache cleanup waits for it to reach zero.</summary>
+    private static int s_mounted;
 
     /// <summary>True while a mounted player owns a native web view (cache cleanup waits for it to close).</summary>
-    public static bool HasPlayer => s_live is not null;
+    public static bool HasPlayer => System.Threading.Volatile.Read(ref s_mounted) > 0;
+
+    private PlayerChannel? _channel;
 
     /// <summary>
-    /// The payload a mounted host should be showing. It lives in a static because AwAUI builds a
-    /// fresh child instance for every parent render and keeps whichever one mounted first: a prop
-    /// assigned after that render never reaches the host that owns the web view.
+    /// This window's player channel. The pending envelopes live there (one per window) because
+    /// AwAUI builds a fresh child instance for every parent render and keeps whichever one
+    /// mounted first: a prop assigned after that render never reaches the host that owns the
+    /// web view.
     /// </summary>
-    private static string s_pendingLoad = "";
-    private static string s_pendingSettings = "";
-    private static bool? s_pendingFullscreen;
-    private static string s_viewerMessage = "";
-    private static string s_liveLottery = "";
-    private static bool s_pendingRail = true;
+    private PlayerChannel Channel =>
+        _channel ??= (TryUse<WindowContext>(out var window) ? window : WindowContext.Main).Player;
+
+    /// <summary>The controller, so window-scoped helpers can drive this host.</summary>
+    internal WebViewController? Controller => _ctl;
 
     private bool _ready;
     private bool _revealed;
@@ -74,27 +76,11 @@ else
     private readonly Ref<Element> _liveHost = new();
     private UIRoot? _layoutRoot;
 
-    public string LoadJson
-    {
-        get => s_pendingLoad;
-        set { if (!string.IsNullOrEmpty(value)) s_pendingLoad = value; }
-    }
-
-    public string SettingsJson
-    {
-        get => s_pendingSettings;
-        set { if (!string.IsNullOrEmpty(value)) s_pendingSettings = value; }
-    }
-
     public Action<string>? Message { get; set; }
     /// <summary>Live rooms keep the player flush with the sidebar and leave room for chat.</summary>
     public bool LiveRoom { get; set; }
     /// <summary>Video pages reserve 348px for the related rail unless it is collapsed.</summary>
-    public bool SideRail
-    {
-        get => s_pendingRail;
-        set => s_pendingRail = value;
-    }
+    public bool SideRail { get; set; } = true;
 
     /// <summary>
     /// Radius of the player shell in device-independent pixels. The player page now clips
@@ -117,7 +103,9 @@ else
         base.OnMount();
         _ui = Reactive.CurrentThreadDispatcher ?? Reactive.DefaultDispatcher;
         _uiThreadId = Environment.CurrentManagedThreadId;
-        s_live = this;
+        _channel = (TryUse<WindowContext>(out var window) ? window : WindowContext.Main).Player;
+        _channel.Host = this;
+        System.Threading.Interlocked.Increment(ref s_mounted);
         AppState.SettingsChanged += OnSettingsChanged;
         _ctl = CreateController();
         if (Root is { } layoutRoot)
@@ -143,7 +131,12 @@ else
 
     protected override void OnUnmount()
     {
-        if (ReferenceEquals(s_live, this)) s_live = null;
+        if (_channel is not null && ReferenceEquals(_channel.Host, this))
+        {
+            _channel.Host = null;
+            System.Threading.Interlocked.Decrement(ref s_mounted);
+        }
+        _channel = null;
         WebViewCache.RequestCheck();
         AppState.SettingsChanged -= OnSettingsChanged;
         if (_layoutRoot is not null)
@@ -179,7 +172,7 @@ else
         });
     }
 
-    private void OnSettingsChanged() => s_live?.Pump();
+    private void OnSettingsChanged() => _channel?.Host?.Pump();
 
     /// <summary>
     /// Colours of the AwAUI panel immediately around the video, sampled from the same layered
@@ -329,10 +322,11 @@ else
     /// a re-render may hand the same instance a value it already holds, so the host remembers what
     /// it has sent instead of diffing against the previous props. Always runs on the UI thread.
     /// </summary>
-    private void Pump()
+    internal void Pump()
     {
         if (MarshalToUi(Pump)) return;
         if (!_ready || _ctl is null) return;
+        var channel = Channel;
 
         var surface = SurfaceMessage();
         if (surface != _sentSurface)
@@ -340,26 +334,26 @@ else
             _sentSurface = surface;
             _ctl.PostWebMessage(surface);
         }
-        if (s_pendingLoad.Length > 0 && s_pendingLoad != _sentLoad)
+        if (channel.PendingLoad.Length > 0 && channel.PendingLoad != _sentLoad)
         {
-            _sentLoad = s_pendingLoad;
-            _ctl.PostWebMessage(s_pendingLoad);
+            _sentLoad = channel.PendingLoad;
+            _ctl.PostWebMessage(channel.PendingLoad);
             // A reload resets the page's audience chip; let the latest count follow it.
             _sentViewer = "";
             // The page clears its lottery popup on load; resend the room's current state.
             _sentLottery = "";
         }
-        if (s_liveLottery.Length > 0 && s_liveLottery != _sentLottery)
+        if (channel.LiveLottery.Length > 0 && channel.LiveLottery != _sentLottery)
         {
-            _sentLottery = s_liveLottery;
-            _ctl.PostWebMessage(s_liveLottery);
+            _sentLottery = channel.LiveLottery;
+            _ctl.PostWebMessage(channel.LiveLottery);
         }
-        if (s_pendingSettings.Length > 0 && s_pendingSettings != _sentSettings)
+        if (channel.PendingSettings.Length > 0 && channel.PendingSettings != _sentSettings)
         {
-            _sentSettings = s_pendingSettings;
-            _ctl.PostWebMessage(s_pendingSettings);
+            _sentSettings = channel.PendingSettings;
+            _ctl.PostWebMessage(channel.PendingSettings);
         }
-        if (s_pendingFullscreen is { } fullscreen && (!_hasSentFullscreen || _sentFullscreen != fullscreen))
+        if (channel.PendingFullscreen is { } fullscreen && (!_hasSentFullscreen || _sentFullscreen != fullscreen))
         {
             _hasSentFullscreen = true;
             _sentFullscreen = fullscreen;
@@ -367,10 +361,10 @@ else
         }
         // Web messaging starts before the page says ready. Remember the latest count
         // and hand it over on ready (or right after a reload), never waking controls.
-        if (s_viewerMessage.Length > 0 && s_viewerMessage != _sentViewer)
+        if (channel.ViewerMessage.Length > 0 && channel.ViewerMessage != _sentViewer)
         {
-            _sentViewer = s_viewerMessage;
-            _ctl.PostWebMessage(s_viewerMessage);
+            _sentViewer = channel.ViewerMessage;
+            _ctl.PostWebMessage(channel.ViewerMessage);
         }
         if (SideRail != _sentRail)
         {
@@ -382,75 +376,13 @@ else
         }
     }
 
-    private void Send(string json)
+    internal void Send(string json)
     {
         if (string.IsNullOrEmpty(json)) return;
         if (MarshalToUi(() => Send(json))) return;
         if (!_ready || _ctl is null) return;
         _ctl.PostWebMessage(json);
     }
-
-    /// <summary>Hands a freshly built payload to whichever host is mounted (none yet is fine).</summary>
-    public static void SetLoad(string json)
-    {
-        if (string.IsNullOrEmpty(json)) return;
-        s_pendingLoad = json;
-        s_live?.Pump();
-    }
-
-    /// <summary>
-    /// Drops a payload that belonged to the page being left. A player host mounted later starts
-    /// empty and waits for its own page's SetLoad instead of replaying the previous video.
-    /// </summary>
-    public static void ClearPendingLoad()
-    {
-        s_pendingLoad = "";
-        s_liveLottery = "";
-    }
-
-    /// <summary>
-    /// Paints a still of the player before a portal starts using the native overlay.
-    /// Otherwise the automatic occlusion snapshot hides the live surface a few frames early.
-    /// </summary>
-    public static Task<bool> PrepareOverlaySnapshotAsync()
-    {
-        var ctl = s_live?._ctl;
-        if (ctl is null || ctl.State != WebViewState.Ready) return Task.FromResult(false);
-        return ctl.SuspendToSnapshotAsync();
-    }
-
-    /// <summary>Returns a manually frozen player to its live native surface.</summary>
-    public static void ReleaseOverlaySnapshot()
-    {
-        s_live?._ctl?.ResumeFromSnapshot();
-    }
-
-    /// <summary>Hands a settings envelope to the mounted host.</summary>
-    public static void SetSettings(string json)
-    {
-        if (string.IsNullOrEmpty(json)) return;
-        s_pendingSettings = json;
-        s_live?.Pump();
-    }
-
-    /// <summary>Closes any open quality, speed or danmaku panel on the player page.</summary>
-    public static void DismissPlayerPanels() =>
-        s_live?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
-
-    /// <summary>Mirrors the shell's fullscreen state back into the player page.</summary>
-    public static void SetFullscreen(bool on)
-    {
-        s_pendingFullscreen = on;
-        s_live?.Pump();
-    }
-
-    /// <summary>Sends player-side CDN speed test results back to the mounted page.</summary>
-    public static void PushCdnResults(string json) =>
-        s_live?.Send("{\"type\":\"cmd\",\"name\":\"cdn-results\",\"value\":" + json + "}");
-
-    /// <summary>Restarts the current stream from its first frame (单集循环 / 列表循环).</summary>
-    public static void Replay() =>
-        s_live?.Send("{\"type\":\"cmd\",\"name\":\"replay\"}");
 
     private void OnNativeMessage(WebMessageReceivedEventArgs e) => Handle(e.Message);
 
@@ -496,50 +428,4 @@ else
     /// <summary>Sends a command envelope to the page (play/pause/seek/danmaku…).</summary>
     public void Command(string json) => Send(json);
 
-    /// <summary>Appends a danmaku batch to the mounted player (used when the fetch outlives the load).</summary>
-    public static void PushDanmaku(string danmakuJson) =>
-        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"danmaku-append\",\"value\":{danmakuJson}}}");
-
-    /// <summary>
-    /// Hands newly received live-room danmaku to the mounted player. Unlike timeline
-    /// danmaku these are not pre-fetched: the overlay spawns each batch on arrival.
-    /// </summary>
-    public static void PushLiveDanmaku(string danmakuJson) =>
-        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-danmaku\",\"value\":{danmakuJson}}}");
-
-    /// <summary>Pins newly received live Super Chats on the stage; the page keeps them until the room changes.</summary>
-    public static void PushLiveSuperChat(string superChatJson) =>
-        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"live-superchat\",\"value\":{superChatJson}}}");
-
-    /// <summary>
-    /// Hands the current 天选福袋 state (or {"active":false}) to the player page. The latest
-    /// envelope is remembered so a page that is still booting or reloads still receives it.
-    /// </summary>
-    public static void PushLiveLottery(string valueJson)
-    {
-        if (string.IsNullOrEmpty(valueJson)) valueJson = "{\"active\":false}";
-        s_liveLottery = $"{{\"type\":\"cmd\",\"name\":\"live-lottery\",\"value\":{valueJson}}}";
-        s_live?.Pump();
-    }
-
-
-    /// <summary>Updates the VOD audience badge. Pushing a count never wakes idle controls.</summary>
-    public static void PushViewerCount(long count)
-    {
-        s_viewerMessage = $"{{\"type\":\"cmd\",\"name\":\"viewer-count\",\"value\":{Math.Max(0, count).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}";
-        s_live?.Pump();
-    }
-    /// <summary>Supplies the storyboard after playback already started.</summary>
-    public static void PushStoryboard(string storyboardJson)
-    {
-        if (storyboardJson is null or "null") return;
-        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":{storyboardJson}}}");
-    }
-
-    /// <summary>Supplies the official subtitle track list when the player API answers after playback began.</summary>
-    public static void PushSubtitles(string subtitlesJson)
-    {
-        if (string.IsNullOrEmpty(subtitlesJson)) return;
-        s_live?.Send($"{{\"type\":\"cmd\",\"name\":\"subtitles\",\"value\":{subtitlesJson}}}");
-    }
 }

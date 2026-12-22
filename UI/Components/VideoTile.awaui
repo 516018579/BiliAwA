@@ -215,6 +215,9 @@
   </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     public VideoCard Card { get; set; } = new();
 
     /// <summary>Explicit tile flavour; empty means "use the card's own kind".</summary>
@@ -527,7 +530,7 @@
 
     private void OpenOwner()
     {
-        if (Card.Owner.Mid > 0) Router.Navigate($"/space/{Card.Owner.Mid}");
+        if (Card.Owner.Mid > 0) Ctx.Route.Navigate($"/space/{Card.Owner.Mid}");
     }
 
     /// <summary>Rail tiles have two fixed text lines and this engine does not clip text,
@@ -542,7 +545,7 @@
     {
         if (K == "live")
         {
-            if (Card.RoomId > 0) Router.Navigate($"/live/{Card.RoomId}");
+            if (Card.RoomId > 0) Ctx.Route.Navigate($"/live/{Card.RoomId}");
             return;
         }
         if (K is "bangumi" or "cinema")
@@ -558,8 +561,8 @@
             OpenExternal($"https://www.bilibili.com/read/cv{Card.Aid}");
             return;
         }
-        if (!string.IsNullOrEmpty(Card.Bvid)) Router.Navigate($"/video/{Card.Bvid}");
-        else if (Card.Aid > 0) Router.Navigate($"/video/av{Card.Aid}");
+        if (!string.IsNullOrEmpty(Card.Bvid)) Ctx.Route.Navigate($"/video/{Card.Bvid}");
+        else if (Card.Aid > 0) Ctx.Route.Navigate($"/video/av{Card.Aid}");
     }
 
     private void OpenExternal(string url)

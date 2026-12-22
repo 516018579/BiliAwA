@@ -81,6 +81,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private static readonly (string Key, string Label)[] SubItems =
     {
         ("hot", "综合热门"), ("weekly", "每周必看"), ("precious", "入站必刷"), ("rank", "排行榜"),
@@ -174,8 +177,8 @@
 
     private void More() => Feed.More();
 
-    private static void Open(VideoCard v)
+    private void Open(VideoCard v)
     {
-        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
+        if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
     }
 }

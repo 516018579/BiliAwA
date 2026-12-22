@@ -43,6 +43,16 @@
 .live-main > .player .ph-gate {
   border-radius: 24px;
 }
+/* Live entry has no dark cover: the loading ring and caption sit directly over the page. */
+.ph-gate.ph-gate-live {
+  background: transparent;
+  color: var(--text-3);
+}
+.ph-gate.ph-gate-live .ph-gate-spinner {
+  border-color: var(--line-strong);
+  border-top-color: var(--accent);
+  border-right-color: var(--accent-a60, rgba(251, 114, 153, 0.6));
+}
 /* Same dimensions, colours and 850 ms linear turn as the native boot spinner.
    The inline negative animation-delay comes from the shared wall-clock phase. */
 .ph-gate-spinner {

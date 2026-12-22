@@ -7,7 +7,7 @@
     // drift apart. `Section` picks the body to paint.
 
     // Which body: appearance, window, recommend, danmaku, danmaku-form,
-    // live-danmaku, player, assist, messages, cdn, cache, about.
+    // live-danmaku, live, player, assist, messages, cdn, cache, about.
     public string Section { get; set; } = "appearance";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -1185,6 +1185,49 @@
             <SettingSlider Value="@Dm.MinLevel" Min="@(0)" Max="@(6)" Step="@(1)" Integer="@true" Suffix=" 级"
                 Label="最低用户等级" Group="@DmGroup" Field="minLevel" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
+      </div>
+    </div>
+  </div>
+}
+
+
+@if (Section == "live")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">天选福袋</div>
+      <div class="hint">直播间天选时刻与天选福袋</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">屏蔽天选弹幕</text>
+        <span>天选参与条件要求发送弹幕时，屏蔽观众重复发送的那条弹幕；天选结束后恢复显示</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Live.BlockLotteryDanmaku ? " on" : ""))" @onclick="@(() => Save(Bool("live", "blockLotteryDanmaku", !Settings.Live.BlockLotteryDanmaku)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动参与天选</text>
+        <span>天选开始时自动参与；未登录时不生效</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Live.AutoJoinLottery ? " on" : ""))" @onclick="@(() => Save(Bool("live", "autoJoinLottery", !Settings.Live.AutoJoinLottery)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">画质</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">记忆画质选项</text>
+        <span>记住最近一次手动切换的直播画质，进入其他直播间时继续使用</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Live.RememberQuality ? " on" : ""))" @onclick="@(() => Save(Bool("live", "rememberQuality", !Settings.Live.RememberQuality)))"></AwAUI.UI.Button>
       </div>
     </div>
   </div>

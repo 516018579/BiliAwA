@@ -124,6 +124,29 @@ public sealed class WebViewCacheSettings
     public int MaxSizeMB { get; set; } = 64;
 }
 
+/// <summary>Live-room behaviour: lottery helpers and quality memory.</summary>
+public sealed class LiveSettings
+{
+    /// <summary>Hide the text danmaku required by a running 天选 when its condition asks for one.</summary>
+    public bool BlockLotteryDanmaku { get; set; } = true;
+    /// <summary>Join a 天选 automatically when it starts (no effect while logged out).</summary>
+    public bool AutoJoinLottery { get; set; }
+    /// <summary>Reuse the last manually chosen live quality when entering the next live room.</summary>
+    public bool RememberQuality { get; set; } = true;
+    /// <summary>Last live qn the user explicitly selected.</summary>
+    public long Quality { get; set; } = 10000;
+    /// <summary>Id of the last 天选 joined successfully, so re-entering the room or
+    /// restarting does not send the join request (and an error toast) again.</summary>
+    public long LastJoinedLotteryId { get; set; }
+}
+
+/// <summary>Outer window size (DIPs) of one detached player window.</summary>
+public sealed class WindowSizeSettings
+{
+    public double Width { get; set; } = 1240;
+    public double Height { get; set; } = 780;
+}
+
 /// <summary>Persisted configuration. JSON keys match BiliGo's settings.json exactly.</summary>
 public sealed class SettingsModel
 {
@@ -159,6 +182,10 @@ public sealed class SettingsModel
     public CdnSettings Cdn { get; set; } = new();
     public MessagesSettings Messages { get; set; } = new();
     public WebViewCacheSettings WebViewCache { get; set; } = new();
+    public LiveSettings Live { get; set; } = new();
+    // Detached player windows remember their sizes separately per kind.
+    public WindowSizeSettings DetachedVideo { get; set; } = new();
+    public WindowSizeSettings DetachedLive { get; set; } = new();
     public bool DanmakuPopup { get; set; } = true;
 
     internal static SettingsModel Default() => new();
@@ -198,6 +225,13 @@ public sealed class SettingsModel
         s.Cdn ??= new CdnSettings();
         s.Messages ??= new MessagesSettings();
         s.WebViewCache ??= new WebViewCacheSettings();
+        s.Live ??= new LiveSettings();
+        if (s.Live.Quality <= 0) s.Live.Quality = d.Live.Quality;
+        if (s.Live.LastJoinedLotteryId < 0) s.Live.LastJoinedLotteryId = 0;
+        s.DetachedVideo ??= new WindowSizeSettings();
+        s.DetachedLive ??= new WindowSizeSettings();
+        NormalizeWindowSize(s.DetachedVideo, d.DetachedVideo.Width, d.DetachedVideo.Height);
+        NormalizeWindowSize(s.DetachedLive, d.DetachedLive.Width, d.DetachedLive.Height);
         s.WebViewCache.MaxSizeMB = s.WebViewCache.MaxSizeMB is 32 or 64 or 128 or 256
             ? s.WebViewCache.MaxSizeMB
             : d.WebViewCache.MaxSizeMB;
@@ -238,6 +272,13 @@ public sealed class SettingsModel
         s.LiveDanmaku.BlockRegex ??= new List<string>();
         s.LiveDanmaku.BlockUsers ??= new List<string>();
         return s;
+    }
+
+    private static void NormalizeWindowSize(WindowSizeSettings size, double defaultWidth, double defaultHeight)
+    {
+        // Match the detached windows' MinWidth / MinHeight; bad or tiny values fall back.
+        if (!double.IsFinite(size.Width) || size.Width < 900 || size.Width > 8192) size.Width = defaultWidth;
+        if (!double.IsFinite(size.Height) || size.Height < 560 || size.Height > 8192) size.Height = defaultHeight;
     }
 }
 

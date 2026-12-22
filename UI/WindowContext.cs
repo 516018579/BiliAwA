@@ -1,0 +1,55 @@
+namespace BiliAwA.UI;
+
+/// <summary>
+/// Per-window UI state: the route history this window shows and its player-fullscreen flag.
+/// Every window provides one to its component tree through AwAUI's inherited context, so a
+/// detached player window and the main window can show different pages at the same time.
+/// </summary>
+public sealed class WindowContext
+{
+    public static WindowContext Main { get; } = new("/home", popup: false);
+
+    public WindowContext(string route, bool popup)
+    {
+        Route = new RouteScope(route, popup);
+    }
+
+    public RouteScope Route { get; }
+
+    /// <summary>The player bridge channel owned by this window.</summary>
+    public PlayerChannel Player { get; } = new();
+
+    public State<bool> PlayerFullscreen { get; } = new(false);
+
+    public event Action<bool>? PlayerFullscreenChanged;
+
+    public void SetPlayerFullscreen(bool on)
+    {
+        if (PlayerFullscreen.Value == on) return;
+        PlayerFullscreen.Value = on;
+        PlayerFullscreenChanged?.Invoke(on);
+    }
+
+    /// <summary>
+    /// The player's theater mode: the player fills the current page area (the shell chrome
+    /// stays) without touching the native window state.
+    /// </summary>
+    public State<bool> PlayerTheater { get; } = new(false);
+
+    public void SetPlayerTheater(bool on)
+    {
+        if (PlayerTheater.Value == on) return;
+        PlayerTheater.Value = on;
+    }
+}
+
+/// <summary>
+/// Root node of every app window. Provides that window's <see cref="WindowContext"/> to the
+/// <see cref="Shell"/> component tree below it (AwAUI's inherited context).
+/// </summary>
+public sealed class WindowRoot : Component
+{
+    public WindowContext Context { get; set; } = WindowContext.Main;
+
+    protected override Node Build() => Provide(Context, new Shell());
+}

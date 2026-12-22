@@ -59,6 +59,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     public List<VideoCard> Items { get; set; } = new();
     /// <summary>Explicit hero card height in px; 0 keeps the default 300px CSS height.</summary>
     public double Height { get; set; }
@@ -129,15 +132,15 @@
         _idx.Value = next;
     }
 
-    private static void Open(VideoCard v)
+    private void Open(VideoCard v)
     {
-        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
-        else if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
-        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+        if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
+        else if (v.RoomId > 0) Ctx.Route.Navigate($"/live/{v.RoomId}");
+        else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");
     }
 
-    private static void OpenOwner(VideoCard v)
+    private void OpenOwner(VideoCard v)
     {
-        if (v.Owner.Mid > 0) Router.Navigate($"/space/{v.Owner.Mid}");
+        if (v.Owner.Mid > 0) Ctx.Route.Navigate($"/space/{v.Owner.Mid}");
     }
 }

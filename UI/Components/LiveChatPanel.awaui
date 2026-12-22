@@ -95,6 +95,10 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     // Port of the ChatPanel inside BiliGo src/pages/Live.tsx: socket lines capped at 240,
     // sticky-follow scrolling, superchat blocks and the danmaku composer.
     /// <summary>直播间当前在线观众数（-1 = 尚未获取到）。</summary>
@@ -159,11 +163,12 @@
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _layoutRoot = Root;
         if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
         _roomId = RoomIdFromRoute();
         if (_roomId <= 0) return;
-        Router.Changed += OnRouteChanged;
+        Ctx.Route.Changed += OnRouteChanged;
         AppServices.LiveMessage += OnLiveMessage;
         AppState.AuthChanged += OnAuthChanged;
         _subscribed = true;
@@ -183,16 +188,16 @@
             AppState.AuthChanged -= OnAuthChanged;
             _subscribed = false;
         }
-        Router.Changed -= OnRouteChanged;
+        Ctx.Route.Changed -= OnRouteChanged;
         _timer?.Dispose();
         _timer = null;
         if (_roomId > 0) AppServices.Bili.LiveStopChat(_roomId);
         base.OnUnmount();
     }
 
-    private static long RoomIdFromRoute()
+    private long RoomIdFromRoute()
     {
-        var part = Router.Current.Value.Part(1);
+        var part = Ctx.Route.Current.Value.Part(1);
         return long.TryParse(part, out var id) ? id : 0;
     }
 
@@ -232,6 +237,7 @@
 
     private void OnLiveMessage(LiveMsg msg)
     {
+        if (msg.Kind == "chat" && LiveLotteryFilter.ShouldBlock(_roomId, msg)) return;
         if (msg.Kind == "gift") return;
         // WATCHED_CHANGE carries the cumulative 「看过」 count, not the online audience;
         // the room view polls the real onlineNum separately and passes it as Online.

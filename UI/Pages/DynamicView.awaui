@@ -193,6 +193,9 @@ else
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private readonly State<List<Following>> _follows = new(new List<Following>());
     private readonly State<int> _fpPage = new(0);
     private readonly State<bool> _fpMore = new(false);
@@ -414,7 +417,7 @@ else
     {
         // LiveRoomView resolves the URL segment as a live room ID, not the broadcaster's UID.
         // The live-status endpoint returns the current room_id separately from uid.
-        if (f.RoomId > 0) Router.Navigate($"/live/{f.RoomId}");
+        if (f.RoomId > 0) Ctx.Route.Navigate($"/live/{f.RoomId}");
     }
 
     private async Task LiveLoopAsync(CancellationToken ct)

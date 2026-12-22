@@ -71,6 +71,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     public VideoCollection Collection { get; set; } = new();
     public string Current { get; set; } = "";
     public long CurrentAid { get; set; }
@@ -398,7 +401,7 @@
     private void OpenEpisode(VideoCollectionEpisode ep)
     {
         if (IsCurrentEpisode(ep)) return;
-        if (ep.Bvid.Length > 0) Router.Navigate($"/video/{ep.Bvid}");
-        else if (ep.Aid > 0) Router.Navigate($"/video/av{ep.Aid}");
+        if (ep.Bvid.Length > 0) Ctx.Route.Navigate($"/video/{ep.Bvid}");
+        else if (ep.Aid > 0) Ctx.Route.Navigate($"/video/av{ep.Aid}");
     }
 }

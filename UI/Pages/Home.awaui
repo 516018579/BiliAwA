@@ -25,6 +25,10 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private static readonly string[] Tabs = { "recommend", "popular", "bangumi", "cinema", "channel" };
     // Inactive tabs stay mounted briefly so quick back-and-forth switching keeps
     // its loaded feed; after this idle period the hidden tab unmounts and frees
@@ -39,22 +43,23 @@
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _tab.Value = CurrentTab();
         _mark = _tab.Value.GetHashCode();
-        Router.Changed += OnRoute;
+        Ctx.Route.Changed += OnRoute;
     }
 
     protected override void OnUnmount()
     {
-        Router.Changed -= OnRoute;
+        Ctx.Route.Changed -= OnRoute;
         foreach (var timer in _idleTimers.Values) timer.Dispose();
         _idleTimers.Clear();
         base.OnUnmount();
     }
 
-    private static string CurrentTab()
+    private string CurrentTab()
     {
-        var tab = Router.Current.Value.Get("tab") ?? "recommend";
+        var tab = Ctx.Route.Current.Value.Get("tab") ?? "recommend";
         return Array.IndexOf(Tabs, tab) >= 0 ? tab : "recommend";
     }
 

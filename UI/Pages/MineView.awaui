@@ -418,6 +418,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private sealed record ChipDef(string Key, string Label);
     private sealed record FavCatDef(string Key, string Label);
 
@@ -831,7 +834,7 @@
     private void GoSpace()
     {
         var mid = Me?.Mid ?? 0;
-        if (mid > 0) Router.Navigate("/space/" + mid);
+        if (mid > 0) Ctx.Route.Navigate("/space/" + mid);
     }
 
     private void RequestDeleteHistory(VideoCard v)

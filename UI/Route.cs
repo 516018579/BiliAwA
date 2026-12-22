@@ -56,21 +56,39 @@ public sealed class Route
     }
 }
 
-public static class Router
+/// <summary>
+/// One window's navigation history and current route. The main window owns
+/// <see cref="WindowContext.Main"/>'s scope; a detached player window gets its own, so the
+/// two windows can show different pages at the same time.
+/// </summary>
+public sealed class RouteScope
 {
     private const int HistoryMax = 50;
-    private static readonly List<string> Stack = new();
+    private readonly List<string> _stack = new();
 
-    public static State<Route> Current { get; } = new(Route.Parse("/home"));
+    public RouteScope(string initial = "/home", bool popup = false)
+    {
+        IsPopup = popup;
+        Current = new(Route.Parse(popup ? AddPopupFlag(initial) : initial));
+    }
+
+    /// <summary>True for a detached player window: routes keep popup=1 and never open another window.</summary>
+    public bool IsPopup { get; }
+
+    public State<Route> Current { get; }
 
     /// <summary>Raised after the current route changes (navigation, replace, or back).</summary>
-    public static event Action? Changed;
+    public event Action? Changed;
 
-    public static bool CanGoBack => Stack.Count > 0;
+    public bool CanGoBack => _stack.Count > 0;
 
-    public static void Navigate(string to)
+    public void Navigate(string to)
     {
-        var next = Route.Parse(to);
+        var next = Prepare(to);
+        // In multi-window mode a video/live click in the main window opens (or focuses) the
+        // detached player window instead of replacing the main window's page.
+        if (!IsPopup && ReferenceEquals(this, WindowContext.Main.Route) && DetachedWindows.TryOpen(next))
+            return;
         var prev = Current.Value;
         if (prev.Hash == next.Hash)
         {
@@ -78,29 +96,43 @@ public static class Router
             Changed?.Invoke();
             return;
         }
-        Stack.Add(prev.Hash);
-        if (Stack.Count > HistoryMax) Stack.RemoveAt(0);
+        _stack.Add(prev.Hash);
+        if (_stack.Count > HistoryMax) _stack.RemoveAt(0);
         Current.Value = next;
         Changed?.Invoke();
     }
 
-    public static void Replace(string to)
+    public void Replace(string to)
     {
-        Current.Value = Route.Parse(to);
+        Current.Value = Prepare(to);
         Changed?.Invoke();
     }
 
-    public static void Back()
+    public void Back()
     {
-        if (Stack.Count == 0)
+        if (_stack.Count == 0)
         {
+            if (IsPopup) return;
             Current.Value = Route.Parse("/home");
             Changed?.Invoke();
             return;
         }
-        var hash = Stack[^1];
-        Stack.RemoveAt(Stack.Count - 1);
+        var hash = _stack[^1];
+        _stack.RemoveAt(_stack.Count - 1);
         Current.Value = Route.Parse(hash);
         Changed?.Invoke();
+    }
+
+    /// <summary>A detached window stays detached: append popup=1 to every route it navigates to.</summary>
+    private Route Prepare(string to)
+    {
+        var target = string.IsNullOrWhiteSpace(to) ? "/home" : to;
+        return Route.Parse(IsPopup ? AddPopupFlag(target) : target);
+    }
+
+    private static string AddPopupFlag(string to)
+    {
+        if (to.Contains("popup=1", StringComparison.Ordinal)) return to;
+        return to.Contains('?') ? to + "&popup=1" : to + "?popup=1";
     }
 }

@@ -24,6 +24,10 @@
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private readonly State<List<MessageSession>> _visible = new(new List<MessageSession>());
     private readonly HashSet<long> _seen = new();
     private CancellationTokenSource? _cts;
@@ -32,15 +36,16 @@
     protected override void OnMount()
     {
         base.OnMount();
+        _windowCtx = Ctx;
         _cts = new CancellationTokenSource();
         _ = PollAsync(_cts.Token);
-        Router.Changed += OnRoute;
+        Ctx.Route.Changed += OnRoute;
         AppState.MessagesRead += Dismiss;
     }
 
     protected override void OnUnmount()
     {
-        Router.Changed -= OnRoute;
+        Ctx.Route.Changed -= OnRoute;
         AppState.MessagesRead -= Dismiss;
         _cts?.Cancel();
         base.OnUnmount();
@@ -48,7 +53,7 @@
 
     private void OnRoute()
     {
-        _paused = Router.Current.Value.Name == "messages";
+        _paused = Ctx.Route.Current.Value.Name == "messages";
         if (_paused) _visible.Value = new List<MessageSession>();
     }
 
@@ -61,7 +66,7 @@
     private void Open(long id)
     {
         Dismiss();
-        Router.Navigate($"/messages?to={id}");
+        Ctx.Route.Navigate($"/messages?to={id}");
     }
 
     private async Task PollAsync(CancellationToken ct)

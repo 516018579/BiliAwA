@@ -10,7 +10,7 @@
                     @* The host is mounted immediately so WebKit's process and the surface exist before
                        the stream resolves; the overlay covers the idle player until then. *@
                     <div class="@(Rounded ? "player" : "player flat-corners")">
-                        <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
+                        <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
                         @if (_error.Value is { Length: > 0 } err)
                         {
                             <div class="player-loading">
@@ -113,7 +113,7 @@ else
     <div class="page video-page">
         <div class="video-main">
             <div class="@(Rounded ? "player" : "player flat-corners")">
-                <PlayerHost LoadJson="@_loadJson" Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
+                <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
                 @if (_error.Value is { Length: > 0 } err)
                 {
                     <div class="player-loading">
@@ -210,13 +210,16 @@ else
 }
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext? _windowCtx;
+    private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
+
     private string _bvid = "";
     private long _aid;
     // State-backed so the right-rail parts panel re-renders when a part is switched.
     private readonly State<long> _cidState = new(0);
     private long _cid { get => _cidState.Value; set => _cidState.Value = value; }
     private long _qn = 80;
-    private string _loadJson = "";
     private double _seekTo;
     private double _time;
     private double _beat;
@@ -269,7 +272,8 @@ else
     protected override void OnMount()
     {
         base.OnMount();
-        Router.Changed += OnRoute;
+        _windowCtx = Ctx;
+        Ctx.Route.Changed += OnRoute;
         AppState.MainScrolled += OnMainScrolled;
         Start();
         Root?.RequestAfterLayout(DisableRailScrollAnchoring);
@@ -277,9 +281,9 @@ else
 
     protected override void OnUnmount()
     {
-        Router.Changed -= OnRoute;
+        Ctx.Route.Changed -= OnRoute;
         AppState.MainScrolled -= OnMainScrolled;
-        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
+        if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
         Flush();
@@ -288,9 +292,9 @@ else
 
     private void OnRoute()
     {
-        if (Router.Current.Value.Name != "video") return;
-        if (Router.Current.Value.Part(1) == _bvid) return;
-        if (AppState.PlayerFullscreen.Value) AppState.SetPlayerFullscreen(false);
+        if (Ctx.Route.Current.Value.Name != "video") return;
+        if (Ctx.Route.Current.Value.Part(1) == _bvid) return;
+        if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
         _cts = null;
@@ -299,7 +303,7 @@ else
 
     private void Start()
     {
-        var route = Router.Current.Value;
+        var route = Ctx.Route.Current.Value;
         var view = ++_viewGeneration;
         ++_playGeneration;
         _bvid = route.Part(1);
@@ -331,10 +335,9 @@ else
         _beat = 0;
         _loadedKey = "";
         _loadedStrategy = "";
-        _loadJson = "";
         // Never let a freshly mounted player pick up the previous page's payload from the
-        // statically buffered host state while this page is still resolving its stream.
-        PlayerHost.ClearPendingLoad();
+        // window-scoped player queue while this page is still resolving its stream.
+        Ctx.Player.ClearPendingLoad();
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
         _sideTab.Value = "info";
@@ -428,7 +431,7 @@ else
     private void OnMainScrolled(double offset, double maxOffset)
     {
         // The default web layout scrolls the shell's main column rather than the rail.
-        if (_client || Router.Current.Value.Name != "video") return;
+        if (_client || Ctx.Route.Current.Value.Name != "video") return;
         MaybeLoadMoreComments(offset, maxOffset);
     }
 
@@ -630,13 +633,12 @@ else
             // after a successful resolve: committing it before an await let a cancelled request
             // claim the key, so the real request for the new video saw "already loaded" and the
             // player silently kept the previous video.
-            _loadJson = payload;
             _loadedKey = key;
             _loadedStrategy = Settings.Player.PlayStrategy;
-            PlayerHost.SetLoad(payload);
+            Ctx.Player.SetLoad(payload);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
-            PlayerHost.PushViewerCount(_viewerCount);
+            Ctx.Player.PushViewerCount(_viewerCount);
             _play.Value = play;
 
             if (danmaku is null || storyboard is null || heat is null || marks is null || subtitles is null)
@@ -695,21 +697,21 @@ else
             {
                 danmaku = await Full(danmakuTask).ConfigureAwait(false);
                 if (danmaku is { Count: > 0 } && Current())
-                    PlayerHost.PushDanmaku(PlayerPayload.DanmakuJson(danmaku));
+                    Ctx.Player.PushDanmaku(PlayerPayload.DanmakuJson(danmaku));
             }
 
             if (storyboard is null)
             {
                 storyboard = await Full(storyboardTask).ConfigureAwait(false);
                 if (storyboard is not null && Current())
-                    PlayerHost.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
+                    Ctx.Player.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
             }
 
             if (subtitles is null)
             {
                 subtitles = await Full(subtitleTask).ConfigureAwait(false);
                 if (subtitles is { Count: > 0 } && Current())
-                    PlayerHost.PushSubtitles(PlayerPayload.SubtitlesJson(subtitles));
+                    Ctx.Player.PushSubtitles(PlayerPayload.SubtitlesJson(subtitles));
             }
 
             // The remaining two only affect decorations the payload can rebuild on a reload, so
@@ -742,7 +744,7 @@ else
         _viewersCts?.Dispose();
         _viewersCts = null;
         _viewerCount = 0;
-        PlayerHost.PushViewerCount(0);
+        Ctx.Player.PushViewerCount(0);
     }
 
     private void StartViewers(long aid, long cid, CancellationToken pageToken)
@@ -774,7 +776,7 @@ else
                 if (count != last)
                 {
                     last = count;
-                    PlayerHost.PushViewerCount(count);
+                    Ctx.Player.PushViewerCount(count);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -858,26 +860,19 @@ else
                     }
                     break;
                 case "theater-change":
-                    if (root.TryGetProperty("value", out var vEl) && vEl.ValueKind == JsonValueKind.True)
-                    {
-                        if (HostWindow.WindowState != AwAUI.Platform.WindowState.Maximized)
-                            HostWindow.WindowState = AwAUI.Platform.WindowState.Maximized;
-                    }
-                    else if (root.TryGetProperty("value", out var vEl2) && vEl2.ValueKind == JsonValueKind.False)
-                    {
-                        if (HostWindow.WindowState == AwAUI.Platform.WindowState.Maximized)
-                            HostWindow.WindowState = AwAUI.Platform.WindowState.Normal;
-                    }
+                    // Theater mode fills the current page; never touch the native window state.
+                    Ctx.SetPlayerTheater(root.TryGetProperty("value", out var thEl)
+                        && thEl.ValueKind == JsonValueKind.True);
                     break;
                 case "fullscreen-change":
-                    AppState.SetPlayerFullscreen(
+                    Ctx.SetPlayerFullscreen(
                         root.TryGetProperty("value", out var fsEl) && fsEl.ValueKind == JsonValueKind.True);
                     break;
                 case "open-danmaku-settings":
-                    Router.Navigate("/settings?tab=danmaku");
+                    Ctx.Route.Navigate("/settings?tab=danmaku");
                     break;
                 case "open-cdn-settings":
-                    Router.Navigate("/settings?tab=cdn");
+                    Ctx.Route.Navigate("/settings?tab=cdn");
                     break;
                 case "cdn-test":
                     if (root.TryGetProperty("region", out var regionEl) && regionEl.ValueKind == JsonValueKind.String)
@@ -936,11 +931,11 @@ else
                     bestLabel = BiliClient.NodeByKey(r.Key)?.Label ?? r.Key;
                 }
             }
-            PlayerHost.PushCdnResults(JsonSerializer.Serialize(new { region, results, bestKey, bestLabel }));
+            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(new { region, results, bestKey, bestLabel }));
         }
         catch (Exception ex)
         {
-            PlayerHost.PushCdnResults(JsonSerializer.Serialize(new { region, results = new List<object>(), error = ex.Message }));
+            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(new { region, results = new List<object>(), error = ex.Message }));
         }
     }
 
@@ -953,7 +948,7 @@ else
         if (string.IsNullOrEmpty(requestedStrategy) || requestedStrategy == _loadedStrategy) return;
         if (view != _viewGeneration || cid != _cid) return;
         if (_cts is null || _cts.IsCancellationRequested || _cid <= 0) return;
-        if (Router.Current.Value.Name != "video") return;
+        if (Ctx.Route.Current.Value.Name != "video") return;
         // Codec preference is consumed when the stream is resolved, so pick the new track
         // now and resume from the position the player last reported.
         _loadedKey = "";
@@ -968,7 +963,7 @@ else
         var p = Settings.Player;
         if (p.LoopSingle)
         {
-            PlayerHost.Replay();
+            Ctx.Player.Replay();
             return;
         }
         if (p.PlayMode != "auto" && !p.LoopList) return;
@@ -983,7 +978,7 @@ else
                 if (nextIndex >= 0)
                 {
                     var next = collection.Episodes[nextIndex];
-                    if (IsCurrentEpisode(next)) PlayerHost.Replay();
+                    if (IsCurrentEpisode(next)) Ctx.Player.Replay();
                     else OpenEpisode(next);
                 }
                 return;
@@ -1000,7 +995,7 @@ else
             }
         }
         // A standalone video behaves as a list of one: 列表循环 replays it.
-        if (p.LoopList) PlayerHost.Replay();
+        if (p.LoopList) Ctx.Player.Replay();
     }
 
     private bool IsCurrentEpisode(VideoCollectionEpisode ep)
@@ -1009,8 +1004,8 @@ else
 
     private void OpenEpisode(VideoCollectionEpisode ep)
     {
-        if (ep.Bvid.Length > 0) Router.Navigate($"/video/{ep.Bvid}");
-        else if (ep.Aid > 0) Router.Navigate($"/video/av{ep.Aid}");
+        if (ep.Bvid.Length > 0) Ctx.Route.Navigate($"/video/{ep.Bvid}");
+        else if (ep.Aid > 0) Ctx.Route.Navigate($"/video/av{ep.Aid}");
     }
 
     private void OnProgress(double t)

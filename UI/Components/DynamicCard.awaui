@@ -250,6 +250,9 @@
 </div>
 
 @code {
+    // Each window has its own route history and fullscreen state; components inherit theirs.
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private sealed record DynPiece(string Text, MessageEmote? Emote);
 
     private static List<DynPiece> TextPieces(string? text, Dictionary<string, MessageEmote>? emotes)
@@ -349,7 +352,7 @@
 
     private void OpenOwner(long mid)
     {
-        if (mid > 0) Router.Navigate($"/space/{mid}");
+        if (mid > 0) Ctx.Route.Navigate($"/space/{mid}");
     }
 
     private void ToggleExpanded()
@@ -363,16 +366,16 @@
         if (v == null) return;
         if (v.Kind == "live")
         {
-            if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
+            if (v.RoomId > 0) Ctx.Route.Navigate($"/live/{v.RoomId}");
             return;
         }
-        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
-        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+        if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
+        else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");
     }
 
     private void OpenLive(long roomId)
     {
-        if (roomId > 0) Router.Navigate($"/live/{roomId}");
+        if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
     }
 
     private static string LiveMeta(DynamicLive live)
@@ -426,11 +429,11 @@
         if (v == null) return;
         if (v.Kind == "live")
         {
-            if (v.RoomId > 0) Router.Navigate($"/live/{v.RoomId}");
+            if (v.RoomId > 0) Ctx.Route.Navigate($"/live/{v.RoomId}");
             return;
         }
-        if (!string.IsNullOrEmpty(v.Bvid)) Router.Navigate($"/video/{v.Bvid}");
-        else if (v.Aid > 0) Router.Navigate($"/video/av{v.Aid}");
+        if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
+        else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");
     }
 
     private void OpenBlocked()

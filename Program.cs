@@ -186,7 +186,7 @@ public sealed class BiliApplication : Application
                     ShowInTaskbar = true,
                 })
                 {
-                    Content = new Shell(),
+                    Content = new WindowRoot { Context = WindowContext.Main },
                 };
                 // A later launch signals this instance; it raises its own window
                 // (restoring it first if it was minimized).
@@ -194,7 +194,7 @@ public sealed class BiliApplication : Application
                 desktop.MainWindow = window;
                 break;
             case SingleViewApplicationLifetime singleView:
-                singleView.MainView = new Shell();
+                singleView.MainView = new WindowRoot { Context = WindowContext.Main };
                 break;
         }
     }

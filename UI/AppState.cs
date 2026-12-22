@@ -34,25 +34,6 @@ public static class AppState
     public static State<List<VideoCard>?> MineHistory { get; } = new((List<VideoCard>?)null);
     public static State<List<VideoCard>?> MineLater { get; } = new((List<VideoCard>?)null);
     public static State<List<FavFolder>?> MineFolders { get; } = new((List<FavFolder>?)null);
-    /// <summary>True while the player page owns the screen (player fullscreen button / F key).</summary>
-    public static State<bool> PlayerFullscreen { get; } = new(false);
-
-    /// <summary>Raised on the UI thread after <see cref="PlayerFullscreen"/> changes.</summary>
-    public static event Action<bool>? PlayerFullscreenChanged;
-
-    /// <summary>
-    /// Enters or leaves the shell-driven player fullscreen. The shell owns the native window
-    /// state so every player page (video and live) shares one window transition.
-    /// </summary>
-    public static void SetPlayerFullscreen(bool on)
-    {
-        Commit(() =>
-        {
-            if (PlayerFullscreen.Value == on) return;
-            PlayerFullscreen.Value = on;
-            PlayerFullscreenChanged?.Invoke(on);
-        });
-    }
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;
@@ -68,7 +49,7 @@ public static class AppState
     /// </summary>
     public static event Action? FloatingPanelsDismissRequested;
     public static void RequestFloatingPanelsDismiss() => FloatingPanelsDismissRequested?.Invoke();
-    public static Route Route => Router.Current.Value;
+    public static Route Route => WindowContext.Main.Route.Current.Value;
 
     /// <summary>Conversations that were opened in this process; used to damp the unread badge.</summary>
     public static Dictionary<long, long> SeenConversations { get; } = new();
