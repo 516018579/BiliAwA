@@ -56,6 +56,20 @@ public partial class BiliClient
         return result;
     }
 
+    /// <summary>room/v1/Room/get_info reports live_time as a local "yyyy-MM-dd HH:mm:ss" string.</summary>
+    private static long ParseLiveStart(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 0;
+        if (DateTimeOffset.TryParseExact(text.Trim(), "yyyy-MM-dd HH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeLocal, out var exact))
+            return exact.ToUnixTimeSeconds();
+        return DateTimeOffset.TryParse(text.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeLocal, out var parsed)
+            ? parsed.ToUnixTimeSeconds()
+            : 0;
+    }
+
     public async Task<LiveRoom> LiveRoomInfoAsync(long roomId, CancellationToken ct = default)
     {
         var data = await GetAsync("https://api.live.bilibili.com/room/v1/Room/get_info",
@@ -71,6 +85,7 @@ public partial class BiliClient
             Online = data.Long("online"),
             Watched = LiveWatched.TryGetValue(data.Long("room_id"), out var watched) ? watched : 0,
             LiveStatus = data.Int("live_status"),
+            LiveStart = ParseLiveStart(data.Str("live_time")),
             AreaName = data.Str("area_name"),
             Uid = data.Long("uid"),
             Attention = data.Long("attention"),
@@ -126,15 +141,12 @@ public partial class BiliClient
                 ["platform"] = "web",
                 ["ptype"] = "8",
                 ["dolby"] = "5",
+                // Official web player requests the richer quality labels: media_base_desc
+                // carries e.g. "1080P 原画" plus the "高帧率" tag instead of plain "原画".
+                ["qn_desc_more_ab"] = "1",
             }, RefererLive, ct).ConfigureAwait(false);
 
         var room = new LiveRoom { RoomId = roomId };
-        string hls = "", flv = "";
-        var hlsUrls = new List<string>();
-        var flvUrls = new List<string>();
-        long hlsQn = 0, flvQn = 0;
-        var hlsAccept = new List<long>();
-        var flvAccept = new List<long>();
 
         var playurl = data.Prop("playurl_info").Prop("playurl");
         var qnLabels = new Dictionary<long, string>();
@@ -143,11 +155,29 @@ public partial class BiliClient
             var qd = (JsonElement?)qEl;
             var labelQn = qd.Long("qn");
             var desc = qd.Str("desc");
-            if (labelQn > 0 && desc.Length > 0) qnLabels[labelQn] = desc;
+            var detail = qd.Prop("media_base_desc").Prop("detail_desc");
+            var detailDesc = detail.Str("desc");
+            var label = desc;
+            if (detailDesc.Length > 0)
+            {
+                label = detailDesc;
+                var tags = detail.StrList("tag");
+                if (tags.Count > 0) label += "（" + string.Join(" ", tags) + "）";
+            }
+            if (labelQn > 0 && label.Length > 0)
+            {
+                // The list can carry HDR variants of the same qn; keep the richer plain SDR
+                // entry (the one with media_base_desc) when both are present.
+                if (!qnLabels.TryGetValue(labelQn, out var existing) || detailDesc.Length > 0 || existing.Length == 0)
+                    qnLabels[labelQn] = label;
+            }
         }
 
-        var streams = playurl.Arr("stream");
-        foreach (var sEl in streams)
+        // Every playable codec is a candidate. HEVC streams carry tiers AVC does not (for
+        // example qn 25000 原画真彩 / 4K), so the menu is the union of all accept_qn lists
+        // like the official web player instead of just the first codec's list.
+        var candidates = new List<(bool IsHls, string Format, string Codec, long Qn, List<long> Accept, List<string> Urls)>();
+        foreach (var sEl in playurl.Arr("stream"))
         {
             var stream = (JsonElement?)sEl;
             var protocolName = stream.Str("protocol_name");
@@ -182,57 +212,66 @@ public partial class BiliClient
                     var lower = (protocolName + formatName + url).ToLowerInvariant();
                     var path = url.Split('?')[0];
                     var isHls = lower.Contains("m3u8") || path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
-
-                    if (isHls)
-                    {
-                        if (hls.Length == 0)
-                        {
-                            hls = url;
-                            hlsUrls = urls;
-                            hlsQn = currentQn;
-                            hlsAccept = accept;
-                        }
-                    }
-                    else if (flv.Length == 0)
-                    {
-                        flv = url;
-                        flvUrls = urls;
-                        flvQn = currentQn;
-                        flvAccept = accept;
-                    }
+                    candidates.Add((isHls, formatName.ToLowerInvariant(), codec.Str("codec_name").ToLowerInvariant(),
+                        currentQn, accept, urls));
                 }
             }
         }
 
-        // FLV is preferred: WebKit cannot play the HLS playlists Bilibili serves.
-        if (flv.Length > 0)
+        var acceptedUnion = new HashSet<long>();
+        foreach (var candidate in candidates)
+            foreach (var q in candidate.Accept) acceptedUnion.Add(q);
+
+        // Pick a stream that really serves the requested tier. FLV AVC is the preferred
+        // path (the bundled flv.js has no HEVC support); a tier only HEVC offers (4K) falls
+        // back to the native HLS pipeline, preferring fMP4 over TS for HEVC.
+        int PickIndex()
         {
-            room.LiveUrl = flv;
-            room.Format = "flv";
+            int Find(Func<(bool IsHls, string Format, string Codec, long Qn, List<long> Accept, List<string> Urls), bool> pred)
+            {
+                for (var i = 0; i < candidates.Count; i++)
+                    if (pred(candidates[i])) return i;
+                return -1;
+            }
+            var idx = Find(c => c.Qn == qn && !c.IsHls && c.Codec != "hevc");
+            if (idx < 0) idx = Find(c => c.Qn == qn && c.IsHls && c.Format == "fmp4");
+            if (idx < 0) idx = Find(c => c.Qn == qn && c.IsHls);
+            if (idx < 0) idx = Find(c => c.Qn == qn && !c.IsHls);
+            if (idx < 0) idx = Find(c => !c.IsHls);
+            if (idx < 0)
+            {
+                long bestQn = -1;
+                for (var i = 0; i < candidates.Count; i++)
+                    if (candidates[i].Qn > bestQn) { bestQn = candidates[i].Qn; idx = i; }
+            }
+            return idx;
+        }
+
+        var pickIdx = PickIndex();
+        if (pickIdx >= 0)
+        {
+            var chosen = candidates[pickIdx];
+            room.LiveUrl = chosen.Urls[0];
+            room.Format = chosen.IsHls ? "hls" : "flv";
+            room.LiveUrls = chosen.Urls;
+            room.Qn = chosen.Qn > 0 ? chosen.Qn : qn;
         }
         else
         {
-            room.LiveUrl = hls;
-            room.Format = "hls";
+            room.Qn = qn;
         }
-        room.LiveUrls = flv.Length > 0 ? flvUrls : hlsUrls;
 
-        // Offer the tiers this stream actually accepts, ordered like the official
-        // live quality menu (highest first) and labelled with g_qn_desc.
-        var accepted = flv.Length > 0 ? flvAccept : hlsAccept;
-        var chosenQn = flv.Length > 0 ? flvQn : hlsQn;
-        if (chosenQn <= 0) chosenQn = qn;
-        room.Qn = chosenQn;
-
+        // Offer the tiers the streams accept, ordered like the official live quality menu
+        // (highest first) and labelled with g_qn_desc.
         var qualities = new List<Quality>();
         foreach (var candidate in qnLabels.Keys.OrderByDescending(k => k))
         {
-            if (accepted.Count > 0 && !accepted.Contains(candidate)) continue;
+            if (acceptedUnion.Count > 0 && !acceptedUnion.Contains(candidate)) continue;
             qualities.Add(new Quality { Qn = candidate, Desc = qnLabels[candidate] });
         }
-        if (qualities.Count == 0 && accepted.Count > 0)
+        if (qualities.Count == 0 && acceptedUnion.Count > 0)
         {
-            foreach (var candidate in accepted.OrderByDescending(k => k))
+            foreach (var candidate in acceptedUnion.OrderByDescending(k => k))
                 qualities.Add(new Quality { Qn = candidate, Desc = LiveQualityLabel(candidate) });
         }
         if (!qualities.Any(q => q.Qn == room.Qn))

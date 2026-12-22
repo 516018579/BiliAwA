@@ -17,7 +17,7 @@
 </div>
 
 @code {
-    // The ten tabs of the Go settings page, in the same order.
+    // The ten Go settings tabs in their original order, plus the WebView cache page.
     private static readonly (string Key, string Label, string Icon, string Subtitle)[] Tabs =
     {
         ("appearance", "外观主题", "Palette", "主题、强调色与动效"),
@@ -29,6 +29,7 @@
         ("assist", "空降助手", "Zap", "自动跳过片头片尾"),
         ("messages", "私信", "MessageSquare", "新消息提示方式"),
         ("cdn", "CDN 检查", "Gauge", "线路测速与锁定"),
+        ("cache", "WebView 缓存", "Trash2", "播放器网络缓存自动清理"),
         ("about", "关于", "Info", "版本与数据"),
     };
 

@@ -10,6 +10,8 @@
     <AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>
     <EnableDefaultEmbeddedResourceItems>true</EnableDefaultEmbeddedResourceItems>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- The macOS WebView cache bridge passes an Objective-C block literal to WKWebsiteDataStore. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Desktop packages are chosen per target OS. Windows can be selected explicitly for
          cross-compilation (or inferred from a win-* RuntimeIdentifier); otherwise macOS is used. -->
     <BiliAwAPlatform Condition="'$(BiliAwAPlatform)' == '' and '$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('win'))">Windows</BiliAwAPlatform>
@@ -28,19 +30,19 @@
     <ProjectReference Include="Core/BiliCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.3.1" />
-    <PackageReference Include="AwAUI.Desktop" Version="0.3.1" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.1" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.3.1" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
-    <PackageReference Include="AwAUI.Markup" Version="0.3.1" PrivateAssets="all" />
-    <PackageReference Include="AwAUI.Shadcn" Version="0.3.1" />
-    <PackageReference Include="AwAUI.Tailwind" Version="0.3.1" />
-    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.1" />
-    <PackageReference Include="AwAUI.WebView" Version="0.3.1" />
-    <PackageReference Include="AwAUI.Charts" Version="0.3.1" />
-    <PackageReference Include="AwAUI.DevTools" Version="0.3.1" />
-    <PackageReference Include="AwAUI.WebView.Win32" Version="0.3.1" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.3.1" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI" Version="0.3.5" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.3.5" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.5" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.3.5" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI.Markup" Version="0.3.5" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Shadcn" Version="0.3.5" />
+    <PackageReference Include="AwAUI.Tailwind" Version="0.3.5" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.5" />
+    <PackageReference Include="AwAUI.WebView" Version="0.3.5" />
+    <PackageReference Include="AwAUI.Charts" Version="0.3.5" />
+    <PackageReference Include="AwAUI.DevTools" Version="0.3.5" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.3.5" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.3.5" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
   </ItemGroup>
   <ItemGroup>
     <AwAUIGlobalStylesheet Include="Styles/app.css" />

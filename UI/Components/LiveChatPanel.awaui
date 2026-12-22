@@ -1,3 +1,4 @@
+@using AwAUI.Platform
 <div class="chat-panel">
   <div class="chat-head">
     <span>
@@ -9,7 +10,7 @@
       <text>@RoomViewerText</text>
     </span>
   </div>
-  <div class="chat-list" @ref="_list">
+  <div class="chat-list" @ref="_list" @onwheel="OnChatWheel" @onpointerdown="OnChatPointerDown">
     @foreach (var line in _lines.Value)
     {
       var m = line.Msg;
@@ -142,6 +143,10 @@
     private const double BottomSnap = 60;
     private const double OffsetEpsilon = 0.5;
     private bool _followTail = true;
+    // Only a deliberate wheel / pointer gesture may release tail-follow. Programmatic pins,
+    // list pruning and the framework's own scroll anchoring also move the offset and used to
+    // look like the reader scrolling up, which silently froze auto-scroll after a while.
+    private bool _userScroll;
     private bool _syncingTail;
     private bool _pinPending;
     private double _lastOffsetY = double.NaN;
@@ -213,6 +218,7 @@
         lock (_pending) _pending.Clear();
         _lines.Value = new List<Line>();
         _followTail = true;
+        _userScroll = false;
         _syncingTail = true;
         _pinPending = true;
         Invalidate();
@@ -314,7 +320,7 @@
         var gap = Math.Max(0, ctl.MaxOffset.Y - y);
         if (dy < -OffsetEpsilon)
         {
-            if (_followTail && !_syncingTail && gap > OffsetEpsilon)
+            if (_followTail && !_syncingTail && _userScroll && gap > OffsetEpsilon)
             {
                 _followTail = false;
                 Invalidate();
@@ -324,11 +330,16 @@
         if (!_followTail && dy >= 0 && gap <= BottomSnap)
         {
             _followTail = true;
+            _userScroll = false;
             _pinPending = true;
             Invalidate();
             PinBottom(ctl);
         }
     }
+
+    private void OnChatWheel(WheelEvent e) => _userScroll = true;
+
+    private void OnChatPointerDown(PointerEvent e) => _userScroll = true;
 
     private void PinBottom(ScrollController ctl)
     {
@@ -340,6 +351,7 @@
     private void JumpToLatest()
     {
         _followTail = true;
+        _userScroll = false;
         _pinPending = true;
         Invalidate();
         if (_scroll is { } ctl) PinBottom(ctl);

@@ -115,6 +115,15 @@ public sealed class MessagesSettings
     public bool Popup { get; set; }
 }
 
+/// <summary>Automatic housekeeping for the embedded player's WebView network cache.</summary>
+public sealed class WebViewCacheSettings
+{
+    /// <summary>Clear the cache automatically once it grows past <see cref="MaxSizeMB"/>.</summary>
+    public bool AutoClear { get; set; } = true;
+    /// <summary>Cache size limit in MB; one of 32, 64, 128 or 256.</summary>
+    public int MaxSizeMB { get; set; } = 64;
+}
+
 /// <summary>Persisted configuration. JSON keys match BiliGo's settings.json exactly.</summary>
 public sealed class SettingsModel
 {
@@ -149,6 +158,7 @@ public sealed class SettingsModel
     public AssistSettings Assist { get; set; } = new();
     public CdnSettings Cdn { get; set; } = new();
     public MessagesSettings Messages { get; set; } = new();
+    public WebViewCacheSettings WebViewCache { get; set; } = new();
     public bool DanmakuPopup { get; set; } = true;
 
     internal static SettingsModel Default() => new();
@@ -187,6 +197,10 @@ public sealed class SettingsModel
         s.Assist ??= new AssistSettings();
         s.Cdn ??= new CdnSettings();
         s.Messages ??= new MessagesSettings();
+        s.WebViewCache ??= new WebViewCacheSettings();
+        s.WebViewCache.MaxSizeMB = s.WebViewCache.MaxSizeMB is 32 or 64 or 128 or 256
+            ? s.WebViewCache.MaxSizeMB
+            : d.WebViewCache.MaxSizeMB;
         if (s.Danmaku.FontSize == 0) s.Danmaku = new DanmakuSettings();
         if (s.LiveDanmaku.FontSize == 0) s.LiveDanmaku = new DanmakuSettings { FontSize = 18, Area = 100, Density = 90 };
         if (s.Player.Volume == 0) s.Player.Volume = d.Player.Volume;

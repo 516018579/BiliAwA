@@ -109,6 +109,7 @@
     {
         base.OnMount();
         AppState.LoadSettings();
+        WebViewCache.Start();
         RemoteImages.Install(Root);
 
         _route.Value = Router.Current.Value;
@@ -136,6 +137,7 @@
 
     protected override void OnUnmount()
     {
+        WebViewCache.Stop();
         ScrollMotion.Cancel();
         _restoreTimer?.Dispose();
         _restoreTimer = null;

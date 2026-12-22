@@ -300,7 +300,9 @@ public sealed class BiliService
             if (data.Durl.Count > 0)
             {
                 res.Kind = "flv";
-                res.Url = _media.Proxy(Rewrite(data.Durl[0], cfg.Cdn));
+                var durl = Rewrite(data.Durl[0], cfg.Cdn);
+                res.CdnHost = HostOf(durl);
+                res.Url = _media.Proxy(durl);
                 return res;
             }
             throw new BiliException(-1, "没有可用的播放地址，可能需要在网页版登录后重试");
@@ -320,12 +322,16 @@ public sealed class BiliService
 
         res.Kind = "dash";
         res.Cdn = cfg.Cdn.Node;
+        res.CdnHost = HostOf(video.BaseUrl);
         res.Url = _media.BuildMpd(data, video, audio);
         _media.Proxy(video.BaseUrl, video.BackupUrl);
         res.AudioUrl = audio.BaseUrl.Length > 0 ? _media.Proxy(audio.BaseUrl, audio.BackupUrl) : "";
         if (data.Qn > 0) res.Qn = video.Id;
         return res;
     }
+
+    private static string HostOf(string url) =>
+        System.Uri.TryCreate(url, System.UriKind.Absolute, out var uri) ? uri.Host : "";
 
     /// <summary>Applies the CDN pin and the PCDN block to one media URL.</summary>
     private static string Rewrite(string raw, CdnSettings cdn)
@@ -427,7 +433,7 @@ public sealed class BiliService
     public async Task<PlayResult> LivePlay(long roomId, long qn = 10000, CancellationToken ct = default)
     {
         var room = await _bili.LivePlayUrlAsync(roomId, qn, ct).ConfigureAwait(false);
-        var res = new PlayResult { Kind = "flv", Qn = room.Qn, Qualities = room.Qualities };
+        var res = new PlayResult { Kind = "flv", Qn = room.Qn, Qualities = room.Qualities, CdnHost = HostOf(room.LiveUrl) };
         if (room.Format == "hls")
         {
             res.Kind = "hls";
@@ -458,16 +464,40 @@ public sealed class BiliService
         {
             try
             {
-                await _bili.LiveChatAsync(roomId, AppServices.PublishLiveMessage, cts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // StopChat or page navigation: expected.
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[live] chat {roomId} closed: {ex.Message}");
-                AppServices.PublishLiveMessage(new LiveMsg { Kind = "system", Text = "弹幕连接中断：" + ex.Message });
+                var attempt = 0;
+                while (!cts.IsCancellationRequested)
+                {
+                    var started = DateTime.UtcNow;
+                    try
+                    {
+                        await _bili.LiveChatAsync(roomId, AppServices.PublishLiveMessage, cts.Token).ConfigureAwait(false);
+                        if (cts.IsCancellationRequested) break;
+                        Debug.WriteLine($"[live] chat {roomId} socket closed by server, reconnecting");
+                    }
+                    catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[live] chat {roomId} closed: {ex.Message}");
+                        AppServices.PublishLiveMessage(new LiveMsg { Kind = "system", Text = "弹幕连接中断，正在重连…" });
+                    }
+
+                    // A connection that lasted a while means the network is healthy again; do
+                    // not keep the backoff from a previous outage.
+                    if ((DateTime.UtcNow - started).TotalSeconds > 30) attempt = 0;
+                    attempt++;
+                    var delayMs = Math.Min(15000, (int)(800 * Math.Pow(1.8, Math.Min(attempt, 8))));
+                    try
+                    {
+                        await Task.Delay(delayMs, cts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
             }
             finally
             {

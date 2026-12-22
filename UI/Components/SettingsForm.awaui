@@ -7,7 +7,7 @@
     // drift apart. `Section` picks the body to paint.
 
     // Which body: appearance, window, recommend, danmaku, danmaku-form,
-    // live-danmaku, player, assist, messages, cdn, about.
+    // live-danmaku, player, assist, messages, cdn, cache, about.
     public string Section { get; set; } = "appearance";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -60,6 +60,8 @@
     private readonly State<bool> _confirmReset = new(false);
     private readonly State<bool> _fontPicker = new(false);
     private readonly State<string> _fontQuery = new("");
+    private readonly State<long> _cacheBytes = new(-1);
+    private readonly State<bool> _cacheBusy = new(false);
 
     private CancellationTokenSource? _cts;
 
@@ -88,11 +90,17 @@
         AppState.SettingsChanged += OnSettingsChanged;
         _nodes.Value = AppServices.Bili.CdnNodes();
         LoadCdnResults();
+        if (Section == "cache")
+        {
+            _cacheBytes.Value = WebViewCache.Measure();
+            WebViewCache.Changed += OnCacheChanged;
+        }
     }
 
     protected override void OnUnmount()
     {
         AppState.SettingsChanged -= OnSettingsChanged;
+        if (Section == "cache") WebViewCache.Changed -= OnCacheChanged;
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
@@ -597,6 +605,30 @@
     {
         await AppState.ResetSettingsAsync();
         _confirmReset.Value = false;
+    }
+
+    // ---------- WebView cache ----------
+
+    private void OnCacheChanged(long bytes) => _cacheBytes.Value = bytes;
+
+    private string CacheSizeText => _cacheBytes.Value < 0
+        ? "正在计算…"
+        : "已占用 " + WebViewCache.FormatBytes(_cacheBytes.Value);
+
+    private static string CacheLimitLabel(int mb) => mb >= 1024 ? (mb / 1024) + " GB" : mb + " MB";
+
+    private async Task ClearCacheAsync()
+    {
+        if (_cacheBusy.Value) return;
+        _cacheBusy.Value = true;
+        try
+        {
+            await WebViewCache.ClearManuallyAsync();
+        }
+        finally
+        {
+            _cacheBusy.Value = false;
+        }
     }
 
 
@@ -1549,6 +1581,54 @@
         </div>
       </div>
     </div>
+  </div>
+}
+
+
+@if (Section == "cache")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">WebView 缓存</div>
+      <div class="hint">视频播放使用的内嵌浏览器网络缓存（视频分片等）</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动清理</text>
+        <span>缓存超过上限时自动清理；正在播放时不会打断，离开播放页后再清理</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.WebViewCache.AutoClear ? " on" : ""))" @onclick="@(() => Save(Bool("webViewCache", "autoClear", !Settings.WebViewCache.AutoClear)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">缓存上限</text>
+        <span>超过后自动清理</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var limit in WebViewCache.Limits)
+          {
+            var size = limit;
+            <AwAUI.UI.Button @key="size" class="@("btn-el" + (Settings.WebViewCache.MaxSizeMB == size ? " on" : ""))" @onclick="@(() => Save(NumJson("webViewCache", "maxSizeMB", size, true)))">@CacheLimitLabel(size)</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">当前缓存</text>
+        <span>@CacheSizeText</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="btn-el btn small" disabled="@_cacheBusy.Value" @onclick="@(() => _ = ClearCacheAsync())">
+          <Icon Document="@Icons.Get("Trash2")" Size="13px" />
+          <span>@(_cacheBusy.Value ? "正在清理…" : "立即清理")</span>
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="hint">仅清理内嵌网页的网络缓存，不会删除登录状态、观看进度或设置。自动清理会在启动后、离开播放页时以及每 2 分钟检查一次缓存大小。</div>
   </div>
 }
 

@@ -193,6 +193,8 @@ public sealed class LiveRoom
     /// <summary>Watched/viewer count shown in the room's 「看过」 slot (watched_show.num).</summary>
     public long Watched { get; set; }
     public int LiveStatus { get; set; }
+    /// <summary>Unix time (seconds) the current stream went live; 0 when unknown.</summary>
+    public long LiveStart { get; set; }
     public string AreaName { get; set; } = "";
     public string Uname { get; set; } = "";
     public string Face { get; set; } = "";
@@ -786,6 +788,8 @@ public sealed class PlayResult
     public double Duration { get; set; }
     public List<Quality> Qualities { get; set; } = new();
     public string Cdn { get; set; } = "";
+    /// <summary>Real CDN host of the resolved media URL (the page only sees the loopback proxy).</summary>
+    public string CdnHost { get; set; } = "";
 }
 
 public sealed class AuthStatus

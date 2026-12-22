@@ -81,6 +81,7 @@ public static class PlayerPayload
             cdnNode = settings.Cdn.Mode == "manual"
                 ? (BiliClient.NodeByKey(settings.Cdn.Node)?.Label ?? settings.Cdn.Node)
                 : "自动选择",
+            cdnHost = play.CdnHost,
             cdn = new
             {
                 currentKey = settings.Cdn.Mode == "manual" ? settings.Cdn.Node : "auto",

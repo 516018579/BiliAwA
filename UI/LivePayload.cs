@@ -23,6 +23,11 @@ public static class LivePayload
         var poster = room == null
             ? ""
             : Fmt.Img(string.IsNullOrEmpty(room.Keyframe) ? room.Cover : room.Keyframe, 1280);
+        // The live stream URL still carries the real CDN host (the page only sees the loopback
+        // proxy URL), so surface it for the right-click 视频统计信息 panel.
+        var liveHost = "";
+        if (room != null && System.Uri.TryCreate(room.LiveUrl, System.UriKind.Absolute, out var liveUri))
+            liveHost = liveUri.Host;
 
         var payload = new
         {
@@ -31,6 +36,8 @@ public static class LivePayload
             isLive = true,
             quiet,
             roomId,
+            liveStart = room?.LiveStart ?? 0,
+            cdnNode = string.IsNullOrEmpty(play.CdnHost) ? liveHost : play.CdnHost,
             title = room?.Title ?? "",
             subtitle = room?.Uname ?? "",
             poster,

@@ -32,6 +32,9 @@ else
     /// <summary>The mounted host, so a page can push late data (danmaku, storyboard) without a ref.</summary>
     private static PlayerHost? s_live;
 
+    /// <summary>True while a mounted player owns a native web view (cache cleanup waits for it to close).</summary>
+    public static bool HasPlayer => s_live is not null;
+
     /// <summary>
     /// The payload a mounted host should be showing. It lives in a static because AwAUI builds a
     /// fresh child instance for every parent render and keeps whichever one mounted first: a prop
@@ -141,6 +144,7 @@ else
     protected override void OnUnmount()
     {
         if (ReferenceEquals(s_live, this)) s_live = null;
+        WebViewCache.RequestCheck();
         AppState.SettingsChanged -= OnSettingsChanged;
         if (_layoutRoot is not null)
         {
@@ -161,6 +165,12 @@ else
             AllowJavaScript = true,
             InjectBridgeScript = true,
             AutoplayPolicy = WebViewAutoplayPolicy.AllowAll,
+            // Keep the Win32 WebView2 profile inside the app data directory so the WebView cache
+            // page can measure and clear its disk cache. The macOS backend ignores this and uses
+            // the default WKWebsiteDataStore.
+            ProfileDirectory = OperatingSystem.IsWindows()
+                ? System.IO.Path.Combine(AppServices.DataDir, "webview")
+                : null,
             // WebView2 is a separate native surface: transparent pixels show the desktop, not
             // the AwAUI window underneath. Keep it opaque and match the surrounding shell so
             // the CSS-rounded video corners blend into the panel instead of leaving a dark rim.

@@ -116,7 +116,7 @@
 
   var state = {
     settings: defaultSettings(),
-    kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '', cdnNode: '自动选择', bvid: '', aid: 0, page: 1,
+    kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '', cdnNode: '自动选择', cdnHost: '', bvid: '', aid: 0, page: 1, liveStart: 0,
     cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
     duration: 0, qualities: [], qn: 0, chapters: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
@@ -2503,13 +2503,16 @@
     state.assist.since = 0;
     state.assist.skipped = {};
     state.isLive = !!p.isLive;
+    state.liveStart = num(p.liveStart, 0);
+    state.cdnHost = typeof p.cdnHost === 'string' ? p.cdnHost : '';
     state.roomId = p.roomId == null ? null : num(p.roomId, null);
     state.bvid = (typeof p.bvid === 'string') ? p.bvid : '';
     state.aid = Math.max(0, num(p.aid, 0));
     state.page = Math.max(1, Math.round(num(p.page, 1)));
     // A reconnect of the same live room keeps its pinned SC history; every other
     // load (another room or back to VOD) starts with an empty dock.
-    if (!(state.isLive && wasLive && state.roomId === previousRoomId)) LiveSuperChat.clear();
+    var keepLiveState = state.isLive && wasLive && state.roomId === previousRoomId;
+    if (!keepLiveState) LiveSuperChat.clear();
     // The lottery state is owned by the native room view and re-sent after every load.
     LiveLottery.reset();
 
@@ -2554,7 +2557,10 @@
     else video.removeAttribute('poster');
 
     state.danmakuList = Array.isArray(p.danmaku) ? p.danmaku : [];
-    Danmaku.load(state.danmakuList);
+    // Live danmaku live on the canvas (not in the timeline list). A refresh or quality
+    // switch of the same room must keep the overlay and its queued arrivals instead of
+    // clearing them with the empty timeline payload.
+    if (!keepLiveState) Danmaku.load(state.danmakuList);
     Danmaku.setEnabled(state.settings.danmaku.enabled);
     Subtitles.setTracks(Array.isArray(p.subtitles) ? p.subtitles : []);
 
@@ -2824,9 +2830,30 @@
     state.buffered = b;
   }
 
+  function fmtLiveDuration(totalSec) {
+    totalSec = Math.max(0, Math.floor(totalSec));
+    var h = Math.floor(totalSec / 3600);
+    var m = Math.floor((totalSec % 3600) / 60);
+    var s2 = totalSec % 60;
+    var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return h > 0 ? (h + ':' + pad(m) + ':' + pad(s2)) : (pad(m) + ':' + pad(s2));
+  }
+
+  // 直播时长 = now − room.live_time（开播时间），未知时退回「直播中」。
+  function liveDurationText() {
+    if (!(state.liveStart > 0)) return '直播中';
+    return fmtLiveDuration(Date.now() / 1000 - state.liveStart);
+  }
+
+  function updateLiveClock() {
+    if (!state.isLive || !state.loaded) return;
+    var text = liveDurationText();
+    if (el.durTime.textContent !== text) el.durTime.textContent = text;
+  }
+
   function updateDurationUI() {
     if (state.isLive) {
-      el.durTime.textContent = '直播中';
+      el.durTime.textContent = liveDurationText();
       el.seekArea.setAttribute('aria-valuemax', '100');
       return;
     }
@@ -3537,6 +3564,10 @@
   };
   function qualityText(q) {
     if (!q) return '';
+    // Live quality ids overlap VOD ids with different meanings (live 80 = 流畅, VOD 80 =
+    // 1080P 高清). The live API already returns the official label via g_qn_desc
+    // (qn_desc_more_ab=1 → e.g. "1080P 原画（高帧率）"), so trust it verbatim.
+    if (state.isLive) return q.desc || '';
     if (q.qn > 0 && Object.prototype.hasOwnProperty.call(QUALITY_TEXT, q.qn)) return QUALITY_TEXT[q.qn];
     return q.desc || '';
   }
@@ -4367,6 +4398,45 @@
     }
   }
 
+  /* ---- wheel-adjusted sliders ------------------------------------------- */
+
+  function wheelNotches(e) {
+    var dy = num(e && e.deltaY, 0);
+    if (!dy) return 0;
+    if (e.deltaMode === 1) return dy / 3;   // lines
+    if (e.deltaMode === 2) return dy * 5;   // pages
+    return dy / 40;                         // pixels: one mouse notch is about 40px
+  }
+
+  function bindRangeWheel() {
+    var inputs = document.querySelectorAll('input[type="range"]');
+    for (var i = 0; i < inputs.length; i++) {
+      (function (input) {
+        var accum = 0;
+        input.addEventListener('wheel', function (e) {
+          var notches = wheelNotches(e);
+          if (!notches) return;
+          e.preventDefault();
+          e.stopPropagation();
+          accum += notches;
+          var whole = accum < 0 ? Math.ceil(accum) : Math.floor(accum);
+          if (!whole) return;
+          accum -= whole;
+          var min = num(input.min, 0);
+          var max = num(input.max, 100);
+          var step = num(input.step, 1) || 1;
+          var cur = num(input.value, min);
+          // Scroll up increases, matching the AwAUI sliders and keyboard arrows.
+          var next = clamp(Math.round((cur - whole * step) / step) * step, min, max);
+          next = Math.round(next * 1000) / 1000;
+          if (next === cur) { accum = 0; return; }
+          input.value = String(next);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }, { passive: false });
+      })(inputs[i]);
+    }
+  }
+
   function bindSeek() {
     el.seekArea.addEventListener('pointerdown', onSeekDown);
     el.seekArea.addEventListener('pointerenter', onSeekHover);
@@ -4374,6 +4444,21 @@
     el.seekArea.addEventListener('pointerup', onSeekUp);
     el.seekArea.addEventListener('pointercancel', onSeekUp);
     el.seekArea.addEventListener('pointerleave', function () { clearChapterHover(); if (!state.seeking) hidePreview(); });
+    // Wheel over the progress bar seeks by 5s per notch (scroll up = forward).
+    var seekWheelAccum = 0;
+    el.seekArea.addEventListener('wheel', function (e) {
+      if (state.isLive || !state.loaded) return;
+      var notches = wheelNotches(e);
+      if (!notches) return;
+      e.preventDefault();
+      e.stopPropagation();
+      seekWheelAccum += notches;
+      var whole = seekWheelAccum < 0 ? Math.ceil(seekWheelAccum) : Math.floor(seekWheelAccum);
+      if (!whole) return;
+      seekWheelAccum -= whole;
+      seekBy(-whole * 5);
+      wake();
+    }, { passive: false });
     if (el.chapterBtn) {
       el.chapterBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
       // Hover is the primary way in; click still opens it for keyboard/touch without
@@ -4872,6 +4957,15 @@
     var d = mediaDuration();
     var idText = (state.bvid || (state.aid ? 'av' + state.aid : '—')) + (state.page > 1 ? ' · P' + state.page : '');
     var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? 'HLS (原生)' : state.kind));
+    var cdnText = state.cdnNode || '—';
+    var cdnKey = state.cdn && state.cdn.currentKey;
+    if (cdnKey && cdnKey !== 'auto' && Array.isArray(state.cdn.nodes)) {
+      for (var ci = 0; ci < state.cdn.nodes.length; ci++) {
+        var cn = state.cdn.nodes[ci];
+        if (cn && cn.key === cdnKey && cn.host && cdnText.indexOf(cn.host) < 0) { cdnText += ' · ' + cn.host; break; }
+      }
+    }
+    if (state.cdnHost && cdnText.indexOf(state.cdnHost) < 0) cdnText += ' · ' + state.cdnHost;
     var rows = [
       ['标题', state.title || '—'],
       ['BV / av', idText],
@@ -4882,6 +4976,7 @@
       ['播放进度', fmtTime(video.currentTime || 0) + ' / ' + fmtTime(d)],
       ['缓冲余量', buffered > 0 ? buffered.toFixed(1) + ' s' : '0.0 s'],
       ['当前画质', quality],
+      ['CDN 节点', cdnText],
       ['倍速', rateLabel(state.rate) + 'x'],
       ['音量', Math.round((video.muted ? 0 : (video.volume || 0)) * 100) + '%' + (video.muted ? '（静音）' : '')],
       ['音量均衡', state.isLive ? '关闭' : (state.settings.volumeBalance || 'standard')],
@@ -5098,6 +5193,7 @@
   function boot() {
     bindVideo();
     bindSeek();
+    bindRangeWheel();
     bindControls();
     bindKeyboard();
     bindTools();
@@ -5110,6 +5206,9 @@
 
     Danmaku.resize();
     Danmaku.setEnabled(state.settings.danmaku.enabled);
+    // Live elapsed time ticks on the wall clock, independent of the media frame loop
+    // (a paused or buffering live room must still advance its 直播时长).
+    setInterval(updateLiveClock, 1000);
     Subtitles.refresh();
     syncDmControls();
     syncPlaySettingsUI();

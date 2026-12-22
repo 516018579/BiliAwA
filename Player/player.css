@@ -1245,18 +1245,6 @@ body {
 .time-sep { color: var(--ink-faint); }
 #dur-time { color: var(--ink-dim); }
 
-.live-flag {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--accent-hi);
-}
-
-.stage.is-live .live-flag { display: inline-flex; }
 /* Playback speed is a VOD control; a live stream cannot be sped up or slowed. */
 .stage.is-live .rate-trigger,
 .stage.is-live .play-settings-trigger { display: none; }
@@ -1413,6 +1401,8 @@ input[type="range"]::-moz-range-thumb {
 .popover-dm.expanded .pop-head { flex: none; }
 .popover-dm.expanded .slider-row { padding-top: 6px; padding-bottom: 6px; }
 .popover-quality { width: 204px; }
+/* Live labels carry the official detail text (e.g. 1080P 高码率（高帧率）) — let the menu grow. */
+.stage.is-live .popover-quality { width: auto; min-width: 204px; max-width: 300px; }
 .popover-rate { width: 232px; }
 .popover-play { right: 54px; width: 248px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
 .popover-cc { right: 198px; width: 252px; max-height: calc(100% - 92px); display: flex; flex-direction: column; overflow: hidden; }

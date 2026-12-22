@@ -359,9 +359,17 @@ else
         var lot = _lottery.Value;
         if (lot is null) return;
         if (lot.Awarded && _lotteryAwardAt != default &&
-            DateTimeOffset.UtcNow - _lotteryAwardAt >= TimeSpan.FromSeconds(30))
+            DateTimeOffset.UtcNow - _lotteryAwardAt >= TimeSpan.FromSeconds(3))
         {
-            ResetLottery();
+            // 3 秒后只收起播放器里的开奖弹窗；底栏「已开奖」入口保持显示，
+            // 直到用户点「知道了」或切换房间/开始新一轮抽奖。
+            _lotteryAwardAt = default;
+            if (_lotteryOpen)
+            {
+                _lotteryOpen = false;
+                PushLotteryToPlayer(lot, open: false, joined: _lotteryJoined, busy: _lotteryBusy);
+            }
+            Invalidate();
             return;
         }
         Invalidate();

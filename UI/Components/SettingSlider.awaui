@@ -31,6 +31,7 @@
     private double _grabStartX;
     private double _grabStartValue;
     private int _sequence;
+    private double _wheelAccum;
 
     private double Shown => _previewing.Value ? _preview.Value : Value;
 
@@ -175,6 +176,15 @@
         _previewing.Value = false;
     }
 
+    private void ApplyValue(double next)
+    {
+        _sequence++;
+        _preview.Value = next;
+        _previewing.Value = true;
+        _dragging.Value = false;
+        _ = CommitAsync(next);
+    }
+
     private void OnKeyDown(KeyEvent e)
     {
         double next;
@@ -191,11 +201,38 @@
         next = Snap(next);
         e.PreventDefault();
         if (Same(next, Value)) return;
-        _sequence++;
-        _preview.Value = next;
-        _previewing.Value = true;
-        _dragging.Value = false;
-        _ = CommitAsync(next);
+        ApplyValue(next);
+    }
+
+    /// <summary>
+    /// Wheel over the slider adjusts it by one step per notch (scroll up = larger),
+    /// matching the arrow keys. The event is consumed so the settings page does not
+    /// scroll underneath; precise trackpad deltas accumulate until they cross a notch.
+    /// </summary>
+    private void OnWheel(WheelEvent e)
+    {
+        if (_active || e.DeltaY == 0) return;
+        e.PreventDefault();
+        e.StopPropagation();
+        // AwAUI bridges deliver pixel deltas for Pixel/Line modes (one mouse notch is
+        // about 40px); Page mode is still measured in pages.
+        var notches = e.DeltaMode switch
+        {
+            WheelDeltaMode.Line => e.DeltaY / 3.0,
+            WheelDeltaMode.Page => e.DeltaY * 5.0,
+            _ => e.DeltaY / 40.0,
+        };
+        _wheelAccum += notches;
+        var whole = Math.Truncate(_wheelAccum);
+        if (whole == 0) return;
+        _wheelAccum -= whole;
+        var next = Snap(Shown - whole * Step);
+        if (Same(next, Shown))
+        {
+            _wheelAccum = 0;
+            return;
+        }
+        ApplyValue(next);
     }
 
     protected override void OnUnmount()
@@ -209,7 +246,7 @@
     }
 }
 
-<div class="range-wrap2">
+<div class="range-wrap2" @onwheel="OnWheel">
   <AwAUI.UI.Button @ref="_trackRef" class="@TrackClass" title="@Label" aria-label="@Label"
       aria-valuemin="@NumText(Min)" aria-valuemax="@NumText(Max)" aria-valuenow="@NumText(Shown)"
       aria-valuetext="@ValueLabel(Shown)"
