@@ -34,6 +34,7 @@ internal sealed class PlayerPayloadDto
     public long CurrentQn { get; set; }
     public List<QualityDto> Qualities { get; set; } = new();
     public List<ChapterDto> Chapters { get; set; } = new();
+    public List<SponsorSegmentDto> Sponsors { get; set; } = new();
     public HeatDto? Heat { get; set; }
     public StoryboardDto? Storyboard { get; set; }
     public List<DanmakuDto> Danmaku { get; set; } = new();
@@ -78,6 +79,13 @@ internal sealed class ChapterDto
     public long To { get; set; }
     public long Type { get; set; }
     public string Content { get; set; } = "";
+}
+
+internal sealed class SponsorSegmentDto
+{
+    public double Start { get; set; }
+    public double End { get; set; }
+    public string Category { get; set; } = "";
 }
 
 internal sealed class HeatDto
@@ -154,11 +162,12 @@ internal sealed class PlayerDanmakuDto
 internal sealed class PlayerAssistDto
 {
     public bool Enabled { get; set; }
-    public bool AutoSkipOp { get; set; }
-    public bool AutoSkipEd { get; set; }
     public bool ShowButton { get; set; }
-    public int MinVotes { get; set; }
-    public bool UseChapters { get; set; }
+    public bool SponsorBlock { get; set; }
+    public bool SponsorMarkers { get; set; }
+    public List<string> SponsorCategories { get; set; } = new();
+    public bool DanmakuSkip { get; set; }
+    public bool DanmakuAuto { get; set; }
 }
 
 internal sealed class PlayerSubtitleDto
@@ -269,6 +278,7 @@ internal sealed class CdnTestMessage
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(PlayerLoadMessage))]
 [JsonSerializable(typeof(List<DanmakuDto>))]
+[JsonSerializable(typeof(List<SponsorSegmentDto>))]
 [JsonSerializable(typeof(StoryboardDto))]
 [JsonSerializable(typeof(List<SubtitleDto>))]
 [JsonSerializable(typeof(List<CDNResult>))]

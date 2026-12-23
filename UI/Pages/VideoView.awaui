@@ -614,6 +614,11 @@ else
             var marksTask = AppServices.Bili.Viewpoints(bvid, cid, ct);
             var storyboardTask = AppServices.Bili.Storyboard(bvid, cid, ct);
             var subtitleTask = AppServices.Bili.Subtitles(bvid, cid, ct);
+            // Category selection only affects auto-skip (decided inside the player); the
+            // annotations are always fetched so the seek bar shows every segment.
+            var sponsorTask = Settings.Assist.Enabled
+                ? SponsorBlock.SponsorSegmentsAsync(bvid, cid, Settings.Assist.SponsorServer, ct)
+                : Task.FromResult(new List<SponsorSegment>());
 
             var warm = TimeSpan.FromMilliseconds(1200);
             var danmaku = await Shortly(danmakuTask, warm);
@@ -621,6 +626,7 @@ else
             var marks = await Shortly(marksTask, warm);
             var storyboard = await Shortly(storyboardTask, warm);
             var subtitles = await Shortly(subtitleTask, warm);
+            var sponsors = await Shortly(sponsorTask, warm);
 
             if (!Current()) return;
             var detail = _detail.Value;
@@ -635,7 +641,7 @@ else
                 }
             }
             var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard, subtitles,
-                detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo);
+                detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo, sponsors);
 
             // _loadedKey is the mark that this exact stream reached the player. Publish it only
             // after a successful resolve: committing it before an await let a cancelled request
@@ -649,9 +655,9 @@ else
             Ctx.Player.PushViewerCount(_viewerCount);
             _play.Value = play;
 
-            if (danmaku is null || storyboard is null || heat is null || marks is null || subtitles is null)
-                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, subtitles,
-                    danmakuTask, heatTask, marksTask, storyboardTask, subtitleTask, ct);
+            if (danmaku is null || storyboard is null || heat is null || marks is null || subtitles is null || sponsors is null)
+                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, subtitles, sponsors,
+                    danmakuTask, heatTask, marksTask, storyboardTask, subtitleTask, sponsorTask, ct);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -689,11 +695,13 @@ else
         List<ViewPoint>? marks,
         Storyboard? storyboard,
         List<SubtitleTrack>? subtitles,
+        List<SponsorSegment>? sponsors,
         Task<List<Danmaku>> danmakuTask,
         Task<HighEnergy?> heatTask,
         Task<List<ViewPoint>> marksTask,
         Task<Storyboard> storyboardTask,
         Task<List<SubtitleTrack>> subtitleTask,
+        Task<List<SponsorSegment>> sponsorTask,
         CancellationToken ct)
     {
         // Late extras belong to the request that fetched them. A newer part/quality/video must
@@ -720,6 +728,13 @@ else
                 subtitles = await Full(subtitleTask).ConfigureAwait(false);
                 if (subtitles is { Count: > 0 } && Current())
                     Ctx.Player.PushSubtitles(PlayerPayload.SubtitlesJson(subtitles));
+            }
+
+            if (sponsors is null)
+            {
+                sponsors = await Full(sponsorTask).ConfigureAwait(false);
+                if (sponsors is { Count: > 0 } && Current())
+                    Ctx.Player.PushSponsorSegments(PlayerPayload.SponsorsJson(sponsors));
             }
 
             // The remaining two only affect decorations the payload can rebuild on a reload, so

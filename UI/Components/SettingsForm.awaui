@@ -45,6 +45,20 @@
 
     private static readonly double[] Speeds = { 0.75, 1, 1.25, 1.5, 2 };
 
+    // 众包跳过 multi-select: category id, label and the same pastel hue used on the seek bar.
+    private static readonly (string Key, string Label, string Color)[] SponsorCategoryChoices =
+    {
+        ("sponsor", "恰饭", "#59cf59"),
+        ("selfpromo", "自我推广", "#f0f04c"),
+        ("interaction", "三连提醒", "#d173e8"),
+        ("intro", "片头", "#5ae2e2"),
+        ("outro", "片尾", "#6e6eed"),
+        ("preview", "预告", "#58b5e4"),
+        ("music_offtopic", "非音乐", "#f5b047"),
+        ("filler", "填充", "#a76feb"),
+        ("padding", "填充内容", "#f3885e"),
+    };
+
     // Swatches are the same eight accents the Go app shipped (lib/theme.ts).
     private static readonly (string Name, string Value)[] Accents =
     {
@@ -63,6 +77,9 @@
     private readonly State<string> _fontQuery = new("");
     private readonly State<long> _cacheBytes = new(-1);
     private readonly State<bool> _cacheBusy = new(false);
+    private readonly State<bool> _sponsorTesting = new(false);
+    private readonly State<string> _sponsorResult = new("");
+    private CancellationTokenSource? _sponsorCts;
 
     private CancellationTokenSource? _cts;
 
@@ -105,6 +122,9 @@
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
+        _sponsorCts?.Cancel();
+        _sponsorCts?.Dispose();
+        _sponsorCts = null;
         base.OnUnmount();
     }
 
@@ -218,6 +238,61 @@
     private void CommitKey(KeyEvent e, string key, string group, string field)
     {
         if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitList(key, group, field);
+    }
+
+    private void CommitText(string key, string group, string field)
+    {
+        if (!_draft.Value.TryGetValue(key, out var typed)) return;
+        _draft.Value = Without(_draft.Value, key);
+        Save(StrJson(group, field, typed.Trim()));
+    }
+
+    private void CommitTextKey(KeyEvent e, string key, string group, string field)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitText(key, group, field);
+    }
+
+    private bool SponsorCategoryOn(string key)
+        => Settings.Assist.SponsorCategories != null && Settings.Assist.SponsorCategories.Contains(key);
+
+    /// <summary>Toggles one 众包跳过 category; an empty selection turns the community skip off.</summary>
+    private void ToggleSponsorCategory(string key)
+    {
+        var picked = new HashSet<string>(Settings.Assist.SponsorCategories ?? new List<string>(), StringComparer.Ordinal);
+        if (!picked.Remove(key)) picked.Add(key);
+        var next = SponsorCategoryChoices.Where(c => picked.Contains(c.Key)).Select(c => c.Key).ToList();
+        var json = "{\"assist\":{\"sponsorCategories\":"
+            + JsonSerializer.Serialize(next, UiJsonContext.Default.ListString) + "}}";
+        Save(json);
+    }
+
+    /// <summary>Probes the typed address (or the built-in nodes when blank) with a real lookup.</summary>
+    private async Task TestSponsorServerAsync()
+    {
+        if (_sponsorTesting.Value) return;
+        var address = _draft.Value.TryGetValue("assist.sponsorServer", out var typed)
+            ? typed : Settings.Assist.SponsorServer;
+        _sponsorCts?.Cancel();
+        _sponsorCts?.Dispose();
+        _sponsorCts = new CancellationTokenSource();
+        var token = _sponsorCts.Token;
+        _sponsorTesting.Value = true;
+        _sponsorResult.Value = "";
+        try
+        {
+            var count = await SponsorBlock.TestServerAsync(address, token);
+            if (!token.IsCancellationRequested)
+                _sponsorResult.Value = "连接成功" + (count > 0 ? "，示例视频有 " + count + " 条片段" : "，示例视频暂无片段");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested) _sponsorResult.Value = "连接失败：" + ex.Message;
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested) _sponsorTesting.Value = false;
+        }
     }
 
     // ---------- accent helpers ----------
@@ -1390,7 +1465,7 @@
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">空降助手</div>
-      <div class="hint">基于章节与高能看点自动跳过片头片尾</div>
+      <div class="hint">基于章节与社区标注自动跳过片头片尾、恰饭等片段</div>
     </div>
     <div class="field">
       <div class="label">
@@ -1400,51 +1475,84 @@
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.Enabled ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "enabled", !Settings.Assist.Enabled)))"></AwAUI.UI.Button>
       </div>
     </div>
-    <div class="field">
+    <div class="field field-stack">
       <div class="label">
-        <text class="t-b">自动跳过片头</text>
-        <span>识别片头 / OP 章节</span>
+        <text class="t-b">众包跳过</text>
+        <span>选择要自动跳过的片段类型（可多选）；不影响进度条标记</span>
       </div>
       <div class="control">
-        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.AutoSkipOP ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "autoSkipOP", !Settings.Assist.AutoSkipOP)))"></AwAUI.UI.Button>
+        <div class="sponsor-cats" role="group" aria-label="众包跳过片段类型" aria-multiselectable="true">
+          @foreach (var cat in SponsorCategoryChoices)
+          {
+            <AwAUI.UI.Button @key="cat.Key" class="@("btn-el sponsor-cat" + (SponsorCategoryOn(cat.Key) ? " on" : ""))" aria-pressed="@(SponsorCategoryOn(cat.Key) ? "true" : "false")" title="@cat.Label" @onclick="@(() => ToggleSponsorCategory(cat.Key))">
+              <span class="sponsor-cat-dot" style="@($"background:{cat.Color}")"></span>
+              <span>@cat.Label</span>
+            </AwAUI.UI.Button>
+          }
+        </div>
       </div>
     </div>
     <div class="field">
       <div class="label">
-        <text class="t-b">自动跳过片尾</text>
-        <span>识别片尾 / ED 章节</span>
+        <text class="t-b">进度条标记</text>
+        <span>在进度条上用无边框色条标出社区片段</span>
       </div>
       <div class="control">
-        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.AutoSkipED ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "autoSkipED", !Settings.Assist.AutoSkipED)))"></AwAUI.UI.Button>
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.SponsorMarkers ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "sponsorMarkers", !Settings.Assist.SponsorMarkers)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">弹幕空降</text>
+        <span>识别“空降 01:23”等弹幕时间并显示跳转提示</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.DanmakuSkip ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "danmakuSkip", !Settings.Assist.DanmakuSkip)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">弹幕自动空降</text>
+        <span>匹配成功后自动跳到该时间；关闭时仅显示提示按钮</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.DanmakuAuto ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "danmakuAuto", !Settings.Assist.DanmakuAuto)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">自定义服务器</text>
+        <span>留空使用内置节点；填写如 https://bsb.prts.cc</span>
+      </div>
+      <div class="control">
+        <div class="sponsor-server-row">
+          <input class="text-input" value="@Draft("assist.sponsorServer", Settings.Assist.SponsorServer)" placeholder="https://bsb.prts.cc" @oninput="@(e => TextEdit("assist.sponsorServer", e.Value))" @onblur="@(_ => CommitText("assist.sponsorServer", "assist", "sponsorServer"))" @onkeydown="@(e => CommitTextKey(e, "assist.sponsorServer", "assist", "sponsorServer"))" />
+          <AwAUI.UI.Button class="btn-el btn primary sponsor-test-btn" disabled="@_sponsorTesting.Value" @onclick="@(() => _ = TestSponsorServerAsync())">
+            @if (_sponsorTesting.Value)
+            {
+              <span class="spin"><Icon Document="@Icons.Get("RotateCcw")" Size="14px" /></span>
+              <span>测试中…</span>
+            }
+            else
+            {
+              <Icon Document="@Icons.Get("Gauge")" Size="14px" />
+              <span>测试</span>
+            }
+          </AwAUI.UI.Button>
+        </div>
+        @if (_sponsorResult.Value.Length > 0)
+        {
+          <span class="sponsor-server-result">@_sponsorResult.Value</span>
+        }
       </div>
     </div>
     <div class="field">
       <div class="label">
         <text class="t-b">显示空降按钮</text>
-        <span>在播放器右下角提示下一章节</span>
+        <span>在播放器右下角提示可跳过片段</span>
       </div>
       <div class="control">
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.ShowButton ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "showButton", !Settings.Assist.ShowButton)))"></AwAUI.UI.Button>
-      </div>
-    </div>
-    <div class="field">
-      <div class="label">
-        <text class="t-b">使用章节标记</text>
-      </div>
-      <div class="control">
-        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.UseChapters ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "useChapters", !Settings.Assist.UseChapters)))"></AwAUI.UI.Button>
-      </div>
-    </div>
-    <div class="field">
-      <div class="label">
-        <text class="t-b">最少点赞数</text>
-        <span>高能看点低于该赞数不采用</span>
-      </div>
-      <div class="control">
-        <div class="range-wrap2">
-            <SettingSlider Value="@Settings.Assist.MinVotes" Min="@(0)" Max="@(50)" Step="@(1)" Integer="@true"
-                Label="最少点赞数" Group="assist" Field="minVotes" Motion="@Settings.Motion" Changed="OnSliderChanged" />
-        </div>
       </div>
     </div>
   </div>

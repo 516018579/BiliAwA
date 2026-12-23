@@ -33,6 +33,17 @@ public static class PlayerPayload
     public static string DanmakuJson(List<Danmaku>? list) =>
         JsonSerializer.Serialize(ToJsonDanmaku(list), PlayerJsonContext.Default.ListDanmakuDto);
 
+    /// <summary>Serializes the community skip segments pushed after playback already started.</summary>
+    public static string SponsorsJson(List<SponsorSegment>? list) =>
+        JsonSerializer.Serialize(
+            (list ?? new List<SponsorSegment>()).Select(s => new SponsorSegmentDto
+            {
+                Start = s.Start,
+                End = s.End,
+                Category = s.Category,
+            }).ToList(),
+            PlayerJsonContext.Default.ListSponsorSegmentDto);
+
     private static StoryboardDto ToJsonStoryboard(Storyboard storyboard) =>
         new()
         {
@@ -64,7 +75,8 @@ public static class PlayerPayload
         long currentQn,
         SettingsModel settings,
         string bvid = "",
-        int page = 1)
+        int page = 1,
+        List<SponsorSegment>? sponsors = null)
     {
         var cdnResults = LoadCdnResults();
         var payload = new PlayerPayloadDto
@@ -101,6 +113,9 @@ public static class PlayerPayload
                 .ToList(),
             Chapters = (marks ?? new List<ViewPoint>())
                 .Select(m => new ChapterDto { From = m.From, To = m.To, Type = m.Type, Content = m.Content })
+                .ToList(),
+            Sponsors = (sponsors ?? new List<SponsorSegment>())
+                .Select(s => new SponsorSegmentDto { Start = s.Start, End = s.End, Category = s.Category })
                 .ToList(),
             Heat = heat == null ? null : new HeatDto { StepSec = heat.StepSec, MaxTime = heat.MaxTime, Values = new List<double>(heat.Values) },
             Storyboard = storyboard == null ? null : ToJsonStoryboard(storyboard),
@@ -140,11 +155,12 @@ public static class PlayerPayload
                 Assist = new PlayerAssistDto
                 {
                     Enabled = settings.Assist.Enabled,
-                    AutoSkipOp = settings.Assist.AutoSkipOP,
-                    AutoSkipEd = settings.Assist.AutoSkipED,
                     ShowButton = settings.Assist.ShowButton,
-                    MinVotes = settings.Assist.MinVotes,
-                    UseChapters = settings.Assist.UseChapters,
+                    SponsorBlock = settings.Assist.SponsorBlock,
+                    SponsorMarkers = settings.Assist.SponsorMarkers,
+                    SponsorCategories = new List<string>(settings.Assist.SponsorCategories),
+                    DanmakuSkip = settings.Assist.DanmakuSkip,
+                    DanmakuAuto = settings.Assist.DanmakuAuto,
                 },
                 Subtitle = new PlayerSubtitleDto
                 {

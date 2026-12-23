@@ -88,11 +88,29 @@ public sealed class SubtitleSettings
 public sealed class AssistSettings
 {
     public bool Enabled { get; set; } = true;
-    public bool AutoSkipOP { get; set; }
-    public bool AutoSkipED { get; set; } = true;
     public bool ShowButton { get; set; } = true;
-    public int MinVotes { get; set; } = 3;
-    public bool UseChapters { get; set; } = true;
+    /// <summary>Use community annotations from BilibiliSponsorBlock for the current video.</summary>
+    public bool SponsorBlock { get; set; } = true;
+    /// <summary>BilibiliSponsorBlock category ids the user elected to skip.</summary>
+    public List<string> SponsorCategories { get; set; } = new()
+    {
+        "sponsor", "selfpromo", "interaction", "intro", "outro",
+        "preview", "music_offtopic", "filler", "padding",
+    };
+    /// <summary>Every skip category the player understands.</summary>
+    public static readonly string[] AllSponsorCategories =
+    {
+        "sponsor", "selfpromo", "interaction", "intro", "outro",
+        "preview", "music_offtopic", "filler", "padding",
+    };
+    /// <summary>Empty uses the built-in BilibiliSponsorBlock nodes; otherwise a custom server origin.</summary>
+    public string SponsorServer { get; set; } = "";
+    /// <summary>Colour the community-marked segments on the seek bar.</summary>
+    public bool SponsorMarkers { get; set; } = true;
+    /// <summary>Match "空降 mm:ss" danmaku near their timestamp and offer a jump.</summary>
+    public bool DanmakuSkip { get; set; } = true;
+    /// <summary>Jump immediately on a matched danmaku time; off only shows the skip pill.</summary>
+    public bool DanmakuAuto { get; set; }
 }
 
 public sealed class CdnSettings
@@ -222,6 +240,13 @@ public sealed class SettingsModel
         s.Player ??= new PlayerSettings();
         s.Subtitle ??= new SubtitleSettings();
         s.Assist ??= new AssistSettings();
+        s.Assist.SponsorCategories = (s.Assist.SponsorCategories ?? new List<string>())
+            .Where(c => Array.IndexOf(AssistSettings.AllSponsorCategories, c) >= 0)
+            .Distinct().ToList();
+        // 众包跳过 now only picks which categories auto-skip. The seek-bar annotations
+        // (and their preview labels) stay visible regardless of that selection.
+        if (!s.Assist.SponsorBlock) s.Assist.SponsorCategories.Clear();
+        s.Assist.SponsorBlock = true;
         s.Cdn ??= new CdnSettings();
         s.Messages ??= new MessagesSettings();
         s.WebViewCache ??= new WebViewCacheSettings();

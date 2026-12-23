@@ -99,7 +99,8 @@
         showScroll: true, showTop: true, showBottom: true, bold: false, stroke: 1.2, mergeSame: true,
       },
       assist: {
-        enabled: true, autoSkipOp: false, autoSkipEd: false, showButton: true, minVotes: 0, useChapters: true,
+        enabled: true, showButton: true, sponsorBlock: true, sponsorMarkers: true, danmakuSkip: true, danmakuAuto: false,
+        sponsorCategories: ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'music_offtopic', 'filler', 'padding'],
       },
       subtitle: {
         enabled: false, lan: '', bilingual: false, secondLan: '', fontScale: 100, opacity: 87,
@@ -118,7 +119,7 @@
     settings: defaultSettings(),
     kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '', cdnNode: '自动选择', cdnHost: '', bvid: '', aid: 0, page: 1, liveStart: 0,
     cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
-    duration: 0, qualities: [], qn: 0, chapters: [], heat: null, storyboard: null,
+    duration: 0, qualities: [], qn: 0, chapters: [], sponsors: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
 
     loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
@@ -127,7 +128,8 @@
 
     volume: 0.8, muted: false, rate: 1, buffered: 0,
     theater: false, fullscreen: false, seeking: false, seekTarget: null, sidebarCollapsed: false,
-    assist: { key: null, since: 0, skipped: {} },
+    assist: { key: null, since: 0, skipped: {}, active: null, undo: null },
+    dmSkip: { seen: {}, pending: null },
   };
 
   var media = { dash: null, flv: null, hls: false };
@@ -142,13 +144,15 @@
     boot: $('player-boot'), bootText: $('player-boot-text'), bootSpeed: $('boot-speed'),
     errorOverlay: $('error-overlay'), errorMsg: $('error-msg'), retryBtn: $('retry-btn'),
     skipPill: $('skip-pill'), skipLabel: $('skip-label'), toasts: $('toasts'),
+    skipUndo: $('skip-undo'), skipUndoLabel: $('skip-undo-label'), skipUndoCount: $('skip-undo-count'),
 
     controls: $('controls'), seekArea: $('seek-area'), track: $('track'), heat: $('heat'),
-    bufferedFill: $('buffered-fill'), playedFill: $('played-fill'), ticks: $('ticks'),
+    bufferedFill: $('buffered-fill'), playedFill: $('played-fill'), ticks: $('ticks'), sponsorMarks: $('sponsor-marks'),
     chapterRow: $('chapter-row'), chapterLabels: $('chapter-labels'), chapterBtn: $('chapter-menu-btn'), chapterPop: $('chapter-pop'),
     seekThumb: $('seek-thumb'),
     preview: $('preview'), previewImg: $('preview-img'),
     previewTime: $('preview-time'), previewChapter: $('preview-chapter'),
+    previewSponsor: $('preview-sponsor'), previewSponsorText: $('preview-sponsor-text'), previewSponsorDot: $('preview-sponsor-dot'),
 
     playBtn: $('play-btn'), curTime: $('cur-time'), durTime: $('dur-time'),
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
@@ -1905,6 +1909,16 @@
     el.previewTime.textContent = fmtTime(time);
     var ch = chapterAt(time);
     el.previewChapter.textContent = ch && ch.content ? ch.content : '';
+    var sp = (state.settings.assist.enabled && state.settings.assist.sponsorBlock
+      && state.settings.assist.sponsorMarkers) ? sponsorAt(time) : null;
+    if (el.previewSponsor) {
+      el.previewSponsor.hidden = !sp;
+      if (sp) {
+        var spMeta = SPONSOR_META[sp.category];
+        el.previewSponsorText.textContent = spMeta ? spMeta.label : sp.category;
+        el.previewSponsorDot.style.background = SPONSOR_COLORS[sp.category] || 'var(--accent)';
+      }
+    }
     var sb = spriteFor(time);
     if (sb) {
       el.previewImg.style.backgroundImage = 'url("' + String(sb.image).replace(/"/g, '%22') + '")';
@@ -2327,6 +2341,10 @@
     Danmaku.seekTo(t);
     paintProgress(t, d);
     sendState(true);
+    // Seeking invalidates the pending undo (its old position no longer matches the
+    // user's new spot) and re-arms danmaku jump hints for the new timestamp.
+    hideSkipUndo();
+    state.dmSkip = { seen: {}, pending: null };
   }
   function seek(t) { t = num(t, NaN); if (isFinite(t)) commitSeek(t); }
   function seekBy(delta) {
@@ -2517,6 +2535,9 @@
     state.assist.key = null;
     state.assist.since = 0;
     state.assist.skipped = {};
+    state.assist.active = null;
+    state.dmSkip = { seen: {}, pending: null };
+    hideSkipUndo();
     state.isLive = !!p.isLive;
     state.liveStart = num(p.liveStart, 0);
     state.cdnHost = typeof p.cdnHost === 'string' ? p.cdnHost : '';
@@ -2542,6 +2563,7 @@
     state.startTime = Math.max(0, num(p.startTime, 0));
     state.pendingStart = state.startTime;
     state.chapters = Array.isArray(p.chapters) ? p.chapters : [];
+    state.sponsors = sanitizeSponsor(p.sponsors);
     state.heat = (p.heat && typeof p.heat === 'object') ? p.heat : null;
     state.storyboard = (p.storyboard && typeof p.storyboard === 'object') ? p.storyboard : null;
 
@@ -2669,6 +2691,11 @@
         break;
       }
       case 'theater': setTheater(typeof value === 'boolean' ? value : undefined); break;
+      case 'sponsor-segments':
+        state.sponsors = sanitizeSponsor(value);
+        renderSponsorMarks(mediaDuration());
+        updateAssistUI();
+        break;
       case 'sidebar': state.sidebarCollapsed = !!value; renderSideToggle(); break;
       case 'danmaku-append':
         if (Array.isArray(value)) appendDanmaku(value);
@@ -2730,10 +2757,26 @@
 
   function sanitizeAssist(a) {
     var out = {};
-    ['enabled', 'autoSkipOp', 'autoSkipEd', 'showButton', 'useChapters'].forEach(function (k) {
+    ['enabled', 'showButton', 'sponsorBlock', 'sponsorMarkers', 'danmakuSkip', 'danmakuAuto'].forEach(function (k) {
       if (a[k] !== undefined) out[k] = !!a[k];
     });
-    if (a.minVotes !== undefined) out.minVotes = clamp(num(a.minVotes, 0), 0, 100);
+    if (Array.isArray(a.sponsorCategories)) out.sponsorCategories = a.sponsorCategories.map(String);
+    return out;
+  }
+
+  function sanitizeSponsor(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s || typeof s !== 'object') continue;
+      var a = num(s.start, NaN), b = num(s.end, NaN);
+      if (!isFinite(a) || !isFinite(b) || b <= a + 0.1) continue;
+      var cat = String(s.category || '');
+      if (!SPONSOR_META[cat]) continue;
+      out.push({ start: a, end: b, category: cat });
+    }
+    out.sort(function (x, y) { return x.start - y.start; });
     return out;
   }
 
@@ -2801,6 +2844,7 @@
     renderSpeeds();
     renderQualities();
     updateAssistUI();
+    renderSponsorMarks(mediaDuration());
     scheduleLayout();
     Subtitles.settingsChanged();
   }
@@ -2811,6 +2855,7 @@
   // Chapters from view_points type 2: one segment per chapter (with a small break at every
   // boundary) plus the DOM fill elements of each segment. Empty when there are no chapters.
   var chapterSegs = [], chapterSegEls = [], hotChapIndex = -1;
+  var sponsorMarkEls = [], hotSponsorIndex = -1, lastSponsorBuf = -1;
 
   function paintSegmentFills(t, b, d) {
     for (var i = 0; i < chapterSegEls.length; i++) {
@@ -2832,6 +2877,7 @@
       el.seekArea.setAttribute('aria-valuenow', String(Math.round(pct)));
       if (segs) paintSegmentFills(t, bufferedEnd(), d);
       Heat.draw(t, d);
+      updateSponsorPlayedClip(t);
       lastPct = pct;
     }
     var label = fmtTime(t);
@@ -2843,6 +2889,7 @@
       else el.bufferedFill.style.width = bp.toFixed(3) + '%';
       lastBufPct = bp;
     }
+    if (Math.abs(b - lastSponsorBuf) > 0.05) { lastSponsorBuf = b; paintSponsorBuffers(b); }
     state.buffered = b;
   }
 
@@ -3806,6 +3853,7 @@
     var d = mediaDuration();
     chapterSegs = buildChapterSegments(d);
     renderChapterTrack(d);
+    renderSponsorMarks(d);
     if (!(d > 0)) return;
     // Chaptered videos use the segmented chapter bar (and its title row) instead of
     // standalone boundary ticks; the high-energy curve is hidden for them as well.
@@ -3844,7 +3892,29 @@
     }
   }
 
-  /* skip intro / outro ------------------------------------------------------ */
+  /* skip intro / outro + community segments + danmaku jump ------------------- */
+
+  var SPONSOR_META = {
+    sponsor: { label: '恰饭', auto: true },
+    filler: { label: '填充', auto: true },
+    padding: { label: '填充内容', auto: true },
+    music_offtopic: { label: '非音乐', auto: true },
+    selfpromo: { label: '自我推广' },
+    interaction: { label: '三连提醒' },
+    preview: { label: '预告' },
+    intro: { label: '片头' },
+    outro: { label: '片尾' },
+  };
+
+  /* Same-hue palette as the SponsorBlock defaults (green stays green, yellow stays
+     yellow, ...) with gentler saturation/lightness so it fits the pink player accent
+     instead of the old neon tones. */
+  var SPONSOR_COLORS = {
+    sponsor: '#59cf59', selfpromo: '#f0f04c', interaction: '#d173e8', intro: '#5ae2e2',
+    outro: '#6e6eed', preview: '#58b5e4', music_offtopic: '#f5b047', filler: '#a76feb', padding: '#f3885e',
+  };
+
+  var DM_JUMP_RE = /空降|指路|坐标|跳转|跳至|直达/;
 
   function chapterAt(t) {
     var list = state.chapters;
@@ -3861,49 +3931,314 @@
     return null;
   }
 
-  function updateAssistUI() {
-    var ch = chapterAt(video.currentTime || 0);
-    if (!ch || (ch.type !== 1 && ch.type !== 2)) hidePill(); else showPillFor(ch);
+  function sponsorAt(t) {
+    var list = state.sponsors;
+    if (!Array.isArray(list) || !list.length) return null;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (s && t >= s.start && t < s.end) return s;
+    }
+    return null;
   }
 
-  function showPillFor(ch) {
-    if (!state.settings.assist.showButton) { hidePill(); return; }
+  /* The skip suggestion that applies at time t: an official OP/ED chapter first,
+     otherwise a BilibiliSponsorBlock segment. */
+  function assistAt(t) {
+    var picked = state.settings.assist.sponsorCategories;
+    var ch = chapterAt(t);
+    if (ch && (ch.type === 1 || ch.type === 2)) {
+      return {
+        key: chapterKey(ch), from: ch.from, to: ch.to, type: ch.type, chapter: true,
+        label: ch.type === 1 ? '片头' : '片尾',
+        // Official OP/ED chapters follow the same 片头 / 片尾 category selection as
+        // community segments now that the separate auto-skip switches are gone.
+        auto: Array.isArray(picked) && picked.indexOf(ch.type === 1 ? 'intro' : 'outro') >= 0,
+      };
+    }
+    var sp = sponsorAt(t);
+    var meta = sp && SPONSOR_META[sp.category];
+    if (!meta) return null;
+    // 众包跳过 multi-select: picked categories auto-skip; unpicked ones still show
+    // their seek-bar colour, preview label and a manual skip hint.
+    var auto = Array.isArray(picked) && picked.indexOf(sp.category) >= 0;
+    return {
+      key: 'sb:' + sp.category + ':' + sp.start.toFixed(2) + ':' + sp.end.toFixed(2),
+      from: sp.start, to: sp.end, label: meta.label, chapter: false, auto: auto,
+    };
+  }
+
+  function updateAssistUI() {
     var t = video.currentTime || 0;
-    el.skipLabel.textContent = ch.type === 1
-      ? '跳过片头 ' + fmtTime(Math.ceil(Math.max(0, ch.to - t)))
-      : '跳过片尾';
-    el.skipPill.dataset.type = String(ch.type);
+    var item = assistAt(t);
+    if (!item) hidePill(); else showPillFor(item, t);
+  }
+
+  function syncSkipPromptStack() {
+    if (!el.skipPill || !el.skipUndo) return;
+    var both = el.skipPill.classList.contains('show') && el.skipUndo.classList.contains('show');
+    if (both) el.skipPill.style.setProperty('--skip-pill-lift', (el.skipUndo.offsetHeight + 8) + 'px');
+    el.skipPill.classList.toggle('stacked', both);
+  }
+
+  function showPillFor(item, t) {
+    if (!state.settings.assist.showButton) { hidePill(); return; }
+    if (item.pill) {
+      el.skipLabel.textContent = item.pill;
+    } else {
+      var countdown = !(item.chapter && item.type === 2);
+      el.skipLabel.textContent = '跳过' + item.label +
+        (countdown ? ' ' + fmtTime(Math.ceil(Math.max(0, item.to - t))) : '');
+    }
+    el.skipPill.dataset.type = item.dm ? 'danmaku' : (item.chapter ? String(item.type) : 'sponsor');
     el.skipPill.classList.add('show');
     el.skipPill.setAttribute('aria-hidden', 'false');
+    syncSkipPromptStack();
   }
 
   function hidePill() {
     el.skipPill.classList.remove('show');
     el.skipPill.setAttribute('aria-hidden', 'true');
+    syncSkipPromptStack();
   }
 
   function chapterKey(ch) { return ch.type + ':' + ch.from.toFixed(2) + ':' + ch.to.toFixed(2); }
 
   var assistTickAt = 0;
 
+  /* ---- actionable skip notice (undo) ------------------------------------- */
+  var SKIP_UNDO_MS = 6000;
+  var skipUndoTimer = 0;
+  var skipUndoTick = 0;
+  var skipUndoDeadline = 0;
+
+  function paintSkipUndoCount() {
+    if (!el.skipUndoCount) return;
+    var left = Math.max(0, skipUndoDeadline - Date.now());
+    el.skipUndoCount.textContent = Math.max(0, Math.ceil(left / 1000)) + 's';
+  }
+
+  function hideSkipUndo() {
+    if (skipUndoTimer) { clearTimeout(skipUndoTimer); skipUndoTimer = 0; }
+    if (skipUndoTick) { clearInterval(skipUndoTick); skipUndoTick = 0; }
+    state.assist.undo = null;
+    if (el.skipUndo) {
+      el.skipUndo.classList.remove('show');
+      el.skipUndo.setAttribute('aria-hidden', 'true');
+    }
+    syncSkipPromptStack();
+  }
+
+  function showSkipUndo(text, from, key) {
+    if (!el.skipUndo) return;
+    if (skipUndoTimer) { clearTimeout(skipUndoTimer); skipUndoTimer = 0; }
+    if (skipUndoTick) { clearInterval(skipUndoTick); skipUndoTick = 0; }
+    state.assist.undo = { from: from, key: key };
+    if (el.skipUndoLabel) el.skipUndoLabel.textContent = text;
+    el.skipUndo.classList.add('show');
+    el.skipUndo.setAttribute('aria-hidden', 'false');
+    syncSkipPromptStack();
+    skipUndoDeadline = Date.now() + SKIP_UNDO_MS;
+    paintSkipUndoCount();
+    skipUndoTick = setInterval(paintSkipUndoCount, 200);
+    skipUndoTimer = setTimeout(hideSkipUndo, SKIP_UNDO_MS);
+  }
+
+  /* ---- danmaku "空降 mm:ss" parsing -------------------------------------- */
+  function cnNumber(text) {
+    var digits = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 壹: 1, 贰: 2, 叁: 3, 肆: 4, 伍: 5, 陆: 6, 柒: 7, 捌: 8, 玖: 9 };
+    var units = { 十: 10, 百: 100, 千: 1000 };
+    var section = 0, num = 0;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (digits.hasOwnProperty(ch)) num = digits[ch];
+      else if (units.hasOwnProperty(ch)) { if (num === 0) num = 1; section += num * units[ch]; num = 0; }
+      else return '';
+    }
+    return String(section + num);
+  }
+
+  function parseDanmakuTarget(text) {
+    if (!text || !DM_JUMP_RE.test(text)) return null;
+    var s = text.replace(/[零一二三四五六七八九两壹贰叁肆伍陆柒捌玖十百千万]+/g, function (m) { return cnNumber(m); });
+    var h = 0, mi = 0, se = 0, m;
+    m = /(\d{1,2})\s*(?:小时|h|H)\s*(\d{1,2})\s*(?:分钟|分|m|M|[:：；;])\s*(\d{1,2})\s*(?:秒|s|S)?/.exec(s);
+    if (m) { h = +m[1]; mi = +m[2]; se = +m[3]; }
+    else if ((m = /(\d{1,2})\s*(?:分钟|分|m|M)\s*(\d{1,2})\s*(?:秒|s|S)?/.exec(s))) { mi = +m[1]; se = +m[2]; }
+    else if ((m = /(\d{1,2})\s*[:：；;]\s*(\d{1,2})(?!\d)/.exec(s))) { mi = +m[1]; se = +m[2]; }
+    else if ((m = /(\d{1,3}(?:\.\d+)?)\s*(?:秒|s|S)/.exec(s))) { se = Math.floor(parseFloat(m[1])); }
+    else if ((m = /(\d{1,2})\s*(?:分钟|分|m|M)/.exec(s))) { mi = +m[1]; }
+    else return null;
+    var total = h * 3600 + mi * 60 + se;
+    return total > 0 ? total : null;
+  }
+
+  /* Turns "空降 01:23" danmaku near their timestamp into a pending jump hint. */
+  function scanDanmakuSkips(t) {
+    var st = state.settings.assist;
+    if (!st.enabled || !st.danmakuSkip || state.isLive) return;
+    if (state.dmSkip.pending) return;
+    var list = state.danmakuList;
+    if (!Array.isArray(list) || !list.length) return;
+    var d = mediaDuration();
+    if (!(d > 0)) return;
+    var seen = state.dmSkip.seen;
+    for (var i = 0; i < list.length; i++) {
+      if (seen[i]) continue;
+      var dm = list[i];
+      if (!dm || typeof dm !== 'object') { seen[i] = 1; continue; }
+      var tm = num(dm.time, NaN);
+      if (!isFinite(tm)) { seen[i] = 1; continue; }
+      if (tm > t + 0.05) continue;
+      if (tm < t - 1.2) { seen[i] = 1; continue; }
+      seen[i] = 1;
+      var target = parseDanmakuTarget(typeof dm.text === 'string' ? dm.text : '');
+      if (target === null || target < t + 5 || target > d - 0.2) continue;
+      state.dmSkip.pending = { target: target, from: t, key: 'dm:' + i + ':' + Math.round(target), until: t + 6 };
+      return;
+    }
+  }
+
   function updateAssist(t) {
     var st = state.settings;
-    if (!st.skipOpEd || !st.assist.enabled) { hidePill(); state.assist.key = null; return; }
-    var ch = chapterAt(t);
-    if (!ch || (ch.type !== 1 && ch.type !== 2)) { hidePill(); state.assist.key = null; return; }
+    if (!st.assist.enabled) { hidePill(); state.assist.key = null; state.assist.active = null; return; }
+    if (state.dmSkip.pending && t > state.dmSkip.pending.until) state.dmSkip.pending = null;
+    scanDanmakuSkips(t);
+    var item = assistAt(t);
+    if (!item && state.dmSkip.pending) {
+      var dm = state.dmSkip.pending;
+      item = {
+        key: dm.key, from: dm.from, to: dm.target, label: '空降', chapter: false,
+        dm: true, auto: false, pill: '空降 ' + fmtTime(dm.target),
+      };
+    }
+    if (!item) { hidePill(); state.assist.key = null; state.assist.active = null; return; }
 
-    var key = chapterKey(ch);
-    if (state.assist.key !== key) { state.assist.key = key; state.assist.since = t; }
-    showPillFor(ch);
+    if (state.assist.key !== item.key) { state.assist.key = item.key; state.assist.since = t; }
+    state.assist.active = item;
+    showPillFor(item, t);
 
-    /* auto-skip fires at most once per chapter range, one second in */
-    var auto = (ch.type === 1) ? !!st.assist.autoSkipOp : !!st.assist.autoSkipEd;
-    if (!auto || state.assist.skipped[key]) return;
+    if (item.dm) {
+      if (!st.assist.danmakuAuto) return;
+      if (t - state.assist.since < 0.8) return;
+      state.dmSkip.pending = null;
+      state.assist.skipped[item.key] = true;
+      commitSeek(item.to);
+      hidePill();
+      showSkipUndo('已跟随弹幕空降 ' + fmtTime(item.to), item.from, item.key);
+      return;
+    }
+
+    /* auto-skip fires at most once per segment range, one second in */
+    if (!item.auto || state.assist.skipped[item.key]) return;
     if (t - state.assist.since < 1) return;
-    state.assist.skipped[key] = true;
-    commitSeek(ch.to);
+    state.assist.skipped[item.key] = true;
+    commitSeek(item.to);
     hidePill();
-    toast(ch.type === 1 ? '已自动跳过片头' : '已自动跳过片尾');
+    showSkipUndo('已自动跳过' + item.label, item.from, item.key);
+  }
+
+  function hexToRgba(hex, alpha) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (h.length !== 6 || !isFinite(n)) return hex;
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+  }
+
+  /* The played fill owns the played part of every sponsor segment: clip its mark there.
+     Hovering a segment (onSeekMove) drops the clip so the segment's own colour is shown. */
+  function updateSponsorPlayedClip(t) {
+    for (var i = 0; i < sponsorMarkEls.length; i++) {
+      var e = sponsorMarkEls[i];
+      var span = e.end - e.start;
+      var f = span > 0 ? clamp((t - e.start) / span, 0, 1) : 0;
+      e.el.style.setProperty('--sp-clip', f <= 0 ? 'inset(0)' : (f >= 1 ? 'inset(0 0 0 100%)' : 'inset(0 0 0 ' + (f * 100).toFixed(2) + '%)'));
+    }
+  }
+
+  /* Sponsor marks ahead of the buffered edge are translucent; the already-cached
+     part of a mark stays solid. */
+  function paintSponsorBuffers(b) {
+    for (var i = 0; i < sponsorMarkEls.length; i++) {
+      var e = sponsorMarkEls[i];
+      var span = e.end - e.start;
+      var f = span > 0 ? clamp((b - e.start) / span, 0, 1) : 0;
+      var soft = hexToRgba(e.color, 0.36);
+      e.el.style.background = f >= 1 ? e.color
+        : f <= 0 ? soft
+        : 'linear-gradient(90deg,' + e.color + ' 0 ' + (f * 100).toFixed(2) + '%,' + soft + ' ' + (f * 100).toFixed(2) + '% 100%)';
+    }
+  }
+
+  function clearSponsorHover() {
+    if (hotSponsorIndex >= 0 && sponsorMarkEls[hotSponsorIndex]) sponsorMarkEls[hotSponsorIndex].el.classList.remove('hot');
+    hotSponsorIndex = -1;
+  }
+
+  function updateSponsorHover(t) {
+    var idx = -1;
+    for (var i = 0; i < sponsorMarkEls.length; i++) {
+      var e = sponsorMarkEls[i];
+      if (t >= e.start && t < e.end) { idx = i; break; }
+    }
+    if (idx === hotSponsorIndex) return;
+    if (hotSponsorIndex >= 0 && sponsorMarkEls[hotSponsorIndex]) sponsorMarkEls[hotSponsorIndex].el.classList.remove('hot');
+    hotSponsorIndex = idx;
+    if (idx >= 0) sponsorMarkEls[idx].el.classList.add('hot');
+  }
+
+  /* Community segment colours on the seek bar (flat blocks, no border). Overlapping
+     segments are flattened to one non-overlapping range per time (first match wins,
+     the same priority as sponsorAt), so stacked translucent marks do not darken. */
+  function renderSponsorMarks(d) {
+    if (!el.sponsorMarks) return;
+    el.sponsorMarks.textContent = '';
+    sponsorMarkEls = [];
+    hotSponsorIndex = -1;
+    lastSponsorBuf = -1;
+    var st = state.settings;
+    if (!(d > 0) || !st.assist.enabled || !st.assist.sponsorBlock || !st.assist.sponsorMarkers) return;
+    var list = state.sponsors;
+    if (!Array.isArray(list) || !list.length) return;
+    var bounds = [];
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s || !SPONSOR_COLORS[s.category]) continue;
+      var a = clamp(s.start, 0, d), b = clamp(s.end, 0, d);
+      if (b > a) bounds.push(a, b);
+    }
+    if (!bounds.length) return;
+    bounds.sort(function (x, y) { return x - y; });
+    var ranges = [];
+    for (var bi = 0; bi < bounds.length - 1; bi++) {
+      var lo = bounds[bi], hi = bounds[bi + 1];
+      if (!(hi > lo + 1e-6)) continue;
+      var mid = (lo + hi) / 2;
+      var cat = null;
+      for (var k = 0; k < list.length; k++) {
+        var q = list[k];
+        if (q && mid >= q.start && mid < q.end && SPONSOR_COLORS[q.category]) { cat = q.category; break; }
+      }
+      if (!cat) continue;
+      var last = ranges.length ? ranges[ranges.length - 1] : null;
+      if (last && last.category === cat && Math.abs(last.end - lo) < 1e-6) last.end = hi;
+      else ranges.push({ start: lo, end: hi, category: cat });
+    }
+    for (var r = 0; r < ranges.length; r++) {
+      var rg = ranges[r];
+      var color = SPONSOR_COLORS[rg.category];
+      var left = clamp(rg.start / d, 0, 1), right = clamp(rg.end / d, 0, 1);
+      if (right - left < 0.0005) continue;
+      var mark = document.createElement('i');
+      mark.className = 'sponsor-mark';
+      mark.style.left = (left * 100).toFixed(3) + '%';
+      mark.style.width = ((right - left) * 100).toFixed(3) + '%';
+      mark.style.setProperty('--sp-color', color);
+      el.sponsorMarks.appendChild(mark);
+      sponsorMarkEls.push({ el: mark, start: rg.start, end: rg.end, color: color });
+    }
+    updateSponsorPlayedClip(Number(video.currentTime) || 0);
+    paintSponsorBuffers(bufferedEnd());
   }
 
   /* idle chrome ------------------------------------------------------------- */
@@ -4364,7 +4699,9 @@
     if (state.isLive) { clearChapterHover(); return; }
     var d = mediaDuration();
     if (!(d > 0)) { clearChapterHover(); return; }
-    updateChapterHover(ratioFromClientX(e.clientX) * d);
+    var t = ratioFromClientX(e.clientX) * d;
+    updateChapterHover(t);
+    updateSponsorHover(t);
   }
 
   function onSeekDown(e) {
@@ -4385,6 +4722,7 @@
     if (!(d > 0)) return;
     var t = ratioFromClientX(e.clientX) * d;
     updateChapterHover(t);
+    updateSponsorHover(t);
     if (state.seeking) {
       state.seekTarget = t;
       paintProgress(t, d);
@@ -4461,7 +4799,7 @@
     el.seekArea.addEventListener('pointermove', onSeekMove);
     el.seekArea.addEventListener('pointerup', onSeekUp);
     el.seekArea.addEventListener('pointercancel', onSeekUp);
-    el.seekArea.addEventListener('pointerleave', function () { clearChapterHover(); if (!state.seeking) hidePreview(); });
+    el.seekArea.addEventListener('pointerleave', function () { clearChapterHover(); clearSponsorHover(); if (!state.seeking) hidePreview(); });
     // Wheel over the progress bar seeks by 5s per notch (scroll up = forward).
     var seekWheelAccum = 0;
     el.seekArea.addEventListener('wheel', function (e) {
@@ -4741,11 +5079,22 @@
     el.retryBtn.addEventListener('click', function () { retry(); });
 
     el.skipPill.addEventListener('click', function () {
-      var ch = chapterAt(video.currentTime || 0);
-      if (!ch) return;
-      state.assist.skipped[chapterKey(ch)] = true;
-      commitSeek(ch.to);
+      var item = state.assist.active || assistAt(video.currentTime || 0);
+      if (!item) return;
+      state.assist.skipped[item.key] = true;
+      if (item.dm) state.dmSkip.pending = null;
+      commitSeek(item.to);
       hidePill();
+      showSkipUndo(item.dm ? '已空降 ' + fmtTime(item.to) : '已跳过' + item.label, item.from, item.key);
+      wake();
+    });
+
+    if (el.skipUndo) el.skipUndo.addEventListener('click', function () {
+      var undo = state.assist.undo;
+      if (!undo) return;
+      state.assist.skipped[undo.key] = true;
+      hideSkipUndo();
+      commitSeek(undo.from);
       wake();
     });
 
@@ -4836,6 +5185,7 @@
         var node = path[pi];
         if (node && node.classList && (node.classList.contains('controls') || node.classList.contains('popover')
           || node.classList.contains('center-play') || node.classList.contains('skip-pill')
+          || node.classList.contains('skip-undo')
           || node.classList.contains('error-overlay') || node.classList.contains('loading')
           || node.classList.contains('ll-layer') || node.classList.contains('side-toggle'))) return;
       }
@@ -4860,7 +5210,7 @@
       closePops();
       // The press that dismissed a panel over the video must only dismiss it,
       // not fall through as a click-to-pause on the player surface.
-      if (!(t && t.closest && t.closest('.controls, .center-play, .skip-pill, .error-overlay, .loading'))) {
+      if (!(t && t.closest && t.closest('.controls, .center-play, .skip-pill, .skip-undo, .error-overlay, .loading'))) {
         suppressFrameClickAt = nowMs();
       }
     }, true);
@@ -5212,6 +5562,8 @@
     cancelSeekWait();
     clearStallWatchdog();
     teardownMedia();
+    hideSkipUndo();
+    state.dmSkip = { seen: {}, pending: null };
     Danmaku.clear();
     Subtitles.clear();
     LiveSuperChat.clear();

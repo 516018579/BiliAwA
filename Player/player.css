@@ -803,6 +803,8 @@ body {
 }
 
 .skip-pill.show { opacity: 1; transform: none; pointer-events: auto; }
+/* Lift the skip hint above the undo notice while both are visible. */
+.skip-pill.show.stacked { transform: translateY(calc(-1 * var(--skip-pill-lift, 0px))); }
 .skip-pill:hover { background: rgba(251, 114, 153, 0.22); }
 .skip-pill svg { width: 13px; height: 13px; color: var(--accent); }
 
@@ -842,10 +844,17 @@ body {
   transform: translateY(-5px);
 }
 
-.stage.idle .skip-pill,
 .stage.idle .idle-hint {
   opacity: 0;
   pointer-events: none;
+}
+
+/* Skip hints must not fade with the progress bar/controls: keep the shown pill
+   visible and clickable while the rest of the chrome is in its idle state. */
+.stage.idle .skip-pill.show {
+  opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .stage.idle { cursor: none; }
@@ -929,6 +938,34 @@ body {
   background: rgba(255, 255, 255, 0.55);
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
 }
+
+/* Community (BilibiliSponsorBlock) segments drawn as flat colour blocks on the bar,
+   no border or outline. Toggled from 空降助手 → 进度条标记. */
+.sponsor-marks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  z-index: 2;
+  pointer-events: none;
+  transition: height 160ms var(--ease);
+}
+.seek-area:hover .sponsor-marks,
+.stage.seeking .sponsor-marks { height: 6px; }
+.sponsor-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 0;
+  border-radius: 2px;
+  pointer-events: none;
+  background: var(--sp-color, #fb7299);
+  /* Clipped out of the played range; the hovered mark drops the clip to reveal itself. */
+  clip-path: var(--sp-clip, inset(0));
+}
+.sponsor-mark.hot { clip-path: none; }
 
 .seek-thumb {
   position: absolute;
@@ -1117,11 +1154,33 @@ body {
 }
 
 .preview-chapter {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
   color: var(--ink-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: right;
+}
+
+/* Sponsor category shares the time row, right-aligned, so the preview never wraps. */
+.preview-sponsor {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.preview-sponsor-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* ------------------------------------------------------------------ button row */
@@ -1874,6 +1933,48 @@ input[type="range"]::-moz-range-thumb {
 
 .toast.in { opacity: 1; transform: none; }
 
+/* Actionable skip notice: replaces the plain toast after a skip and offers 撤销. */
+.skip-undo {
+  position: absolute;
+  right: 20px;
+  bottom: 104px;
+  z-index: 31;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px 8px 13px;
+  border: 1px solid var(--accent-line);
+  border-radius: 99px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  background: rgba(18, 18, 24, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 14px 34px -12px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), background 150ms var(--ease);
+}
+.skip-undo.show { opacity: 1; transform: none; pointer-events: auto; }
+.skip-undo:hover { background: rgba(251, 114, 153, 0.22); }
+.skip-undo svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--accent);
+}
+.skip-undo-count {
+  min-width: 20px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.58);
+}
+
 /* ------------------------------------------------------------------ focus */
 
 :focus { outline: none; }
@@ -1941,7 +2042,7 @@ body.theater .frame-ring { box-shadow: none; }
   .popover-play.cdn-open { width: min(332px, calc(100vw - 16px)); }
   .popover-dm.expanded { right: 8px; width: min(292px, calc(100vw - 16px)); }
   .popover-cc { right: 8px; width: min(252px, calc(100vw - 16px)); }
-  .skip-pill { bottom: 88px; right: 12px; }
+  .skip-pill, .skip-undo { bottom: 88px; right: 12px; }
 }
 
 /* ------------------------------------------------------------------ right-click menu & tool panels */
@@ -2072,6 +2173,7 @@ body.theater .frame-ring { box-shadow: none; }
   .popover,
   .center-play,
   .skip-pill,
+  .skip-undo,
   .toast,
   .seek-thumb,
   .track,

@@ -249,6 +249,10 @@ else
 
     private void WatchClient()
     {
+        // This runs on a Threading.Timer callback. Window geometry / Invalidate are UI-thread
+        // APIs; touching them from the timer thread while a second window is also open can
+        // wedge both windows, so marshal the whole poll (as Pump/Send already do).
+        if (MarshalToUi(WatchClient)) return;
         var size = HostWindow?.ClientSize;
         if (size is null) return;
         if (Math.Abs(size.Value.Width - _lastClientW) < 1 && Math.Abs(size.Value.Height - _lastClientH) < 1)

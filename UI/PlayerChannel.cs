@@ -123,6 +123,13 @@ public sealed class PlayerChannel
         Host?.Send($"{{\"type\":\"cmd\",\"name\":\"subtitles\",\"value\":{subtitlesJson}}}");
     }
 
+    /// <summary>Supplies the community skip segments when BilibiliSponsorBlock answers after playback began.</summary>
+    public void PushSponsorSegments(string sponsorsJson)
+    {
+        if (string.IsNullOrEmpty(sponsorsJson)) return;
+        Host?.Send($"{{\"type\":\"cmd\",\"name\":\"sponsor-segments\",\"value\":{sponsorsJson}}}");
+    }
+
     /// <summary>
     /// Paints a still of the player before a portal starts using the native overlay.
     /// Otherwise the automatic occlusion snapshot hides the live surface a few frames early.

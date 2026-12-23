@@ -560,3 +560,83 @@
   line-height: 1.65;
   color: var(--text-3);
 }
+
+/* 空降助手: custom sponsor server address + connection test button. */
+.sponsor-server-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.sponsor-server-row .text-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.sponsor-test-btn {
+  flex: none;
+}
+.sponsor-server-result {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+
+/* 众包跳过 multi-select: one segmented capsule (reference bold/italic bar style). */
+.sponsor-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-2);
+  box-shadow: var(--shadow-sm);
+}
+.sponsor-cats .btn-el {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+.sponsor-cats .btn-el:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.sponsor-cats .btn-el.on {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+.sponsor-cats .btn-el.on:hover {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+/* Adjacent selected options share one continuous rounded block (no seam). */
+.sponsor-cats .btn-el.on + .btn-el.on {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.sponsor-cats .btn-el.on:has(+ .btn-el.on) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.sponsor-cat-dot {
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}

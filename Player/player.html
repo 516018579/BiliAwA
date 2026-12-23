@@ -168,6 +168,12 @@
 
     <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
+    <button type="button" class="skip-undo" id="skip-undo" aria-hidden="true" aria-label="撤销跳过">
+      <svg class="skip-undo-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      <span id="skip-undo-label">已跳过</span>
+      <span class="skip-undo-count" id="skip-undo-count" aria-hidden="true">6s</span>
+    </button>
+
     <!-- ------------------------------------------------ controls -->
     <div class="controls" id="controls">
 
@@ -181,12 +187,17 @@
           <div class="played" id="played-fill"></div>
         </div>
         <div class="ticks" id="ticks" aria-hidden="true"></div>
+        <div class="sponsor-marks" id="sponsor-marks" aria-hidden="true"></div>
         <div class="seek-thumb" id="seek-thumb" aria-hidden="true"></div>
         <div class="preview" id="preview" aria-hidden="true">
           <div class="preview-img" id="preview-img"></div>
           <div class="preview-foot">
             <span class="preview-time" id="preview-time">00:00</span>
             <span class="preview-chapter" id="preview-chapter"></span>
+            <span class="preview-sponsor" id="preview-sponsor" hidden>
+              <i class="preview-sponsor-dot" id="preview-sponsor-dot"></i>
+              <span id="preview-sponsor-text"></span>
+            </span>
           </div>
         </div>
       </div>

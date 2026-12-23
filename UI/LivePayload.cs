@@ -64,11 +64,7 @@ public static class LivePayload
                 Assist = new PlayerAssistDto
                 {
                     Enabled = false,
-                    AutoSkipOp = false,
-                    AutoSkipEd = false,
                     ShowButton = false,
-                    MinVotes = 0,
-                    UseChapters = false,
                 },
             },
         };

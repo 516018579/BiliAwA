@@ -112,8 +112,10 @@ public static class DetachedWindows
     private static void OnWindowClosed(Slot slot, Window window)
     {
         if (!ReferenceEquals(slot.Window, window)) return;
-        // A window closed while maximized/fullscreen must keep the last normal size.
-        CaptureSize(slot, window);
+        // Do not read ClientSize here: AwAUI already reports the window's initial/default
+        // size during Closed, which overwrote the size the user had dragged to (so the
+        // next open came back at 1240x780). The last Normal size is captured while the
+        // window is still alive by geometry events and the 500ms poll.
         slot.Window = null;
         slot.Scope = null;
         FlushSizeSave();
