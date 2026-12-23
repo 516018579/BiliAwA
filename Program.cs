@@ -26,6 +26,24 @@ public static class Program
             return 0;
         }
 
+        // WebView2 windows share one GPU process. With hardware video decoding
+        // enabled, playing two videos at once (for example a live stream and a
+        // VOD) can stall both decoders even though the pages and the media proxy
+        // remain responsive. Decode in software instead, while keeping GPU
+        // compositing and AwAUI's own renderer setting unchanged. WebView2 reads
+        // this variable when it creates the browser process, so set it here and
+        // preserve any flags an external launcher already supplied.
+        if (OperatingSystem.IsWindows())
+        {
+            const string disableHardwareDecode = "--disable-accelerated-video-decode";
+            var browserArgs = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+            if (string.IsNullOrWhiteSpace(browserArgs))
+                browserArgs = disableHardwareDecode;
+            else if (browserArgs.IndexOf(disableHardwareDecode, StringComparison.OrdinalIgnoreCase) < 0)
+                browserArgs += " " + disableHardwareDecode;
+            Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", browserArgs);
+        }
+
         // Keep a small crash log next to the app's own data so a failure on a user
         // machine is diagnosable without a debugger attached.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
