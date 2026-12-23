@@ -1144,9 +1144,9 @@ body {
   top: 50%;
   transform: translateY(-50%);
   z-index: 7;
-  width: 34px;
-  height: 62px;
-  padding: 0 3px 0 8px;
+  width: 38px;
+  height: 66px;
+  padding: 0 4px 0 8px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1162,7 +1162,7 @@ body {
   pointer-events: none;
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), visibility var(--dur), background 160ms ease;
 }
-.side-toggle svg { width: 20px; height: 20px; }
+.side-toggle svg { width: 24px; height: 24px; }
 .side-toggle .st-open { display: none; }
 .side-toggle.collapsed .st-close { display: none; }
 .side-toggle.collapsed .st-open { display: block; }
@@ -1178,6 +1178,9 @@ body {
   visibility: hidden;
   pointer-events: none;
 }
+/* Theater mode already fills the page with the player; the page sidebar is gone
+   with the shell chrome, so the collapse toggle must not linger over the picture. */
+body.theater .side-toggle { display: none; }
 
 /* In-player text hint for control-bar buttons. Native HTML title tooltips do not
    surface inside the embedded WKWebView, so the text is painted here instead. */

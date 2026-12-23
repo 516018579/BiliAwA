@@ -4755,9 +4755,11 @@ img {
   align-items: center; justify-content: center;
   border-radius: 50%;
   color: var(--text);
-  background: color-mix(in oklab, var(--panel) 82%, transparent);
+  /* Nearly opaque chip: the old 50%-alpha panel let page text ghost through the button. */
+  background: var(--panel-solid);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.04);
   
   transition: transform 0.22s var(--ease), color 0.22s var(--ease),
     border-color 0.22s var(--ease), box-shadow 0.22s var(--ease);
@@ -5380,6 +5382,15 @@ img {
   background: var(--accent-fill);
 }
 
+/* Comment count beside the 评论 tab label; slightly lighter so the word stays primary. */
+.vw-tabs .vw-tab-count {
+  margin-left: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
 .vw-panel {
   flex: 1;
   min-height: 0;
@@ -5579,6 +5590,35 @@ img {
 
 .popup-shell .titlebar .brand {
   display: none;
+}
+
+/* Pin in detached player/live titlebars (multi-window mode): keeps that one window
+   above all others. The active pin takes the accent tint; icons stay 14px. */
+.tb-pin {
+  width: 26px;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  --app-region: no-drag;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+.tb-pin:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.tb-pin.on {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .popup-shell .body {

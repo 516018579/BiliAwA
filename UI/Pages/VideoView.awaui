@@ -24,7 +24,13 @@
             <div class="vw-side">
                 <div class="vw-tabs">
                     <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "info")"><text>简介</text></AwAUI.UI.Button>
-                    <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")"><text>评论</text></AwAUI.UI.Button>
+                    <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")">
+                        <text>评论</text>
+                        @if (_detail.Value is { } commentTabInfo)
+                        {
+                            <span class="vw-tab-count">@Fmt.Count(commentTabInfo.Stat.Reply)</span>
+                        }
+                    </AwAUI.UI.Button>
                 </div>
                 @* Padding lives on the outer panel while the inner element scrolls, so
                    the card's inset stays visible instead of letting rows slide under it. *@

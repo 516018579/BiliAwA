@@ -63,7 +63,19 @@
   <div class="spacer"></div>
 
   <div class="@(_searching.Value ? "tb-slot tb-slot-right tb-slot-anim on sb-hide" : "tb-slot tb-slot-right tb-slot-anim on")">
-    <div class="tb-host"></div>
+    <div class="tb-host">
+      @if (ShowPinButton)
+      {
+        <AwAUI.UI.Button class="@("btn-el tb-pin" + (_pinned.Value ? " on" : ""))"
+                         title="@(_pinned.Value ? "取消置顶" : "窗口置顶")"
+                         aria-label="@(_pinned.Value ? "取消置顶窗口" : "置顶窗口")"
+                         aria-pressed="@(_pinned.Value ? "true" : "false")"
+                         data-window-region="client"
+                         @onclick="TogglePin">
+          <Icon Document="@Icons.Get("Pin")" Size="14px" />
+        </AwAUI.UI.Button>
+      }
+    </div>
   </div>
 
   @if (!Ctx.Route.IsPopup)
@@ -212,6 +224,8 @@
     private static bool UseWindowsChrome => OperatingSystem.IsWindows();
     private const double WindowsCaptionWidth = 138;
     private readonly State<bool> _maximized = new(false);
+    // Detached player/live windows in multi-window mode can be pinned above other windows.
+    private readonly State<bool> _pinned = new(false);
     // In-flow traffic lights for platforms without native caption controls.
     private readonly State<bool> _windowActive = new(true);
     private AwAUI.UI.Window? _captionWindow;
@@ -295,6 +309,7 @@
             // zoom animation off on the heavy feed so maximize/restore lands in one frame.
             _captionWindow = hostWindow;
             _maximized.Value = hostWindow.IsMaximized;
+            _pinned.Value = hostWindow.Topmost;
             hostWindow.StateChanged += OnWindowStateChanged;
             MacWindowAnimation.DisableZoomAnimation(hostWindow);
         }
@@ -727,6 +742,32 @@
     private void MinimizeWindow() => HostWindow?.Minimize();
 
     private void ToggleMaximize() => HostWindow?.ToggleMaximize();
+
+    /// <summary>
+    /// The pin lives only in detached video/live windows (multi-window mode): it keeps
+    /// that one window above all others instead of changing the main app window.
+    /// </summary>
+    private bool ShowPinButton
+    {
+        get
+        {
+            if (!Ctx.Route.IsPopup) return false;
+            var route = Ctx.Route.Current.Value;
+            if (route.Name != "video" && !(route.Name == "live" && route.Part(1) is not null)) return false;
+            return HostWindow is not { } window
+                || window.Capabilities.HasFlag(AwAUI.Platform.WindowCapabilities.Topmost);
+        }
+    }
+
+    private void TogglePin()
+    {
+        if (HostWindow is not { } window) return;
+        if (!window.Capabilities.HasFlag(AwAUI.Platform.WindowCapabilities.Topmost)) return;
+        var next = !window.Topmost;
+        window.Topmost = next;
+        if (next) window.BringToFront();
+        _pinned.Value = window.Topmost;
+    }
 
     private void Back() => Ctx.Route.Back();
 }
