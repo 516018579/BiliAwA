@@ -1465,7 +1465,7 @@
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">空降助手</div>
-      <div class="hint">基于章节与社区标注自动跳过片头片尾、恰饭等片段</div>
+      <div class="hint">基于 BilibiliSponsorBlock 社区标注，自动跳过所选类型的片段</div>
     </div>
     <div class="field">
       <div class="label">
@@ -1478,7 +1478,7 @@
     <div class="field field-stack">
       <div class="label">
         <text class="t-b">众包跳过</text>
-        <span>选择要自动跳过的片段类型（可多选）；不影响进度条标记</span>
+        <span>选中类型才会自动跳过（可多选）；进度条标记与跳过按钮不受影响</span>
       </div>
       <div class="control">
         <div class="sponsor-cats" role="group" aria-label="众包跳过片段类型" aria-multiselectable="true">

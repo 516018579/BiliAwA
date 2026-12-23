@@ -100,7 +100,7 @@
       },
       assist: {
         enabled: true, showButton: true, sponsorBlock: true, sponsorMarkers: true, danmakuSkip: true, danmakuAuto: false,
-        sponsorCategories: ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'music_offtopic', 'filler', 'padding'],
+        sponsorCategories: [],
       },
       subtitle: {
         enabled: false, lan: '', bilingual: false, secondLan: '', fontScale: 100, opacity: 87,
@@ -3941,20 +3941,11 @@
     return null;
   }
 
-  /* The skip suggestion that applies at time t: an official OP/ED chapter first,
-     otherwise a BilibiliSponsorBlock segment. */
+  /* The skip suggestion that applies at time t: a BilibiliSponsorBlock segment.
+     Bilibili view_points chapters (type 2) are ordinary navigation chapters, not
+     OP/ED markers, so they never become skip suggestions or auto-skip targets. */
   function assistAt(t) {
     var picked = state.settings.assist.sponsorCategories;
-    var ch = chapterAt(t);
-    if (ch && (ch.type === 1 || ch.type === 2)) {
-      return {
-        key: chapterKey(ch), from: ch.from, to: ch.to, type: ch.type, chapter: true,
-        label: ch.type === 1 ? '片头' : '片尾',
-        // Official OP/ED chapters follow the same 片头 / 片尾 category selection as
-        // community segments now that the separate auto-skip switches are gone.
-        auto: Array.isArray(picked) && picked.indexOf(ch.type === 1 ? 'intro' : 'outro') >= 0,
-      };
-    }
     var sp = sponsorAt(t);
     var meta = sp && SPONSOR_META[sp.category];
     if (!meta) return null;
@@ -3963,7 +3954,7 @@
     var auto = Array.isArray(picked) && picked.indexOf(sp.category) >= 0;
     return {
       key: 'sb:' + sp.category + ':' + sp.start.toFixed(2) + ':' + sp.end.toFixed(2),
-      from: sp.start, to: sp.end, label: meta.label, chapter: false, auto: auto,
+      from: sp.start, to: sp.end, label: meta.label, auto: auto,
     };
   }
 
@@ -3985,11 +3976,10 @@
     if (item.pill) {
       el.skipLabel.textContent = item.pill;
     } else {
-      var countdown = !(item.chapter && item.type === 2);
       el.skipLabel.textContent = '跳过' + item.label +
-        (countdown ? ' ' + fmtTime(Math.ceil(Math.max(0, item.to - t))) : '');
+        ' ' + fmtTime(Math.ceil(Math.max(0, item.to - t)));
     }
-    el.skipPill.dataset.type = item.dm ? 'danmaku' : (item.chapter ? String(item.type) : 'sponsor');
+    el.skipPill.dataset.type = item.dm ? 'danmaku' : 'sponsor';
     el.skipPill.classList.add('show');
     el.skipPill.setAttribute('aria-hidden', 'false');
     syncSkipPromptStack();
@@ -4000,8 +3990,6 @@
     el.skipPill.setAttribute('aria-hidden', 'true');
     syncSkipPromptStack();
   }
-
-  function chapterKey(ch) { return ch.type + ':' + ch.from.toFixed(2) + ':' + ch.to.toFixed(2); }
 
   var assistTickAt = 0;
 
@@ -4107,7 +4095,7 @@
     if (!item && state.dmSkip.pending) {
       var dm = state.dmSkip.pending;
       item = {
-        key: dm.key, from: dm.from, to: dm.target, label: '空降', chapter: false,
+        key: dm.key, from: dm.from, to: dm.target, label: '空降',
         dm: true, auto: false, pill: '空降 ' + fmtTime(dm.target),
       };
     }

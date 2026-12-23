@@ -91,12 +91,9 @@ public sealed class AssistSettings
     public bool ShowButton { get; set; } = true;
     /// <summary>Use community annotations from BilibiliSponsorBlock for the current video.</summary>
     public bool SponsorBlock { get; set; } = true;
-    /// <summary>BilibiliSponsorBlock category ids the user elected to skip.</summary>
-    public List<string> SponsorCategories { get; set; } = new()
-    {
-        "sponsor", "selfpromo", "interaction", "intro", "outro",
-        "preview", "music_offtopic", "filler", "padding",
-    };
+    /// <summary>BilibiliSponsorBlock category ids the user elected to skip. Empty by
+    /// default: annotations and the manual skip pill still show, but nothing jumps on its own.</summary>
+    public List<string> SponsorCategories { get; set; } = new();
     /// <summary>Every skip category the player understands.</summary>
     public static readonly string[] AllSponsorCategories =
     {
@@ -168,6 +165,8 @@ public sealed class WindowSizeSettings
 /// <summary>Persisted configuration. JSON keys match BiliGo's settings.json exactly.</summary>
 public sealed class SettingsModel
 {
+    /// <summary>Schema version for one-time settings migrations (not shown in the UI).</summary>
+    public int ConfigVersion { get; set; }
     public string Theme { get; set; } = "dark";
     /// <summary>界面字体键：system、内置字体键或 local:&lt;本机字体族名&gt;。</summary>
     public string UiFont { get; set; } = UiFonts.DefaultKey;
@@ -243,6 +242,15 @@ public sealed class SettingsModel
         s.Assist.SponsorCategories = (s.Assist.SponsorCategories ?? new List<string>())
             .Where(c => Array.IndexOf(AssistSettings.AllSponsorCategories, c) >= 0)
             .Distinct().ToList();
+        if (s.ConfigVersion < 1)
+        {
+            // The first community-skip build pre-selected all nine categories and wrote that
+            // list to disk, which made every annotated video jump by itself. Treat that exact
+            // implicit default as opt-out on upgrade; picking categories still works.
+            if (s.Assist.SponsorCategories.Count == AssistSettings.AllSponsorCategories.Length)
+                s.Assist.SponsorCategories.Clear();
+            s.ConfigVersion = 1;
+        }
         // 众包跳过 now only picks which categories auto-skip. The seek-bar annotations
         // (and their preview labels) stay visible regardless of that selection.
         if (!s.Assist.SponsorBlock) s.Assist.SponsorCategories.Clear();
