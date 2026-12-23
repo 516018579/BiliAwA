@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace BiliAwA.Core;
@@ -418,7 +419,8 @@ public partial class BiliClient
         text = (text ?? "").Trim();
         if (text.Length == 0) throw new BiliException(-1, "消息不能为空");
         if (text.Length > 1000) throw new BiliException(-1, "消息过长，最多 1000 字");
-        var content = JsonSerializer.Serialize(new Dictionary<string, string> { ["content"] = text });
+        var content = JsonSerializer.Serialize(new Dictionary<string, string> { ["content"] = text },
+            AppJsonContext.Default.DictionaryStringString);
         var data = await PostSendMessageAsync(talkerId, 1, content, ct).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         return new ChatMessage
@@ -469,12 +471,12 @@ public partial class BiliClient
     {
         var url = WebUrl(image.Url);
         if (url is null || image.Width <= 0 || image.Height <= 0) throw new BiliException(-1, "图片信息无效，请重新选择");
-        var payload = new Dictionary<string, object?>
+        var payload = new JsonObject
         {
             ["url"] = url, ["width"] = image.Width, ["height"] = image.Height,
             ["imageType"] = image.ImageType.Length > 0 ? image.ImageType : "jpeg", ["original"] = 1, ["size"] = image.Size,
         };
-        var data = await PostSendMessageAsync(talkerId, 2, JsonSerializer.Serialize(payload), ct).ConfigureAwait(false);
+        var data = await PostSendMessageAsync(talkerId, 2, payload.ToJsonString(), ct).ConfigureAwait(false);
         return new ChatMessage
         {
             Id = data.Long("msg_key"), Seqno = data.Long("msg_seqno"), SenderId = SelfMid(), Mine = true, Type = 2,

@@ -19,7 +19,16 @@
     <BiliAwAPlatform Condition="'$(BiliAwAPlatform)' == ''">macOS</BiliAwAPlatform>
     <DefineConstants Condition="'$(BiliAwAPlatform)' == 'Windows'">$(DefineConstants);BILIAWA_WINDOWS</DefineConstants>
     <DefineConstants Condition="'$(BiliAwAPlatform)' == 'macOS'">$(DefineConstants);BILIAWA_MACOS</DefineConstants>
+    <!-- NativeAOT publish: the app still uses reflection-based System.Text.Json for
+         settings and payloads, so keep the reflection path and the metadata of the
+         app's own model types instead of letting the trimmer remove constructors
+         that only JSON would call. -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(PublishAot)' == 'true'">true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <TrimmerRootAssembly Include="BiliAwA" />
+    <TrimmerRootAssembly Include="BiliAwA.Core" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Remove="Core/**/*.cs" />
     <Compile Remove="tools/**/*.cs" />

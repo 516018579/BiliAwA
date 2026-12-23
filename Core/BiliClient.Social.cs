@@ -21,7 +21,7 @@ public partial class BiliClient
             try
             {
                 if (!File.Exists(DmCachePath)) return new Dictionary<long, MessageSession>();
-                return JsonSerializer.Deserialize<Dictionary<long, MessageSession>>(File.ReadAllText(DmCachePath))
+                return JsonSerializer.Deserialize(File.ReadAllText(DmCachePath), AppJsonContext.Default.DictionaryInt64MessageSession)
                        ?? new Dictionary<long, MessageSession>();
             }
             catch
@@ -39,7 +39,7 @@ public partial class BiliClient
             try
             {
                 var stored = File.Exists(DmCachePath)
-                    ? JsonSerializer.Deserialize<Dictionary<long, MessageSession>>(File.ReadAllText(DmCachePath))
+                    ? JsonSerializer.Deserialize(File.ReadAllText(DmCachePath), AppJsonContext.Default.DictionaryInt64MessageSession)
                       ?? new Dictionary<long, MessageSession>()
                     : new Dictionary<long, MessageSession>();
                 foreach (var kv in resolved)
@@ -47,7 +47,7 @@ public partial class BiliClient
                     if (kv.Key <= 0 || string.IsNullOrWhiteSpace(kv.Value.Uname)) continue;
                     stored[kv.Key] = new MessageSession { Id = kv.Key, Uname = kv.Value.Uname, Face = kv.Value.Face };
                 }
-                File.WriteAllText(DmCachePath, JsonSerializer.Serialize(stored));
+                File.WriteAllText(DmCachePath, JsonSerializer.Serialize(stored, AppJsonContext.Default.DictionaryInt64MessageSession));
             }
             catch
             {
@@ -134,7 +134,8 @@ public partial class BiliClient
         var csrf = CookieValue("bili_jct");
         if (csrf.Length == 0) throw new BiliException(-101, "未登录");
 
-        var content = JsonSerializer.Serialize(new Dictionary<string, string> { ["content"] = text });
+        var content = JsonSerializer.Serialize(new Dictionary<string, string> { ["content"] = text },
+            AppJsonContext.Default.DictionaryStringString);
         var me = SelfMid();
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var form = new Dictionary<string, string>

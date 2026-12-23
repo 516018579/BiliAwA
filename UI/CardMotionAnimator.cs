@@ -1,15 +1,19 @@
 using System.Globalization;
+using AwAUI.UI;
 
 namespace BiliAwA.UI;
-
-/// <summary>One frame of a cover card's pose. Lift is in CSS pixels; scale is a multiplier.</summary>
-public readonly record struct CardMotionPose(bool Posed, double Lift, double Scale, double Glow);
 
 /// <summary>
 /// Covers respond to the pointer with the same Snappy spring as Cloudy's home cards:
 /// hover lifts and enlarges the artwork slightly, pressing dips it, and an interrupted
-/// motion keeps its velocity. The spring is solved analytically so a delayed timer tick
+/// motion keeps its velocity. The spring is solved analytically so a delayed frame tick
 /// lands on the same trajectory instead of changing the motion.
+///
+/// The pose is written straight to the cover's visual/style overrides on the UI clock.
+/// It deliberately does not go through a <see cref="State{T}"/>: assigning state from a
+/// background timer invalidated the owning component and could restyle/repaint far more
+/// of the card list than the one cover under the pointer, which made wheel scrolling
+/// stutter whenever the cursor happened to cross a card.
 /// </summary>
 public sealed class CardMotionAnimator : IDisposable
 {
@@ -20,20 +24,27 @@ public sealed class CardMotionAnimator : IDisposable
     private const double HoverScale = 1.015;
     private const double PressLift = -1;
     private const double PressScale = 0.97;
+    private const double MinFrameSeconds = 0.001;
+    private const double MaxFrameSeconds = 0.032;
 
     // SwiftUI-style duration/bounce, as used by mygo's ui.Snappy (mass 1).
     private static readonly double Omega = 2 * Math.PI / SpringSeconds;
     private static readonly double Damping = Omega * (1 - Bounce);
     private static readonly double DampedOmega = Math.Sqrt(Omega * Omega - Damping * Damping);
-    private static readonly CardMotionPose Still = new(false, 0, 1, 0);
 
-    private readonly object _gate = new();
-    private readonly State<CardMotionPose> _pose = new(Still);
-    private System.Threading.Timer? _timer;
-    private long _lastTick;
+    private Element? _thumb;
+    private Element? _image;
+    private UIClock? _clock;
+    private IDisposable? _frame;
+    private TimeSpan _last;
     private bool _hovered;
     private bool _pressed;
+    private bool _presented;
     private bool _disposed;
+    private bool _thumbStylesApplied;
+    private bool _imageStylesApplied;
+    private bool _shadowApplied;
+    private string? _shadowValue;
 
     private double _lift;
     private double _liftVelocity;
@@ -42,105 +53,244 @@ public sealed class CardMotionAnimator : IDisposable
     private double _glow;
     private double _glowVelocity;
 
-    /// <summary>Reading subscribes the current render to this card's pose.</summary>
-    public CardMotionPose Pose => _pose.Value;
+    public void Enter(Element? thumb, Element? image, UIClock? clock)
+    {
+        if (_disposed) return;
+        if (!ReferenceEquals(_thumb, thumb) || !ReferenceEquals(_image, image))
+        {
+            if (_presented) RestorePose();
+            _presented = false;
+            _thumb = thumb;
+            _image = image;
+        }
+        if (!ReferenceEquals(_clock, clock))
+        {
+            _frame?.Dispose();
+            _frame = null;
+            _clock = clock;
+        }
+        Retarget(hovered: true, pressed: null);
+    }
 
-    public void Enter() => Retarget(hovered: true, pressed: null);
+    public void Leave()
+    {
+        if (!_disposed) Retarget(hovered: false, pressed: false);
+    }
 
-    public void Leave() => Retarget(hovered: false, pressed: false);
+    public void Press()
+    {
+        if (!_disposed) Retarget(hovered: null, pressed: true);
+    }
 
-    public void Press() => Retarget(hovered: null, pressed: true);
-
-    public void Release() => Retarget(hovered: null, pressed: false);
+    public void Release()
+    {
+        if (!_disposed) Retarget(hovered: null, pressed: false);
+    }
 
     private void Retarget(bool? hovered, bool? pressed)
     {
-        lock (_gate)
+        if (_disposed) return;
+        if (hovered is { } h) _hovered = h;
+        if (pressed is { } p) _pressed = p;
+        var moving = Math.Abs(_lift) > 0.000001 || Math.Abs(_scale - 1) > 0.000000001 || Math.Abs(_glow) > 0.000000001
+            || Math.Abs(_liftVelocity) > 1e-9 || Math.Abs(_scaleVelocity) > 1e-9 || Math.Abs(_glowVelocity) > 1e-9;
+        var active = _hovered || _pressed;
+
+        // Apply the pose immediately; otherwise the stylesheet's old hover transform can
+        // flash for a frame before the spring takes over. A leave/cancel that arrives at
+        // rest does no work and leaves the stylesheet untouched.
+        if (!active && !moving)
         {
-            if (_disposed) return;
-            if (hovered is { } h) _hovered = h;
-            if (pressed is { } p) _pressed = p;
-            var moving = Math.Abs(_lift) > 0.000001 || Math.Abs(_scale - 1) > 0.000000001 || Math.Abs(_glow) > 0.000000001
-                || Math.Abs(_liftVelocity) > 1e-9 || Math.Abs(_scaleVelocity) > 1e-9 || Math.Abs(_glowVelocity) > 1e-9;
-            // Apply the inline pose immediately; otherwise the stylesheet's old hover
-            // transform can flash for a frame before the spring takes over. A leave/cancel
-            // that arrives at rest starts no timer and leaves the stylesheet untouched.
-            // Holding a pose also needs the solver, even at zero velocity: Enter/Press from
-            // rest must start the spring, while a Leave already at rest stays asleep.
-            var active = _hovered || _pressed;
-            _pose.Value = new CardMotionPose(active || moving, _lift, _scale, _glow);
-            if ((active || moving) && _timer is null)
-            {
-                _lastTick = Stopwatch.GetTimestamp();
-                _timer = new System.Threading.Timer(_ => Tick(), null, FrameMs, FrameMs);
-            }
+            if (_presented) RestorePose();
+            _presented = false;
+            return;
+        }
+        _presented = true;
+        if (ScrollMotion.IsAnimating)
+        {
+            _glow = _hovered ? 1 : 0;
+            _glowVelocity = 0;
+        }
+        EnsurePoseStyles();
+        ApplyPose();
+        UpdateShadow();
+        if (_frame is null && _clock is { } clock)
+        {
+            _last = clock.Now;
+            _frame = clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Tick);
         }
     }
 
     /// <summary>Snaps to rest and stops this card's frame loop.</summary>
     public void Reset()
     {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            StopTimer();
-            _hovered = _pressed = false;
-            _lift = _liftVelocity = _scaleVelocity = _glow = _glowVelocity = 0;
-            _scale = 1;
-            _pose.Value = Still;
-        }
+        if (_disposed) return;
+        _frame?.Dispose();
+        _frame = null;
+        if (_presented) RestorePose();
+        _presented = false;
+        _hovered = _pressed = false;
+        _lift = _liftVelocity = _scaleVelocity = _glow = _glowVelocity = 0;
+        _scale = 1;
     }
 
     public void Dispose()
     {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            StopTimer();
-        }
-    }
-
-    private void StopTimer()
-    {
-        _timer?.Dispose();
-        _timer = null;
+        if (_disposed) return;
+        Reset();
+        _disposed = true;
+        _thumb = null;
+        _image = null;
+        _clock = null;
     }
 
     private void Tick()
     {
-        lock (_gate)
+        _frame = null;
+        if (_disposed || !_presented || _thumb is null || _clock is null) return;
+        var now = _clock.Now;
+        var dt = (now - _last).TotalSeconds;
+        _last = now;
+        if (dt <= 0)
         {
-            if (_disposed) return;
-            var now = Stopwatch.GetTimestamp();
-            var dt = (now - _lastTick) / (double)Stopwatch.Frequency;
-            _lastTick = now;
-            if (dt <= 0) return;
-            var targetLift = _pressed ? PressLift : _hovered ? HoverLift : 0;
-            var targetScale = _pressed ? PressScale : _hovered ? HoverScale : 1;
-            var targetGlow = _hovered ? 1 : 0;
-
-            Step(ref _lift, ref _liftVelocity, targetLift, dt);
-            Step(ref _scale, ref _scaleVelocity, targetScale, dt);
-            Step(ref _glow, ref _glowVelocity, targetGlow, dt);
-
-            var asleep = Math.Abs(_lift - targetLift) < 0.002 && Math.Abs(_liftVelocity) < 0.02
-                && Math.Abs(_scale - targetScale) < 0.00002 && Math.Abs(_scaleVelocity) < 0.0002
-                && Math.Abs(_glow - targetGlow) < 0.0002 && Math.Abs(_glowVelocity) < 0.002;
-            if (asleep)
-            {
-                _lift = targetLift;
-                _liftVelocity = 0;
-                _scale = targetScale;
-                _scaleVelocity = 0;
-                _glow = targetGlow;
-                _glowVelocity = 0;
-            }
-
-            var posed = _hovered || _pressed || !asleep;
-            _pose.Value = new CardMotionPose(posed, _lift, _scale, _glow);
-            if (asleep) StopTimer();
+            _frame = _clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Tick);
+            return;
         }
+        dt = Math.Clamp(dt, MinFrameSeconds, MaxFrameSeconds);
+
+        var targetLift = _pressed ? PressLift : _hovered ? HoverLift : 0;
+        var targetScale = _pressed ? PressScale : _hovered ? HoverScale : 1;
+        var targetGlow = _hovered ? 1 : 0;
+
+        Step(ref _lift, ref _liftVelocity, targetLift, dt);
+        Step(ref _scale, ref _scaleVelocity, targetScale, dt);
+        if (ScrollMotion.IsAnimating)
+        {
+            // Wheel scrolling already invalidates the whole gallery every frame. Drawing a
+            // large, continuously changing blur shadow on top of that makes the frame miss
+            // its budget, so settle the glow immediately and leave the cover transform
+            // (the part that actually reads as motion) on the cheap compositor path.
+            _glow = targetGlow;
+            _glowVelocity = 0;
+        }
+        else
+        {
+            Step(ref _glow, ref _glowVelocity, targetGlow, dt);
+        }
+
+        var asleep = Math.Abs(_lift - targetLift) < 0.002 && Math.Abs(_liftVelocity) < 0.02
+            && Math.Abs(_scale - targetScale) < 0.00002 && Math.Abs(_scaleVelocity) < 0.0002
+            && Math.Abs(_glow - targetGlow) < 0.0002 && Math.Abs(_glowVelocity) < 0.002;
+        if (asleep)
+        {
+            _lift = targetLift;
+            _liftVelocity = 0;
+            _scale = targetScale;
+            _scaleVelocity = 0;
+            _glow = targetGlow;
+            _glowVelocity = 0;
+            if (!_hovered && !_pressed)
+            {
+                RestorePose();
+                _presented = false;
+                return;
+            }
+            ApplyPose();
+            return;
+        }
+
+        ApplyPose();
+        UpdateShadow();
+        _frame = _clock.Schedule(TimeSpan.FromMilliseconds(FrameMs), Tick);
+    }
+
+    /// <summary>
+    /// The stylesheet's own hover transition is suppressed once while this animator owns
+    /// the pose, so the two never fight or double-run. The per-frame work is limited to
+    /// the cover's visual transform.
+    /// </summary>
+    private void EnsurePoseStyles()
+    {
+        if (_thumb is null) return;
+        if (!_thumbStylesApplied)
+        {
+            _thumb.SetStyleOverride("transform", "none");
+            _thumb.SetStyleOverride("transition", "none");
+            _thumbStylesApplied = true;
+        }
+        if (_image is not null && !_imageStylesApplied)
+        {
+            _image.SetStyleOverride("transform", "none");
+            _image.SetStyleOverride("transition", "none");
+            _imageStylesApplied = true;
+        }
+    }
+
+    private void ApplyPose()
+    {
+        if (_thumb is null) return;
+        var props = new VisualProps
+        {
+            TranslateY = (float)_lift,
+            ScaleX = (float)_scale,
+            ScaleY = (float)_scale,
+        };
+        _thumb.SetVisualOverride(in props);
+    }
+
+    private void UpdateShadow()
+    {
+        if (_thumb is null) return;
+        if (ScrollMotion.IsAnimating && !_hovered)
+        {
+            SetShadow(null);
+            return;
+        }
+        var value = CardMotionPaint.Shadow(_glow);
+        if (_shadowApplied && _shadowValue == value) return;
+        _thumb.SetStyleOverride("box-shadow", value);
+        _shadowApplied = true;
+        _shadowValue = value;
+    }
+
+    private void SetShadow(string? value)
+    {
+        if (_thumb is null) return;
+        if (value is null)
+        {
+            if (!_shadowApplied) return;
+            _thumb.SetStyleOverride("box-shadow", null);
+            _shadowApplied = false;
+            _shadowValue = null;
+            return;
+        }
+        if (_shadowApplied && _shadowValue == value) return;
+        _thumb.SetStyleOverride("box-shadow", value);
+        _shadowApplied = true;
+        _shadowValue = value;
+    }
+
+    private void RestorePose()
+    {
+        if (_thumb is not null)
+        {
+            _thumb.ClearVisualOverride();
+            if (_thumbStylesApplied)
+            {
+                _thumb.SetStyleOverride("transform", null);
+                _thumb.SetStyleOverride("transition", null);
+            }
+            if (_shadowApplied) _thumb.SetStyleOverride("box-shadow", null);
+        }
+        if (_image is not null && _imageStylesApplied)
+        {
+            _image.SetStyleOverride("transform", null);
+            _image.SetStyleOverride("transition", null);
+        }
+        _thumbStylesApplied = false;
+        _imageStylesApplied = false;
+        _shadowApplied = false;
+        _shadowValue = null;
     }
 
     /// <summary>Exact damped-oscillator step (underdamped: Bounce 0.15 gives ratio 0.85).</summary>
@@ -160,13 +310,12 @@ public sealed class CardMotionAnimator : IDisposable
     }
 }
 
-/// <summary>Builds inline cover styles from the animated pose: lift, scale and a shadow only.</summary>
+/// <summary>Builds the cover's animated shadow from the spring's glow value.</summary>
 public static class CardMotionPaint
 {
-    public static string Thumb(CardMotionPose pose)
+    public static string Shadow(double progress)
     {
-        if (!pose.Posed) return string.Empty;
-        var glow = Math.Clamp(pose.Glow, 0, 1);
+        var glow = Math.Clamp(progress, 0, 1);
         var dark = AppState.IsDark;
         // Interpolate the resting --shadow-sm and the stylesheet's hover shadow.
         var baseR = dark ? 0 : 20;
@@ -174,14 +323,10 @@ public static class CardMotionPaint
         var baseB = dark ? 0 : 40;
         var baseA = dark ? 0.32 : 0.10;
         var baseBlur = dark ? 24 : 20;
-        var shadow = $"0 {F(8 + 14 * glow)}px {F(baseBlur + (44 - baseBlur) * glow)}px rgba({F(baseR * (1 - glow))}, {F(baseG * (1 - glow))}, {F(baseB * (1 - glow))}, {F(baseA + (0.45 - baseA) * glow)})";
         // Cloudy lifts the cover with a plain shadow only. No accent ring or halo:
         // extra color around the edge reads as a border appearing under the pointer.
-        return $"transform:translateY({F(pose.Lift)}px) scale({F(pose.Scale, 5)});box-shadow:{shadow};transition:none;";
+        return $"0 {F(8 + 14 * glow)}px {F(baseBlur + (44 - baseBlur) * glow)}px rgba({F(baseR * (1 - glow))}, {F(baseG * (1 - glow))}, {F(baseB * (1 - glow))}, {F(baseA + (0.45 - baseA) * glow)})";
     }
-
-    /// <summary>The whole artwork springs as one piece, with no separate inner-image zoom.</summary>
-    public static string Cover(CardMotionPose pose) => pose.Posed ? "transform:none;transition:none;" : string.Empty;
 
     private static string F(double value, int decimals = 3) => Math.Round(value, decimals).ToString("0.#####", CultureInfo.InvariantCulture);
 }

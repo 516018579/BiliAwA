@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace BiliAwA.Core;
 
@@ -680,7 +681,7 @@ public partial class BiliClient
         }
 
         long.TryParse(CookieValue("DedeUserID"), out var uid);
-        var auth = new Dictionary<string, object>
+        var auth = new JsonObject
         {
             ["uid"] = uid,
             ["roomid"] = roomId,
@@ -691,7 +692,7 @@ public partial class BiliClient
             ["buvid"] = CookieValue("buvid3"),
         };
 
-        await ws.SendAsync(PackPacket(7, JsonSerializer.SerializeToUtf8Bytes(auth)),
+        await ws.SendAsync(PackPacket(7, Encoding.UTF8.GetBytes(auth.ToJsonString())),
             WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
 
         using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);

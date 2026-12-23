@@ -2,9 +2,11 @@
 @using AwAUI.Controls.Primitives
 @* Virtualized card grid for the home feeds. Rows are positioned by AwAUI's
    Virtualizer against the shell's page scroll container (the same .main-scroll
-   every home tab already scrolls in), so only the rows in the viewport plus a
-   small overscan are mounted. Covers and DOM for far-away rows are released
-   instead of staying alive for the whole feed. *@
+   every home tab already scrolls in), so only the rows in the viewport plus
+   overscan are mounted. Covers stay mounted for every rendered row: flipping a
+   cover gate from the scroll handler rebuilt this whole component (and restyled
+   the entire tile tree) whenever a row crossed the viewport margin, which made a
+   single wheel step visibly stutter. *@
 
 <div class="vgrid" @ref="_root" style="@RootStyle" role="list" aria-label="@AriaLabel">
   @* Cells are siblings under the root (no row wrapper): when the window changes
@@ -16,11 +18,11 @@
     <div class="card-cell" @key="cell.Key" style="@cell.Style" role="listitem">
       @if (Cine)
       {
-        <CineCard Card="@cell.Card" Index="@(cell.Index % Math.Max(1, _cols))" CoverActive="@cell.CoverActive" ThumbHeight="@ThumbHeight" @key="@cell.Key" />
+        <CineCard Card="@cell.Card" Index="@(cell.Index % Math.Max(1, _cols))" ThumbHeight="@ThumbHeight" @key="@cell.Key" />
       }
       else
       {
-        <VideoTile Card="@cell.Card" Poster="@Poster" Motion="@Motion" Index="@cell.Index" CoverActive="@cell.CoverActive" ThumbHeight="@ThumbHeight" @key="@cell.Key" />
+        <VideoTile Card="@cell.Card" Poster="@Poster" Motion="@Motion" Index="@cell.Index" ThumbHeight="@ThumbHeight" @key="@cell.Key" />
       }
     </div>
   }
@@ -41,10 +43,7 @@
     public int Version { get; set; }
 
     private const double ColumnGap = 16;
-    private const int OverscanRows = 2;
-    // Covers farther than this outside the viewport are released while the row
-    // shell stays mounted for smooth scrolling (the BiliSail image gate uses 160px).
-    private const double CoverMargin = 160;
+    private const int OverscanRows = 80;
     private const double PosterMinWidth = 168;
     // Landscape card minimum width tiers in the 240-380px range, keyed by grid
     // content width (content = window width - 126px at every size). Each boundary
@@ -75,7 +74,6 @@
     private const double CineEstimate = 300;
 
     private readonly Ref<Element> _root = new();
-    private readonly List<VisibleRow> _visible = new();
     private readonly List<Cell> _visibleCells = new();
     private Virtualizer? _virt;
     private ScrollController? _scroll;
@@ -90,7 +88,6 @@
     private double _pendingAdjustment;
     private int _builtFirst = -1;
     private int _builtLast = -2;
-    private string _builtMask = "";
     private IDisposable? _resizeSettle;
     private bool _pendingResize;
 
@@ -139,12 +136,10 @@
         }
         if (_cols <= 0 || rows == 0)
         {
-            _visible.Clear();
             _visibleCells.Clear();
             _total = 0;
             _builtFirst = -1;
             _builtLast = -2;
-            _builtMask = "";
             return 0;
         }
         if (_scroll is { } sc)
@@ -159,24 +154,15 @@
         _builtLast = range.OverscanEndIndex;
         var vitems = virt.GetVirtualItems();
         _total = virt.TotalSize;
-        _visible.Clear();
         _visibleCells.Clear();
-        var viewTop = _scroll is { } gs ? gs.OffsetY - _gridTop : 0;
-        var viewBottom = viewTop + _viewportHeight;
         var colWidth = Math.Max(0, (_width - ColumnGap * (_cols - 1)) / _cols);
         var colStep = colWidth + ColumnGap;
-        var mask = new char[vitems.Count];
         for (var k = 0; k < vitems.Count; k++)
         {
             var vitem = vitems[k];
             var rowIndex = vitem.Index;
             if (rowIndex < 0 || rowIndex >= rows) continue;
             var first = rowIndex * _cols;
-            var rowEnd = vitem.Start + vitem.Size;
-            var active = _viewportHeight > 0
-                && rowEnd >= viewTop - CoverMargin
-                && vitem.Start <= viewBottom + CoverMargin;
-            _visible.Add(new VisibleRow(rowIndex, vitem.Start, rowEnd));
             for (var lane = 0; lane < _cols; lane++)
             {
                 var cardIndex = first + lane;
@@ -188,26 +174,10 @@
                 var style = "position:absolute;top:" + vitem.Start.ToString("0.###", Inv)
                     + "px;left:" + (lane * colStep).ToString("0.###", Inv)
                     + "px;width:" + colWidth.ToString("0.###", Inv) + "px;";
-                _visibleCells.Add(new Cell(cardIndex, rowIndex, id + "@" + sourceIndex, style, card, active));
+                _visibleCells.Add(new Cell(cardIndex, rowIndex, id + "@" + sourceIndex, style, card));
             }
-            if (k < mask.Length) mask[k] = active ? '1' : '0';
         }
-        _builtMask = new string(mask, 0, _visible.Count);
         return _total;
-    }
-
-    private string ActiveMask()
-    {
-        if (_scroll is not { } sc || _viewportHeight <= 0 || _visible.Count == 0) return "";
-        var viewTop = sc.OffsetY - _gridTop;
-        var viewBottom = viewTop + _viewportHeight;
-        var chars = new char[_visible.Count];
-        for (var i = 0; i < _visible.Count; i++)
-        {
-            var row = _visible[i];
-            chars[i] = row.End >= viewTop - CoverMargin && row.Start <= viewBottom + CoverMargin ? '1' : '0';
-        }
-        return new string(chars);
     }
 
     private Virtualizer EnsureVirtualizer()
@@ -219,7 +189,7 @@
             Overscan = OverscanRows,
             Lanes = 1,
             Gap = RowGap,
-            MaxRenderedItems = 400,
+            MaxRenderedItems = 1000,
             AdjustScrollOnMeasure = true,
         });
         return _virt;
@@ -243,7 +213,6 @@
         BindScroll(null);
         _virt = null;
         _lastItems = null;
-        _visible.Clear();
         _visibleCells.Clear();
         base.OnUnmount();
     }
@@ -393,7 +362,7 @@
             sc.JumpTo(sc.OffsetX, sc.OffsetY + delta);
         }
         var range = virt.GetRange();
-        if (range.OverscanStartIndex != _builtFirst || range.OverscanEndIndex != _builtLast || ActiveMask() != _builtMask) Invalidate();
+        if (range.OverscanStartIndex != _builtFirst || range.OverscanEndIndex != _builtLast) Invalidate();
     }
 
     private void OnScrolled(ScrollEvent e)
@@ -407,10 +376,9 @@
         virt.ScrollOffset = Math.Max(0, sc.OffsetY - _gridTop);
         virt.ViewportSize = _viewportHeight > 0 ? _viewportHeight : sc.ViewportSize.Height;
         var range = virt.GetRange();
-        if (range.OverscanStartIndex != _builtFirst || range.OverscanEndIndex != _builtLast || ActiveMask() != _builtMask) Invalidate();
+        if (range.OverscanStartIndex != _builtFirst || range.OverscanEndIndex != _builtLast) Invalidate();
     }
 
-    private sealed record Cell(int Index, int Row, string Key, string Style, VideoCard Card, bool CoverActive);
+    private sealed record Cell(int Index, int Row, string Key, string Style, VideoCard Card);
 
-    private sealed record VisibleRow(int Index, double Start, double End);
 }

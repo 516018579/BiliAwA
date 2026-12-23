@@ -83,10 +83,10 @@
     }
     else
     {
-        <div class="thumb" style="@ThumbBoxStyle">
+        <div @ref="_thumbRef" class="thumb" style="@ThumbBoxStyle">
           @if (CoverActive)
           {
-            <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@MotionImageStyle" />
+            <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
           }
           @if (Card.Duration > 0 && !History)
           {
@@ -265,10 +265,8 @@
     private string SkeletonThumbClass => Poster ? "sk poster" : "sk thumb";
     private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
-    private string MotionThumbStyle => MotionActive ? CardMotionPaint.Thumb(_motion.Pose) : string.Empty;
     private string ThumbHeightStyle => ThumbHeight > 1 ? $"height:{ThumbHeight.ToString("0.###", Inv)}px;" : string.Empty;
-    private string ThumbBoxStyle => ThumbHeightStyle + MotionThumbStyle;
-    private string MotionImageStyle => MotionActive ? CardMotionPaint.Cover(_motion.Pose) : string.Empty;
+    private string ThumbBoxStyle => ThumbHeightStyle;
     // Related rows only zoom their artwork; the tile itself stays quiet and never lifts.
     private string RelatedCoverStyle
     {
@@ -311,6 +309,7 @@
     private readonly CardLayoutAnimator _layoutMotion = new();
     private UIRoot? _layoutRoot;
     private readonly Ref<Element> _root = new();
+    private readonly Ref<Element> _thumbRef = new();
     private readonly Ref<Element> _coverRef = new();
     private readonly Ref<Element> _titleRef = new();
     private readonly Ref<Element> _titleProbeRef = new();
@@ -392,6 +391,7 @@
     {
         if (!MotionActive || root.Clock is not { } clock || _root.Current is not { IsAttached: true } card)
         {
+            _motion.Reset();
             if (_layoutMotion.IsAnimating) _layoutMotion.Reset();
             return;
         }
@@ -458,7 +458,8 @@
 
     private void EnterMotion()
     {
-        if (MotionActive) _motion.Enter();
+        if (MotionActive) _motion.Enter(_thumbRef.Current, _coverRef.Current, Root?.Clock);
+        else _motion.Reset();
     }
 
     private void LeaveMotion()
@@ -609,7 +610,7 @@
         var current = AppState.Settings.Value.Recommend.BlockedKeywords;
         if (current.Contains(keyword)) return;
         var list = current.Append(keyword).TakeLast(50).ToList();
-        await AppState.UpdateSettingsAsync(new { recommend = new { blockedKeywords = list } });
+        await AppState.UpdateRecommendListAsync("blockedKeywords", list);
         AppState.Toast("已减少此类内容推荐");
     }
 
@@ -621,7 +622,7 @@
         var current = AppState.Settings.Value.Recommend.BlockedUps;
         if (current.Contains(name)) return;
         var list = current.Append(name).TakeLast(50).ToList();
-        await AppState.UpdateSettingsAsync(new { recommend = new { blockedUps = list } });
+        await AppState.UpdateRecommendListAsync("blockedUps", list);
         AppState.Toast("已屏蔽该 UP 主");
     }
 }

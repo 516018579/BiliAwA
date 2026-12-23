@@ -24,7 +24,7 @@ public static class VideoProgress
             {
                 if (File.Exists(FilePath))
                 {
-                    _cache = JsonSerializer.Deserialize<Dictionary<string, Saved>>(File.ReadAllText(FilePath))
+                    _cache = JsonSerializer.Deserialize(File.ReadAllText(FilePath), UiJsonContext.Default.DictionaryStringSaved)
                              ?? new Dictionary<string, Saved>();
                 }
                 else
@@ -64,7 +64,7 @@ public static class VideoProgress
                 oldest.Sort((a, b) => a.Value.At.CompareTo(b.Value.At));
                 for (var i = 0; i < oldest.Count - 400; i++) map.Remove(oldest[i].Key);
             }
-            json = JsonSerializer.Serialize(map);
+            json = JsonSerializer.Serialize(map, UiJsonContext.Default.DictionaryStringSaved);
         }
         try
         {

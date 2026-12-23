@@ -331,34 +331,34 @@ else
     /// </summary>
     private void PushLotteryToPlayer(LiveLottery lot, bool open, bool joined, bool busy)
     {
-        var payload = new
+        var payload = new LiveLotteryMessage
         {
-            active = true,
-            id = lot.Id,
-            roomId = lot.RoomId,
-            awardName = lot.AwardName,
-            awardNum = lot.AwardNum,
-            awardImage = lot.AwardImage,
-            requireText = lot.RequireText,
-            requireType = lot.RequireType,
-            giftName = lot.GiftName,
-            giftNum = lot.GiftNum,
-            joinType = lot.JoinType,
-            danmuType = lot.DanmuType,
-            joinTypeText = lot.JoinTypeText,
-            danmuList = lot.DanmuTexts,
-            danmuView = lot.DanmuView,
-            endsAt = lot.HasDeadline ? lot.EndsAt.ToUnixTimeMilliseconds() : 0,
-            ended = LotteryExpired(lot),
-            awarded = lot.Awarded,
-            joined,
-            busy,
-            open,
-            winners = lot.Winners.Take(12).Select(w => new { uid = w.Uid, name = w.Name, face = w.Face }).ToArray(),
-            winnerCount = lot.Winners.Count,
-            iWon = LotteryIWon(lot),
+            Active = true,
+            Id = lot.Id,
+            RoomId = lot.RoomId,
+            AwardName = lot.AwardName,
+            AwardNum = lot.AwardNum,
+            AwardImage = lot.AwardImage,
+            RequireText = lot.RequireText,
+            RequireType = lot.RequireType,
+            GiftName = lot.GiftName,
+            GiftNum = lot.GiftNum,
+            JoinType = lot.JoinType,
+            DanmuType = lot.DanmuType,
+            JoinTypeText = lot.JoinTypeText,
+            DanmuList = lot.DanmuTexts,
+            DanmuView = lot.DanmuView,
+            EndsAt = lot.HasDeadline ? lot.EndsAt.ToUnixTimeMilliseconds() : 0,
+            Ended = LotteryExpired(lot),
+            Awarded = lot.Awarded,
+            Joined = joined,
+            Busy = busy,
+            Open = open,
+            Winners = lot.Winners.Take(12).Select(w => new LiveLotteryWinnerDto { Uid = w.Uid, Name = w.Name, Face = w.Face }).ToList(),
+            WinnerCount = lot.Winners.Count,
+            IWon = LotteryIWon(lot),
         };
-        Ctx.Player.PushLiveLottery(System.Text.Json.JsonSerializer.Serialize(payload));
+        Ctx.Player.PushLiveLottery(System.Text.Json.JsonSerializer.Serialize(payload, PlayerJsonContext.Default.LiveLotteryMessage));
     }
 
     /// <summary>
@@ -536,7 +536,7 @@ else
                 .Append(",\"color\":")
                 .Append(m.Color.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(",\"text\":")
-                .Append(System.Text.Json.JsonSerializer.Serialize(m.Text));
+                .Append(JsonText.Quote(m.Text));
             if (m.Sticker is { } sticker && IsPicture(sticker.Url))
             {
                 json.Append(",\"sticker\":");
@@ -562,7 +562,7 @@ else
                             if (!first) json.Append(',');
                             first = false;
                             json.Append("{\"text\":")
-                                .Append(System.Text.Json.JsonSerializer.Serialize(part.Text))
+                                .Append(JsonText.Quote(part.Text))
                                 .Append('}');
                         }
                     }
@@ -595,16 +595,16 @@ else
             var m = batch[i];
             if (i > 0) json.Append(',');
             json.Append("{\"uname\":")
-                .Append(System.Text.Json.JsonSerializer.Serialize(m.Uname ?? ""))
+                .Append(JsonText.Quote(m.Uname))
                 .Append(",\"text\":")
-                .Append(System.Text.Json.JsonSerializer.Serialize(m.Text ?? ""))
+                .Append(JsonText.Quote(m.Text))
                 .Append(",\"price\":")
                 .Append(m.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(",\"duration\":")
                 .Append(m.Time.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(",\"face\":");
             if (IsPicture(m.Face))
-                json.Append(System.Text.Json.JsonSerializer.Serialize(AppServices.Media.Image(m.Face!)));
+                json.Append(JsonText.Quote(AppServices.Media.Image(m.Face!)));
             else
                 json.Append("\"\"");
             json.Append('}');
@@ -622,7 +622,7 @@ else
         // The embedded player cannot attach Bilibili's Referer to its Image requests. Reuse the
         // app's loopback image proxy (the same one serving native chat avatars and stickers).
         json.Append("{\"url\":")
-            .Append(System.Text.Json.JsonSerializer.Serialize(AppServices.Media.Image(picture.Url)))
+            .Append(JsonText.Quote(AppServices.Media.Image(picture.Url)))
             .Append(",\"width\":")
             .Append(picture.Width.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .Append(",\"height\":")

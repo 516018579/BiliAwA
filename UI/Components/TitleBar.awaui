@@ -676,7 +676,7 @@
         try
         {
             if (!File.Exists(HistoryPath)) return new List<string>();
-            var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(File.ReadAllText(HistoryPath));
+            var list = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(HistoryPath), UiJsonContext.Default.ListString);
             return (list ?? new List<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Take(10).ToList();
         }
         catch
@@ -690,7 +690,7 @@
         try
         {
             Directory.CreateDirectory(AppServices.DataDir);
-            File.WriteAllText(HistoryPath, System.Text.Json.JsonSerializer.Serialize(list.Take(10).ToList()));
+            File.WriteAllText(HistoryPath, System.Text.Json.JsonSerializer.Serialize(list.Take(10).ToList(), UiJsonContext.Default.ListString));
         }
         catch
         {

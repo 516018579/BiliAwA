@@ -92,11 +92,26 @@ public static class Program
             })
             .ConfigureHost((host, ctx) =>
             {
+                // The Win32 host defaults to the classic (always-visible) scrollbar.
+                // BiliAwA follows the native overlay scrollbar: fade out at rest,
+                // reveal on scroll and widen on hover.
+                host.Pipeline.ScrollbarStyle = ScrollbarStyle.Overlay;
+
                 // F12 opens the built-in DevTools panel. The panel is attached to the
                 // real window host so it can dock next to the app and inspect the
                 // AwAUI scene; --devtools opens it immediately on launch.
-                var devTools = DevToolsPanel.Attach(host, ctx.Platform, ctx.Renderer, ctx.TextEngine);
-                if (Array.IndexOf(args, "--devtools") >= 0) devTools.Open();
+                // Trimmed/AOT release builds compile diagnostics out behind the
+                // AwAUI.Diagnostics.Enabled feature switch, and attaching then throws.
+                DevToolsPanel? devTools = null;
+                try
+                {
+                    devTools = DevToolsPanel.Attach(host, ctx.Platform, ctx.Renderer, ctx.TextEngine);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Diagnostics are disabled in this build; the app runs without F12.
+                }
+                if (devTools is not null && Array.IndexOf(args, "--devtools") >= 0) devTools.Open();
                 // Enumerate installed font families in the background so the first
                 // settings render does not wait for the OS font catalogue.
                 _ = Task.Run(() => BiliAwA.UI.FontCatalog.Installed);

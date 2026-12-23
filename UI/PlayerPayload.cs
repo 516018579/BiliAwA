@@ -8,16 +8,13 @@ namespace BiliAwA.UI;
 /// <summary>Composes the JSON `load` message understood by Player/player.js.</summary>
 public static class PlayerPayload
 {
-    private static readonly JsonSerializerOptions Camel = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
-    private static readonly JsonSerializerOptions CdnFileOptions = new() { PropertyNameCaseInsensitive = true };
-
     private static List<CDNResult> LoadCdnResults()
     {
         try
         {
             var path = Path.Combine(AppServices.DataDir, "cdn-results.json");
             if (!File.Exists(path)) return new List<CDNResult>();
-            return JsonSerializer.Deserialize<List<CDNResult>>(File.ReadAllText(path), CdnFileOptions) ?? new List<CDNResult>();
+            return JsonSerializer.Deserialize(File.ReadAllText(path), PlayerJsonContext.Default.ListCDNResult) ?? new List<CDNResult>();
         }
         catch
         {
@@ -26,27 +23,32 @@ public static class PlayerPayload
     }
 
     /// <summary>Wire shape of one danmaku item, shared by the initial payload and late pushes.</summary>
-    private static object ToJsonDanmaku(Danmaku d) =>
-        new { time = d.Time, mode = d.Mode, size = d.Size, color = d.Color, text = d.Text };
+    private static DanmakuDto ToJsonDanmaku(Danmaku d) =>
+        new() { Time = d.Time, Mode = d.Mode, Size = d.Size, Color = d.Color, Text = d.Text };
+
+    private static List<DanmakuDto> ToJsonDanmaku(List<Danmaku>? list) =>
+        (list ?? new List<Danmaku>()).Select(ToJsonDanmaku).ToList();
 
     /// <summary>Serializes a danmaku batch on its own so it can be appended after playback starts.</summary>
     public static string DanmakuJson(List<Danmaku>? list) =>
-        JsonSerializer.Serialize((list ?? new List<Danmaku>()).Select(ToJsonDanmaku).ToList(), Camel);
+        JsonSerializer.Serialize(ToJsonDanmaku(list), PlayerJsonContext.Default.ListDanmakuDto);
+
+    private static StoryboardDto ToJsonStoryboard(Storyboard storyboard) =>
+        new()
+        {
+            XLen = storyboard.XLen,
+            YLen = storyboard.YLen,
+            XSize = storyboard.XSize,
+            YSize = storyboard.YSize,
+            Images = storyboard.Images.Select(AppServices.Media.Image).ToList(),
+            Index = storyboard.Index,
+        };
 
     /// <summary>Serializes the storyboard block (or "null") for a late push.</summary>
     public static string StoryboardJson(Storyboard? storyboard)
     {
         if (storyboard is null || storyboard.Images.Count == 0) return "null";
-        var media = AppServices.Media;
-        return JsonSerializer.Serialize(new
-        {
-            xLen = storyboard.XLen,
-            yLen = storyboard.YLen,
-            xSize = storyboard.XSize,
-            ySize = storyboard.YSize,
-            images = storyboard.Images.Select(media.Image).ToList(),
-            index = storyboard.Index,
-        }, Camel);
+        return JsonSerializer.Serialize(ToJsonStoryboard(storyboard), PlayerJsonContext.Default.StoryboardDto);
     }
 
     public static string Build(
@@ -64,128 +66,115 @@ public static class PlayerPayload
         string bvid = "",
         int page = 1)
     {
-        var media = AppServices.Media;
         var cdnResults = LoadCdnResults();
-        var cdnNodes = new List<object>();
-        foreach (var n in BiliClient.Nodes)
+        var payload = new PlayerPayloadDto
         {
-            if (n.Key == "auto" || n.Host.Length == 0) continue;
-            cdnNodes.Add(new { key = n.Key, label = n.Label, provider = n.Provider, host = n.Host, region = n.Region });
-        }
-        var cdnResultList = new List<object>();
-        foreach (var r in cdnResults)
-            cdnResultList.Add(new { key = r.Key, ok = r.Ok, speed = r.Speed, latency = r.Latency, error = r.Error });
-        var payload = new
-        {
-            kind = string.IsNullOrEmpty(play.Kind) ? "dash" : play.Kind,
-            cdnNode = settings.Cdn.Mode == "manual"
+            Kind = string.IsNullOrEmpty(play.Kind) ? "dash" : play.Kind,
+            CdnNode = settings.Cdn.Mode == "manual"
                 ? (BiliClient.NodeByKey(settings.Cdn.Node)?.Label ?? settings.Cdn.Node)
                 : "自动选择",
-            cdnHost = play.CdnHost,
-            cdn = new
+            CdnHost = play.CdnHost,
+            Cdn = new PlayerCdnDto
             {
-                currentKey = settings.Cdn.Mode == "manual" ? settings.Cdn.Node : "auto",
-                nodes = cdnNodes,
-                results = cdnResultList,
+                CurrentKey = settings.Cdn.Mode == "manual" ? settings.Cdn.Node : "auto",
+                Nodes = BiliClient.Nodes
+                    .Where(n => n.Key != "auto" && n.Host.Length > 0)
+                    .Select(n => new CdnNodeDto { Key = n.Key, Label = n.Label, Provider = n.Provider, Host = n.Host, Region = n.Region })
+                    .ToList(),
+                Results = cdnResults
+                    .Select(r => new CdnResultDto { Key = r.Key, Ok = r.Ok, Speed = r.Speed, Latency = r.Latency, Error = r.Error })
+                    .ToList(),
             },
-            bvid,
-            page = Math.Max(1, page),
-            aid = detail?.Aid ?? 0,
-            url = play.Url,
-            audioUrl = string.IsNullOrEmpty(play.AudioUrl) ? null : play.AudioUrl,
-            title,
-            subtitle = detail?.Owner?.Name ?? "",
-            poster = detail == null ? "" : Fmt.Img(detail.Cover, 1280),
-            duration = play.Duration,
-            startTime,
-            currentQn,
-            qualities = play.Qualities.Select(q => new { qn = q.Qn, desc = string.IsNullOrEmpty(q.Desc) ? q.Qn.ToString() : q.Desc }).ToList(),
-            chapters = (marks ?? new List<ViewPoint>())
-                .Select(m => new { from = m.From, to = m.To, type = m.Type, content = m.Content })
+            Bvid = bvid,
+            Page = Math.Max(1, page),
+            Aid = detail?.Aid ?? 0,
+            Url = play.Url,
+            AudioUrl = string.IsNullOrEmpty(play.AudioUrl) ? null : play.AudioUrl,
+            Title = title,
+            Subtitle = detail?.Owner?.Name ?? "",
+            Poster = detail == null ? "" : Fmt.Img(detail.Cover, 1280),
+            Duration = play.Duration,
+            StartTime = startTime,
+            CurrentQn = currentQn,
+            Qualities = play.Qualities
+                .Select(q => new QualityDto { Qn = q.Qn, Desc = string.IsNullOrEmpty(q.Desc) ? q.Qn.ToString() : q.Desc })
                 .ToList(),
-            heat = heat == null ? null : new { stepSec = heat.StepSec, maxTime = heat.MaxTime, values = heat.Values },
-            storyboard = storyboard == null ? null : new
-            {
-                xLen = storyboard.XLen,
-                yLen = storyboard.YLen,
-                xSize = storyboard.XSize,
-                ySize = storyboard.YSize,
-                images = storyboard.Images.Select(media.Image).ToList(),
-                index = storyboard.Index,
-            },
-            danmaku = (danmaku ?? new List<Danmaku>())
-                .Select(ToJsonDanmaku)
+            Chapters = (marks ?? new List<ViewPoint>())
+                .Select(m => new ChapterDto { From = m.From, To = m.To, Type = m.Type, Content = m.Content })
                 .ToList(),
-            subtitles = ToJsonSubtitles(subtitles),
-            settings = new
+            Heat = heat == null ? null : new HeatDto { StepSec = heat.StepSec, MaxTime = heat.MaxTime, Values = new List<double>(heat.Values) },
+            Storyboard = storyboard == null ? null : ToJsonStoryboard(storyboard),
+            Danmaku = ToJsonDanmaku(danmaku),
+            Subtitles = ToJsonSubtitles(subtitles),
+            Settings = new PlayerSettingsDto
             {
-                volume = settings.Player.Volume / 100.0,
-                speed = settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
-                autoPlay = settings.Player.AutoPlay,
-                skipOpEd = settings.Player.SkipOpEd,
-                rememberTime = settings.Player.RememberTime,
-                roundedCorners = settings.Player.RoundedCorners,
-                mirror = settings.Player.Mirror,
-                loopSingle = settings.Player.LoopSingle,
-                loopList = settings.Player.LoopList,
-                playMode = settings.Player.PlayMode,
-                motion = settings.Motion,
-                aspectRatio = settings.Player.AspectRatio,
-                playStrategy = settings.Player.PlayStrategy,
-                volumeBalance = settings.Player.VolumeBalance,
-                danmaku = new
+                Volume = settings.Player.Volume / 100.0,
+                Speed = settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
+                AutoPlay = settings.Player.AutoPlay,
+                SkipOpEd = settings.Player.SkipOpEd,
+                RememberTime = settings.Player.RememberTime,
+                RoundedCorners = settings.Player.RoundedCorners,
+                Mirror = settings.Player.Mirror,
+                LoopSingle = settings.Player.LoopSingle,
+                LoopList = settings.Player.LoopList,
+                PlayMode = settings.Player.PlayMode,
+                Motion = settings.Motion,
+                AspectRatio = settings.Player.AspectRatio,
+                PlayStrategy = settings.Player.PlayStrategy,
+                VolumeBalance = settings.Player.VolumeBalance,
+                Danmaku = new PlayerDanmakuDto
                 {
-                    enabled = settings.Danmaku.Enabled,
-                    opacity = settings.Danmaku.Opacity,
-                    fontSize = settings.Danmaku.FontSize,
-                    speed = settings.Danmaku.Speed,
-                    density = settings.Danmaku.Density,
-                    area = settings.Danmaku.Area,
-                    showScroll = settings.Danmaku.ShowScroll,
-                    showTop = settings.Danmaku.ShowTop,
-                    showBottom = settings.Danmaku.ShowBottom,
-                    bold = settings.Danmaku.Bold,
-                    stroke = settings.Danmaku.Stroke,
-                    mergeSame = settings.Danmaku.MergeSame,
+                    Enabled = settings.Danmaku.Enabled,
+                    Opacity = settings.Danmaku.Opacity,
+                    FontSize = settings.Danmaku.FontSize,
+                    Speed = settings.Danmaku.Speed,
+                    Density = settings.Danmaku.Density,
+                    Area = settings.Danmaku.Area,
+                    ShowScroll = settings.Danmaku.ShowScroll,
+                    ShowTop = settings.Danmaku.ShowTop,
+                    ShowBottom = settings.Danmaku.ShowBottom,
+                    Bold = settings.Danmaku.Bold,
+                    Stroke = settings.Danmaku.Stroke,
+                    MergeSame = settings.Danmaku.MergeSame,
                 },
-                assist = new
+                Assist = new PlayerAssistDto
                 {
-                    enabled = settings.Assist.Enabled,
-                    autoSkipOp = settings.Assist.AutoSkipOP,
-                    autoSkipEd = settings.Assist.AutoSkipED,
-                    showButton = settings.Assist.ShowButton,
-                    minVotes = settings.Assist.MinVotes,
-                    useChapters = settings.Assist.UseChapters,
+                    Enabled = settings.Assist.Enabled,
+                    AutoSkipOp = settings.Assist.AutoSkipOP,
+                    AutoSkipEd = settings.Assist.AutoSkipED,
+                    ShowButton = settings.Assist.ShowButton,
+                    MinVotes = settings.Assist.MinVotes,
+                    UseChapters = settings.Assist.UseChapters,
                 },
-                subtitle = new
+                Subtitle = new PlayerSubtitleDto
                 {
-                    enabled = settings.Subtitle.Enabled,
-                    lan = settings.Subtitle.Lan,
-                    bilingual = settings.Subtitle.Bilingual,
-                    secondLan = settings.Subtitle.SecondLan,
-                    fontScale = settings.Subtitle.FontScale,
-                    opacity = settings.Subtitle.Opacity,
-                    color = settings.Subtitle.Color,
-                    shadow = settings.Subtitle.Shadow,
-                    position = settings.Subtitle.Position,
-                    scale = settings.Subtitle.Scale,
-                    fade = settings.Subtitle.Fade,
+                    Enabled = settings.Subtitle.Enabled,
+                    Lan = settings.Subtitle.Lan,
+                    Bilingual = settings.Subtitle.Bilingual,
+                    SecondLan = settings.Subtitle.SecondLan,
+                    FontScale = settings.Subtitle.FontScale,
+                    Opacity = settings.Subtitle.Opacity,
+                    Color = settings.Subtitle.Color,
+                    Shadow = settings.Subtitle.Shadow,
+                    Position = settings.Subtitle.Position,
+                    Scale = settings.Subtitle.Scale,
+                    Fade = settings.Subtitle.Fade,
                 },
             },
         };
-        return JsonSerializer.Serialize(new { type = "load", payload }, Camel);
+        return JsonSerializer.Serialize(new PlayerLoadMessage { Payload = payload }, PlayerJsonContext.Default.PlayerLoadMessage);
     }
 
-    private static List<object> ToJsonSubtitles(List<SubtitleTrack>? tracks) =>
-        (tracks ?? new List<SubtitleTrack>()).Select(t => (object)new
+    private static List<SubtitleDto> ToJsonSubtitles(List<SubtitleTrack>? tracks) =>
+        (tracks ?? new List<SubtitleTrack>()).Select(t => new SubtitleDto
         {
-            lan = t.Lan,
-            lanDoc = string.IsNullOrEmpty(t.LanDoc) ? t.Lan : t.LanDoc,
-            url = t.Url,
-            ai = t.Type == 1 || t.AiType > 0,
+            Lan = t.Lan,
+            LanDoc = string.IsNullOrEmpty(t.LanDoc) ? t.Lan : t.LanDoc,
+            Url = t.Url,
+            Ai = t.Type == 1 || t.AiType > 0,
         }).ToList();
 
     /// <summary>Serializes the official subtitle track list for a late push.</summary>
     public static string SubtitlesJson(List<SubtitleTrack>? list) =>
-        JsonSerializer.Serialize(ToJsonSubtitles(list), Camel);
+        JsonSerializer.Serialize(ToJsonSubtitles(list), PlayerJsonContext.Default.ListSubtitleDto);
 }

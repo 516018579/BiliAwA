@@ -285,13 +285,6 @@ public sealed class SettingsModel
 /// <summary>JSON file backed settings store with Go-compatible defaults and deep-merge updates.</summary>
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-    };
-
     private readonly object _lock = new();
     private SettingsModel _current;
 
@@ -323,9 +316,11 @@ public sealed class SettingsStore
             if (string.IsNullOrWhiteSpace(text)) return;
             var stored = JsonNode.Parse(text);
             if (stored is null) return;
-            var defaults = JsonNode.Parse(JsonSerializer.Serialize(SettingsModel.Default(), Options));
+            var defaults = JsonNode.Parse(JsonSerializer.Serialize(SettingsModel.Default(), SettingsJsonContext.Default.SettingsModel));
             var merged = Merge(defaults, stored);
-            var loaded = merged.Deserialize<SettingsModel>(Options);
+            var loaded = merged is null
+                ? null
+                : JsonSerializer.Deserialize(merged.ToJsonString(), SettingsJsonContext.Default.SettingsModel);
             if (loaded is not null) _current = SettingsModel.Normalize(loaded);
         }
         catch (Exception ex)
@@ -349,9 +344,12 @@ public sealed class SettingsStore
 
         lock (_lock)
         {
-            var baseNode = JsonNode.Parse(JsonSerializer.Serialize(_current, Options));
+            var baseNode = JsonNode.Parse(JsonSerializer.Serialize(_current, SettingsJsonContext.Default.SettingsModel));
             var merged = Merge(baseNode, patch);
-            var next = merged?.Deserialize<SettingsModel>(Options) ?? SettingsModel.Default();
+            var next = (merged is null
+                ? null
+                : JsonSerializer.Deserialize(merged.ToJsonString(), SettingsJsonContext.Default.SettingsModel))
+                ?? SettingsModel.Default();
             _current = SettingsModel.Normalize(next);
             SaveLocked(_current);
             return Clone(_current);
@@ -370,14 +368,16 @@ public sealed class SettingsStore
 
     private void SaveLocked(SettingsModel model)
     {
-        var json = JsonSerializer.Serialize(model, Options);
+        var json = JsonSerializer.Serialize(model, SettingsJsonContext.Default.SettingsModel);
         var tmp = Path + ".tmp";
         File.WriteAllText(tmp, json);
         File.Move(tmp, Path, true);
     }
 
     private static SettingsModel Clone(SettingsModel s)
-        => JsonSerializer.Deserialize<SettingsModel>(JsonSerializer.Serialize(s, Options), Options) ?? new SettingsModel();
+        => JsonSerializer.Deserialize(
+               JsonSerializer.Serialize(s, SettingsJsonContext.Default.SettingsModel),
+               SettingsJsonContext.Default.SettingsModel) ?? new SettingsModel();
 
     /// <summary>Recursively merges patch onto base. Objects merge key-wise, everything else replaces.</summary>
     internal static JsonNode? Merge(JsonNode? baseNode, JsonNode? patch)

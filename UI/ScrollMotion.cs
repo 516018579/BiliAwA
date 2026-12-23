@@ -27,6 +27,11 @@ internal static class ScrollMotion
     private const double ChromiumImpulseMinMs = 200.0;
     private const double ChromiumImpulseMaxMs = 500.0;
     private const double ChromiumDurationDivisor = 60.0;
+    // A discrete mouse-wheel notch is a large one-shot jump (240px at the default
+    // distance). The inverse-delta curve only gives it 167ms before the user's
+    // duration multiplier (~217ms at 1.3x), so even one late frame becomes a 40px+
+    // hop. Stretch only discrete input and leave frame-rate trackpad deltas alone.
+    private const double DiscreteWheelDurationScale = 1.8;
     // A trackpad already streams pixel deltas at display rate; full wheel-sized
     // durations (200ms+) feel like the content is trailing the fingers. Keep the
     // Chromium retargeting math but shorten its clock for precise input.
@@ -483,6 +488,7 @@ internal static class ScrollMotion
             ChromiumMaxDurationFrames);
         var seconds = frames / ChromiumDurationDivisor;
         if (_preciseInput) seconds *= PreciseDurationScale;
+        else seconds *= DiscreteWheelDurationScale;
         return Math.Max(0, seconds - delayedBy);
     }
 

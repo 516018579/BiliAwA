@@ -115,7 +115,7 @@
         var next = AppState.IsDark ? "light" : "dark";
         ThemeRevealLayer.SetOrigin(e.Position.X, e.Position.Y);
         _dark.Value = next != "light";
-        _ = AppState.UpdateSettingsAsync(new { theme = next });
+        _ = AppState.UpdateThemeAsync(next);
     }
 
     private void OpenProfile()

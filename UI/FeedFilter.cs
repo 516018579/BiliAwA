@@ -10,7 +10,7 @@ namespace BiliAwA.UI;
 /// <summary>Port of src/lib/feedhide.ts — per-device hidden videos and blocked uploaders.</summary>
 public static class FeedFilter
 {
-    private sealed class Store
+    internal sealed class Store
     {
         public List<string> Hidden { get; set; } = new();
         public List<string> BlockedUps { get; set; } = new();
@@ -31,7 +31,7 @@ public static class FeedFilter
             try
             {
                 _store = File.Exists(FilePath)
-                    ? JsonSerializer.Deserialize<Store>(File.ReadAllText(FilePath)) ?? new Store()
+                    ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), UiJsonContext.Default.Store) ?? new Store()
                     : new Store();
             }
             catch { _store = new Store(); }
@@ -44,7 +44,7 @@ public static class FeedFilter
         try
         {
             Directory.CreateDirectory(AppServices.DataDir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(store));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(store, UiJsonContext.Default.Store));
         }
         catch { /* storage disabled */ }
     }
@@ -108,7 +108,7 @@ public static class FeedFilter
         var ups = new List<string>(AppState.Settings.Value.Recommend.BlockedUps ?? new List<string>());
         if (!ups.Contains(name)) ups.Add(name);
         _ = AppState.UpdateSettingsJsonAsync(
-            $"{{\"recommend\":{{\"blockedUps\":{JsonSerializer.Serialize(ups)}}}}}");
+            $"{{\"recommend\":{{\"blockedUps\":{JsonSerializer.Serialize(ups, UiJsonContext.Default.ListString)}}}}}");
         Changed?.Invoke();
     }
 }

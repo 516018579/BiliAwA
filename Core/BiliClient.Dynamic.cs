@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace BiliAwA.Core;
@@ -450,7 +451,7 @@ public partial class BiliClient
     {
         var url = "https://api.bilibili.com/x/dynamic/feed/dyn/thumb?csrf=" +
                   GoEscape(CookieValue("bili_jct"));
-        await PostJsonAsync(url, new Dictionary<string, object>
+        await PostJsonAsync(url, new JsonObject
         {
             ["dyn_id_str"] = dynId,
             ["up"] = up ? 1 : 2,
@@ -461,7 +462,7 @@ public partial class BiliClient
     {
         var url = "https://api.bilibili.com/x/dynamic/feed/dyn/republish?csrf=" +
                   GoEscape(CookieValue("bili_jct"));
-        await PostJsonAsync(url, new Dictionary<string, object>
+        await PostJsonAsync(url, new JsonObject
         {
             ["dyn_id_str"] = dynId,
             ["content"] = content,
@@ -474,7 +475,7 @@ public partial class BiliClient
         var csrf = CookieValue("bili_jct");
         if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
         var url = "https://api.bilibili.com/x/dynamic/feed/reserve/click?csrf=" + GoEscape(csrf);
-        var data = await PostJsonDataAsync(url, new Dictionary<string, object>
+        var data = await PostJsonDataAsync(url, new JsonObject
         {
             ["reserve_id"] = reserveId,
             ["cur_btn_status"] = curStatus,
@@ -576,7 +577,8 @@ public partial class BiliClient
         string offset, CancellationToken ct)
     {
         if (type == 0) type = 11;
-        var pagination = JsonSerializer.Serialize(new Dictionary<string, string> { ["offset"] = offset });
+        var pagination = JsonSerializer.Serialize(new Dictionary<string, string> { ["offset"] = offset },
+            AppJsonContext.Default.DictionaryStringString);
         var data = await GetWbiAsync("https://api.bilibili.com/x/v2/reply/wbi/main",
             new Dictionary<string, string>
             {

@@ -1,6 +1,7 @@
 @using System.Globalization
 @using System.Runtime.InteropServices
 @using System.Text.Json
+@using System.Text.Json.Nodes
 @code {
     // Shared settings form bodies. The settings page renders one instance per
     // tab and the danmaku modal renders the same bodies, so the two can never
@@ -120,10 +121,10 @@
     }
 
     private static string Str(string key, string value)
-        => "{\"" + key + "\":" + JsonSerializer.Serialize(value) + "}";
+        => "{\"" + key + "\":" + JsonText.Quote(value) + "}";
 
     private static string StrJson(string group, string field, string value)
-        => "{\"" + group + "\":{\"" + field + "\":" + JsonSerializer.Serialize(value) + "}}";
+        => "{\"" + group + "\":{\"" + field + "\":" + JsonText.Quote(value) + "}}";
 
     private static string Bool(string group, string field, bool value)
     {
@@ -211,7 +212,7 @@
             .Where(item => item.Length > 0)
             .Distinct()
             .ToList();
-        Save("{\"" + group + "\":{\"" + field + "\":" + JsonSerializer.Serialize(items) + "}}");
+        Save("{\"" + group + "\":{\"" + field + "\":" + JsonSerializer.Serialize(items, UiJsonContext.Default.ListString) + "}}");
     }
 
     private void CommitKey(KeyEvent e, string key, string group, string field)
@@ -355,13 +356,10 @@
 
     private static string FontPatch(List<string> added, List<string> removed, string? selectKey)
     {
-        var patch = new Dictionary<string, object?>
-        {
-            ["uiFontsAdded"] = added,
-            ["uiFontsRemoved"] = removed,
-        };
-        if (selectKey is not null) patch["uiFont"] = selectKey;
-        return JsonSerializer.Serialize(patch);
+        var json = "{\"uiFontsAdded\":" + JsonSerializer.Serialize(added, UiJsonContext.Default.ListString)
+            + ",\"uiFontsRemoved\":" + JsonSerializer.Serialize(removed, UiJsonContext.Default.ListString);
+        if (selectKey is not null) json += ",\"uiFont\":" + JsonText.Quote(selectKey);
+        return json + "}";
     }
 
     private void CommitAccent()
@@ -388,7 +386,7 @@
 
     private void SelectCdn(string key)
     {
-        var node = JsonSerializer.Serialize(key);
+        var node = JsonText.Quote(key);
         Save(key == "auto"
             ? "{\"cdn\":{\"node\":" + node + ",\"mode\":\"auto\"}}"
             : "{\"cdn\":{\"node\":" + node + ",\"mode\":\"manual\"}}");
@@ -520,7 +518,7 @@
         {
             if (!File.Exists(CdnResultsPath)) return;
             var json = File.ReadAllText(CdnResultsPath);
-            var saved = JsonSerializer.Deserialize<List<CDNResult>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var saved = JsonSerializer.Deserialize(json, UiJsonContext.Default.ListCDNResult);
             if (saved is { Count: > 0 }) _results.Value = saved;
         }
         catch { /* a stale or malformed cache just means no previous results */ }
@@ -531,7 +529,7 @@
         try
         {
             Directory.CreateDirectory(AppServices.DataDir);
-            File.WriteAllText(CdnResultsPath, JsonSerializer.Serialize(results));
+            File.WriteAllText(CdnResultsPath, JsonSerializer.Serialize(results, UiJsonContext.Default.ListCDNResult));
         }
         catch { /* speed history is best-effort */ }
     }

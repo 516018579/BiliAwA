@@ -917,13 +917,13 @@ else
         try
         {
             var list = await AppServices.Bili.TestCdnRegion(region, "", 0, CancellationToken.None);
-            var results = new List<object>();
+            var results = new List<CdnResultDto>();
             var bestKey = "";
             var bestLabel = "";
             var bestSpeed = -1d;
             foreach (var r in list)
             {
-                results.Add(new { key = r.Key, ok = r.Ok, speed = r.Speed, latency = r.Latency, error = r.Error });
+                results.Add(new CdnResultDto { Key = r.Key, Ok = r.Ok, Speed = r.Speed, Latency = r.Latency, Error = r.Error });
                 if (r.Ok && r.Speed > bestSpeed)
                 {
                     bestSpeed = r.Speed;
@@ -931,11 +931,15 @@ else
                     bestLabel = BiliClient.NodeByKey(r.Key)?.Label ?? r.Key;
                 }
             }
-            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(new { region, results, bestKey, bestLabel }));
+            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(
+                new CdnTestMessage { Region = region, Results = results, BestKey = bestKey, BestLabel = bestLabel },
+                PlayerJsonContext.Default.CdnTestMessage));
         }
         catch (Exception ex)
         {
-            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(new { region, results = new List<object>(), error = ex.Message }));
+            Ctx.Player.PushCdnResults(JsonSerializer.Serialize(
+                new CdnTestMessage { Region = region, Error = ex.Message },
+                PlayerJsonContext.Default.CdnTestMessage));
         }
     }
 

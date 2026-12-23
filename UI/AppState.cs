@@ -85,22 +85,14 @@ public static class AppState
         Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
     }
 
-    public static async Task UpdateSettingsAsync(object patch)
-    {
-        var json = JsonSerializer.Serialize(patch, JsonOpts);
-        try
-        {
-            var next = await Task.Run(() => CoreApp.Bili.UpdateSettings(json));
-            Commit(() =>
-            {
-                ApplySettings(next);
-            });
-        }
-        catch (Exception ex)
-        {
-            Toast("保存设置失败：" + ex.Message);
-        }
-    }
+    public static Task UpdateSettingsAsync(JsonNode patch) => UpdateSettingsJsonAsync(patch.ToJsonString());
+
+    public static Task UpdateThemeAsync(string theme)
+        => UpdateSettingsJsonAsync("{\"theme\":" + JsonText.Quote(theme) + "}");
+
+    public static Task UpdateRecommendListAsync(string field, List<string> items)
+        => UpdateSettingsJsonAsync("{\"recommend\":{\"" + field + "\":" +
+            JsonSerializer.Serialize(items, UiJsonContext.Default.ListString) + "}}");
 
     public static async Task UpdateSettingsJsonAsync(string patchJson)
     {
@@ -314,5 +306,5 @@ public static class AppState
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never,
     };
 
-    public static string Patch(object patch) => JsonSerializer.Serialize(patch, JsonOpts);
+    public static string Patch(JsonNode patch) => patch.ToJsonString(JsonOpts);
 }

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace BiliAwA.Core;
 
@@ -124,7 +125,7 @@ public partial class BiliClient : IDisposable
         try
         {
             if (!File.Exists(_jarPath)) return;
-            var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_jarPath));
+            var dict = JsonSerializer.Deserialize(File.ReadAllText(_jarPath), AppJsonContext.Default.DictionaryStringString);
             if (dict is null) return;
             var dirty = false;
             foreach (var key in dict.Keys.ToList())
@@ -148,7 +149,7 @@ public partial class BiliClient : IDisposable
         {
             Dictionary<string, string> copy;
             lock (_mu) copy = new Dictionary<string, string>(_cookies);
-            File.WriteAllText(_jarPath, JsonSerializer.Serialize(copy, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(_jarPath, JsonSerializer.Serialize(copy, AppJsonContext.Default.DictionaryStringString));
         }
         catch (Exception ex)
         {
@@ -488,25 +489,19 @@ public partial class BiliClient : IDisposable
     }
 
     /// <summary>JSON POST, used by the dynamic endpoints.</summary>
-    public async Task PostJsonAsync(string url, object payload, string? referer, CancellationToken ct = default)
+    public async Task PostJsonAsync(string url, JsonObject payload, string? referer, CancellationToken ct = default)
     {
-        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        });
+        var json = payload.ToJsonString();
         var bytes = await SendAsync(HttpMethod.Post, url, json, "application/json", referer ?? RefererMain, ct, 1 << 20)
             .ConfigureAwait(false);
         ParseEnvelope(bytes);
     }
 
     /// <summary>JSON POST that also returns the envelope data (dynamic reserve updates).</summary>
-    public async Task<JsonElement> PostJsonDataAsync(string url, object payload, string? referer,
+    public async Task<JsonElement> PostJsonDataAsync(string url, JsonObject payload, string? referer,
         CancellationToken ct = default)
     {
-        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        });
+        var json = payload.ToJsonString();
         var bytes = await SendAsync(HttpMethod.Post, url, json, "application/json", referer ?? RefererMain, ct, 1 << 20)
             .ConfigureAwait(false);
         return ParseEnvelope(bytes);
