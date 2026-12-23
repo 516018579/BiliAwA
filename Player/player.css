@@ -40,14 +40,14 @@
 html,
 body { height: 100%; }
 
-/* The native web view is an opaque rectangle above the AwAUI scene. Paint the panel colours
-   that surround it behind the rounded frame so the antialiased corners have no dark rim;
-   the video's letterbox backing is painted black inside .frame instead. */
+/* The page itself is transparent: the AwAUI shell backdrop shows through the rounded
+   frame's corners (macOS WKWebView is non-opaque). The opaque WebView2 surface on Windows
+   paints the matching panel colour behind it as its default background. */
 html {
   --surface-tl: #fcf7fa;
   --surface-tr: #fafafd;
   --surface-bottom: #f8f9fb;
-  background: var(--surface-bottom);
+  background: transparent;
 }
 
 body {
@@ -61,10 +61,7 @@ body {
   overflow: hidden;
   font-family: var(--font);
   color: var(--ink);
-  background:
-    radial-gradient(160px 160px at 0 0, var(--surface-tl) 0, var(--surface-tl) 34px, transparent 160px),
-    radial-gradient(160px 160px at 100% 0, var(--surface-tr) 0, var(--surface-tr) 34px, transparent 160px),
-    var(--surface-bottom);
+  background: transparent;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -1138,6 +1135,49 @@ body {
 }
 
 .spacer { flex: 1 1 auto; }
+
+/* Sidebar toggle inside the player: right edge, vertically centred; shown and hidden
+   together with the control bar (see the .stage.idle / .live-chrome-away rules). */
+.side-toggle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 7;
+  width: 34px;
+  height: 62px;
+  padding: 0 3px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 0;
+  /* Edge-style tab attached to the player's right edge: rounded on the free side. */
+  border-radius: 12px 0 0 12px;
+  background: rgba(12, 12, 17, 0.62);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), visibility var(--dur), background 160ms ease;
+}
+.side-toggle svg { width: 20px; height: 20px; }
+.side-toggle .st-open { display: none; }
+.side-toggle.collapsed .st-close { display: none; }
+.side-toggle.collapsed .st-open { display: block; }
+.side-toggle:hover { background: rgba(12, 12, 17, 0.78); }
+.stage:not(.idle) .side-toggle {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.stage.is-live.live-chrome-away .side-toggle {
+  opacity: 0;
+  transform: translateY(-50%) translateX(8px);
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* In-player text hint for control-bar buttons. Native HTML title tooltips do not
    surface inside the embedded WKWebView, so the text is painted here instead. */

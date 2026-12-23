@@ -4,7 +4,7 @@
 @if (_client)
 {
     <div class="page vw-page">
-        <div class="vw">
+        <div class="@("vw" + (_sideCollapsed.Value ? " collapsed" : ""))">
             <div class="vw-main" @onscroll="OnVideoMainScroll">
                 <div class="vw-stage">
                     @* The host is mounted immediately so WebKit's process and the surface exist before
@@ -224,6 +224,7 @@ else
     private double _time;
     private double _beat;
     private readonly State<bool> _playing = new(false);
+    private readonly State<bool> _sideCollapsed = new(false);
     private string _loadedKey = "";
     private string _loadedStrategy = "";
     private CancellationTokenSource? _cts;
@@ -338,6 +339,7 @@ else
         // Never let a freshly mounted player pick up the previous page's payload from the
         // window-scoped player queue while this page is still resolving its stream.
         Ctx.Player.ClearPendingLoad();
+        Ctx.Player.SetSidebarCollapsed(_sideCollapsed.Value);
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
         _sideTab.Value = "info";
@@ -863,6 +865,10 @@ else
                     // Theater mode fills the current page; never touch the native window state.
                     Ctx.SetPlayerTheater(root.TryGetProperty("value", out var thEl)
                         && thEl.ValueKind == JsonValueKind.True);
+                    break;
+                case "toggle-sidebar":
+                    _sideCollapsed.Value = !_sideCollapsed.Value;
+                    Ctx.Player.SetSidebarCollapsed(_sideCollapsed.Value);
                     break;
                 case "fullscreen-change":
                     Ctx.SetPlayerFullscreen(

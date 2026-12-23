@@ -555,7 +555,8 @@ img {
   flex: 1;
   min-width: 0;
   border-radius: var(--radius-xl);
-  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  /* Transparent main panel: let the shell backdrop show through. */
+  background: transparent;
   border: 1px solid var(--line);
   box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   
@@ -2928,9 +2929,17 @@ img {
 .live-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 316px;
-  gap: 20px;
+  gap: 10px;
   align-items: stretch;
   max-width: none;
+}
+
+/* Sidebar collapse: hide the danmaku panel and let the player/room fill the page. */
+.live-page.chat-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live-page.chat-collapsed .chat-panel {
+  display: none;
 }
 
 .live-main {
@@ -2941,7 +2950,10 @@ img {
   display: flex;
   align-items: flex-start;
   gap: 14px;
-  padding: 12px 2px 0;
+  /* The page now runs edge-to-edge: keep the uploader avatar clear of the main
+     panel's rounded bottom-left corner. The right side stays flush so the
+     「网页打开」 button ends exactly at the player's right edge. */
+  padding: 12px 0 10px 14px;
 }
 
 .live-head .grow {
@@ -5248,7 +5260,7 @@ img {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  padding: 20px 24px;
+  padding: 0;
   box-sizing: border-box;
 }
 
@@ -5265,7 +5277,7 @@ img {
 .vw {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 18px;
+  gap: 10px;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -5273,6 +5285,9 @@ img {
 
 .vw.collapsed {
   grid-template-columns: minmax(0, 1fr);
+}
+.vw.collapsed .vw-side {
+  display: none;
 }
 
 .vw-main {
@@ -7044,7 +7059,7 @@ img {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 20px 24px;
+  padding: 0;
   overflow: hidden;
 }
 
@@ -8905,6 +8920,7 @@ div.confirm-delete .btn.danger:hover {
 .srch-vtile {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 6px;
   border: 0;
   background: transparent;
@@ -9022,6 +9038,9 @@ div.confirm-delete .btn.danger:hover {
   font-weight: 600;
   line-height: 1.42;
   letter-spacing: -0.1px;
+  /* The tile is an AwAUI Button: nested text does not inherit the shell colour on
+     this backend, so the title must state the theme text colour explicitly. */
+  color: var(--text);
   display: block;
   max-height: 2.9em;
   overflow: hidden;
@@ -9038,6 +9057,8 @@ div.confirm-delete .btn.danger:hover {
 .vt-meta {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  width: 100%;
   gap: 8px;
   min-height: 15px;
   font-size: 14px;

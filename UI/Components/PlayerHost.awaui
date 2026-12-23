@@ -65,6 +65,8 @@ else
     private string _sentSettings = "";
     private bool _hasSentFullscreen;
     private bool _sentFullscreen;
+    private bool _hasSentSidebar;
+    private bool _sentSidebar;
     private string _sentSurface = "";
     private string _sentLottery = "";
     private bool _sentRail;
@@ -164,11 +166,14 @@ else
             ProfileDirectory = OperatingSystem.IsWindows()
                 ? System.IO.Path.Combine(AppServices.DataDir, "webview")
                 : null,
-            // WebView2 is a separate native surface: transparent pixels show the desktop, not
-            // the AwAUI window underneath. Keep it opaque and match the surrounding shell so
-            // the CSS-rounded video corners blend into the panel instead of leaving a dark rim.
-            DefaultBackgroundColor = AwAUI.Color.FromRgb(
-                (byte)Math.Round(bottom.r), (byte)Math.Round(bottom.g), (byte)Math.Round(bottom.b)),
+            // macOS WKWebView can be non-opaque: keep it transparent so the AwAUI shell
+            // backdrop shows through the CSS-rounded player corners (the page itself is
+            // transparent too). WebView2 is a separate native surface where transparent
+            // pixels would show the desktop, so it stays opaque and matches the shell.
+            DefaultBackgroundColor = OperatingSystem.IsMacOS()
+                ? AwAUI.Color.Transparent
+                : AwAUI.Color.FromRgb(
+                    (byte)Math.Round(bottom.r), (byte)Math.Round(bottom.g), (byte)Math.Round(bottom.b)),
         });
     }
 
@@ -359,6 +364,12 @@ else
             _sentFullscreen = fullscreen;
             _ctl.PostWebMessage("{\"type\":\"cmd\",\"name\":\"fullscreen\",\"value\":" + (fullscreen ? "true" : "false") + "}");
         }
+        if (channel.PendingSidebarCollapsed is { } sidebarCollapsed && (!_hasSentSidebar || _sentSidebar != sidebarCollapsed))
+        {
+            _hasSentSidebar = true;
+            _sentSidebar = sidebarCollapsed;
+            _ctl.PostWebMessage("{\"type\":\"cmd\",\"name\":\"sidebar\",\"value\":" + (sidebarCollapsed ? "true" : "false") + "}");
+        }
         // Web messaging starts before the page says ready. Remember the latest count
         // and hand it over on ready (or right after a reload), never waking controls.
         if (channel.ViewerMessage.Length > 0 && channel.ViewerMessage != _sentViewer)
@@ -400,6 +411,7 @@ else
             _ready = true;
             // A reloaded page starts without a lottery popup; resend the latest state.
             _sentLottery = "";
+            _hasSentSidebar = false;
             Pump();
         }
         if (!_revealed && (IsPlayerEvent(raw, "present") || IsPlayerEvent(raw, "error")))

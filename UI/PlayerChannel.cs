@@ -18,6 +18,7 @@ public sealed class PlayerChannel
     internal string ViewerMessage = "";
     internal string LiveLottery = "";
     internal bool PendingRail = true;
+    internal bool? PendingSidebarCollapsed;
 
     /// <summary>Hands a freshly built payload to the mounted host (none yet is fine).</summary>
     public void SetLoad(string json)
@@ -49,6 +50,13 @@ public sealed class PlayerChannel
     public void SetFullscreen(bool on)
     {
         PendingFullscreen = on;
+        Host?.Pump();
+    }
+
+    /// <summary>Tells the player page whether the page sidebar is collapsed (its toggle icon reflects it).</summary>
+    public void SetSidebarCollapsed(bool on)
+    {
+        PendingSidebarCollapsed = on;
         Host?.Pump();
     }
 

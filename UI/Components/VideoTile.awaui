@@ -301,6 +301,7 @@
 
     private readonly State<bool> _later = new(false);
     private readonly State<bool> _tipVisible = new(false);
+    private IDisposable? _tipDelay;
     private readonly State<bool> _menu = new(false);
     private readonly State<bool> _coverLoaded = new(false);
     private readonly CardMotionAnimator _motion = new();
@@ -356,6 +357,8 @@
 
     protected override void OnUnmount()
     {
+        _tipDelay?.Dispose();
+        _tipDelay = null;
         if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
         _layoutRoot = null;
         if (Root is { } root)
@@ -420,6 +423,21 @@
     {
         if (Poster || string.IsNullOrEmpty(RailTitle)) return;
         if (!TitleIsTruncated()) return;
+        _tipDelay?.Dispose();
+        _tipDelay = null;
+        if (Root?.Clock is { } clock)
+        {
+            // All hover hints appear after resting on the target for one second.
+            _tipDelay = clock.Schedule(TimeSpan.FromMilliseconds(1000), ShowTitleTip);
+            return;
+        }
+        ShowTitleTip();
+    }
+
+    private void ShowTitleTip()
+    {
+        _tipDelay = null;
+        if (!IsMounted || Poster || string.IsNullOrEmpty(RailTitle) || !TitleIsTruncated()) return;
         if (!_tipVisible.Value) _tipVisible.Value = true;
         Root?.RequestAfterLayout(PlaceTitleTip);
     }
@@ -435,6 +453,8 @@
 
     private void LeaveTitleTip()
     {
+        _tipDelay?.Dispose();
+        _tipDelay = null;
         if (_tipVisible.Value) _tipVisible.Value = false;
     }
 

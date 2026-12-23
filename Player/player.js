@@ -126,7 +126,7 @@
     teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false, startedAt: 0,
 
     volume: 0.8, muted: false, rate: 1, buffered: 0,
-    theater: false, fullscreen: false, seeking: false, seekTarget: null,
+    theater: false, fullscreen: false, seeking: false, seekTarget: null, sidebarCollapsed: false,
     assist: { key: null, since: 0, skipped: {} },
   };
 
@@ -137,7 +137,7 @@
   var el = {
     stage: $('stage'), frame: $('frame'), video: $('video'), danmaku: $('danmaku'),
     topbar: $('topbar'), title: $('title'), subtitle: $('subtitle'), viewerCount: $('viewer-count'),
-    centerPlay: $('center-play'), idleHint: $('idle-hint'),
+    centerPlay: $('center-play'), idleHint: $('idle-hint'), sideToggle: $('side-toggle'),
     loading: $('loading'), loadingText: $('loading-text'), loadingSpeed: $('loading-speed'),
     boot: $('player-boot'), bootText: $('player-boot-text'), bootSpeed: $('boot-speed'),
     errorOverlay: $('error-overlay'), errorMsg: $('error-msg'), retryBtn: $('retry-btn'),
@@ -2669,6 +2669,7 @@
         break;
       }
       case 'theater': setTheater(typeof value === 'boolean' ? value : undefined); break;
+      case 'sidebar': state.sidebarCollapsed = !!value; renderSideToggle(); break;
       case 'danmaku-append':
         if (Array.isArray(value)) appendDanmaku(value);
         else if (value && Array.isArray(value.list)) appendDanmaku(value.list);
@@ -3949,6 +3950,7 @@
     if (!state.loaded || state.isLive || video.paused || state.seeking || anyPopoverOpen()) return;
     if (el.controls.matches && el.controls.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 1500); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 900); return; }
+    if (el.sideToggle && el.sideToggle.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 1500); return; }
     hideControlTip();
     el.stage.classList.add('idle');
   }
@@ -3985,6 +3987,7 @@
     if (!state.isLive || !state.loaded || video.paused || state.seeking || anyPopoverOpen()) return;
     if (el.controls.matches && el.controls.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 900); return; }
+    if (el.sideToggle && el.sideToggle.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
     hideControlTip();
     revealLiveChrome(false);
   }
@@ -4521,13 +4524,16 @@
     }, 240);
   }
 
+  var controlTipTimer = 0;
+
   function hideControlTip() {
+    if (controlTipTimer) { clearTimeout(controlTipTimer); controlTipTimer = 0; }
     if (!el.controlTip) return;
     el.controlTip.classList.remove('show');
     el.controlTip.setAttribute('aria-hidden', 'true');
   }
 
-  function showControlTip(btn) {
+  function showControlTipNow(btn) {
     if (!el.controlTip || !btn) return;
     var text = btn.getAttribute('title') || btn.getAttribute('aria-label') || '';
     if (!text) return;
@@ -4548,6 +4554,16 @@
     el.controlTip.style.top = Math.max(8, y).toFixed(1) + 'px';
   }
 
+  /* All hover hints appear after resting on the target for one second. */
+  function showControlTip(btn) {
+    if (!el.controlTip || !btn) return;
+    if (controlTipTimer) { clearTimeout(controlTipTimer); controlTipTimer = 0; }
+    controlTipTimer = setTimeout(function () {
+      controlTipTimer = 0;
+      showControlTipNow(btn);
+    }, 1000);
+  }
+
   function bindControlTips() {
     if (!el.controlTip || !el.controls) return;
     var buttons = el.controls.querySelectorAll('.btn-row button');
@@ -4555,12 +4571,35 @@
       btn.addEventListener('pointerenter', function () { showControlTip(btn); });
       btn.addEventListener('pointerleave', hideControlTip);
       btn.addEventListener('pointerdown', hideControlTip);
-      btn.addEventListener('focus', function () { showControlTip(btn); });
+      btn.addEventListener('focus', function () { showControlTipNow(btn); });
       btn.addEventListener('blur', hideControlTip);
     });
+    if (el.sideToggle) {
+      el.sideToggle.addEventListener('pointerenter', function () { showControlTip(el.sideToggle); });
+      el.sideToggle.addEventListener('pointerleave', hideControlTip);
+      el.sideToggle.addEventListener('pointerdown', hideControlTip);
+    }
+  }
+
+  /* The in-player sidebar toggle mirrors the native collapsed state. */
+  function renderSideToggle() {
+    if (!el.sideToggle) return;
+    var collapsed = !!state.sidebarCollapsed;
+    el.sideToggle.classList.toggle('collapsed', collapsed);
+    var label = collapsed ? '展开侧边栏' : '收起侧边栏';
+    el.sideToggle.setAttribute('aria-label', label);
+    el.sideToggle.setAttribute('title', label);
   }
 
   function bindControls() {
+    if (el.sideToggle) {
+      renderSideToggle();
+      el.sideToggle.addEventListener('click', function (e) {
+        e.stopPropagation();
+        Bridge.send('toggle-sidebar');
+        wake();
+      });
+    }
     el.playBtn.addEventListener('click', function () { toggle(); wake(); });
     var refreshBtn = $('refresh-btn');
     if (refreshBtn) refreshBtn.addEventListener('click', function (e) {
@@ -4798,7 +4837,7 @@
         if (node && node.classList && (node.classList.contains('controls') || node.classList.contains('popover')
           || node.classList.contains('center-play') || node.classList.contains('skip-pill')
           || node.classList.contains('error-overlay') || node.classList.contains('loading')
-          || node.classList.contains('ll-layer'))) return;
+          || node.classList.contains('ll-layer') || node.classList.contains('side-toggle'))) return;
       }
       if (anyPopoverOpen()) { closePops(); return; }
       if (suppressFrameClickAt && nowMs() - suppressFrameClickAt < 450) { suppressFrameClickAt = 0; return; }

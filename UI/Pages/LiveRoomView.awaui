@@ -14,7 +14,7 @@
 }
 else
 {
-  <div class="page live-page">
+  <div class="@("page live-page" + (_chatCollapsed.Value ? " chat-collapsed" : ""))">
     <div class="live-main">
       @if (_play.Value != null)
       {
@@ -87,6 +87,7 @@ else
     private readonly State<PlayResult?> _play = new((PlayResult?)null);
     private readonly State<string> _error = new("");
     private readonly State<bool> _dmOpen = new(false);
+    private readonly State<bool> _chatCollapsed = new(false);
     /// <summary>当前在线观众数（高能榜 onlineNum）；-1 表示尚未取得。</summary>
     private readonly State<long> _online = new(-1);
     private CancellationTokenSource? _onlineCts;
@@ -134,6 +135,7 @@ else
         _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
         _lotteryTimer = new Timer(_ => TickLottery(), null, 500, 500);
         Ctx.Player.ClearPendingLoad();
+        Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
         _qn = RememberedQuality();
         _ = LoadAsync(roomId);
     }
@@ -182,6 +184,7 @@ else
         ResetLottery();
         _loadJson = "";
         Ctx.Player.ClearPendingLoad();
+        Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
         _qn = RememberedQuality();
         lock (_danmakuMu)
         {
@@ -830,6 +833,10 @@ else
                 case "theater-change":
                     Ctx.SetPlayerTheater(root.TryGetProperty("value", out var thEl)
                         && thEl.ValueKind == System.Text.Json.JsonValueKind.True);
+                    break;
+                case "toggle-sidebar":
+                    _chatCollapsed.Value = !_chatCollapsed.Value;
+                    Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
                     break;
                 case "open-danmaku-settings":
                     if (AppState.Settings.Value.DanmakuPopup) _dmOpen.Value = true;
