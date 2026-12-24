@@ -3,6 +3,7 @@ bin/
 obj/
 dist/
 .vs/
+publish-aot/
 
 # Local harness/session data
 .dsh/

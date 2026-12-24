@@ -3,7 +3,7 @@ using AwAUI.Svg;
 
 namespace BiliAwA.UI;
 
-/// <summary>Lucide icon set used by the BiliGo UI (paths from lucide-react v0.560).</summary>
+/// <summary>Upstream SVG icon set. Generic glyphs keep their Lucide paths; Bilibili action glyphs come from public Bilibili sources.</summary>
 public static class Icons
 {
     private static readonly ConcurrentDictionary<string, SvgDocument> Cache = new();
@@ -97,83 +97,30 @@ public static class Icons
         ["WifiOff"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 20h.01\"/><path d=\"M8.5 16.429a5 5 0 0 1 7 0\"/><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\"/><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\"/><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\"/><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\"/><path d=\"m2 2 20 20\"/></svg>",
         ["X"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>",
         ["Zap"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/></svg>",
+        // ── Original-source navigation / action glyphs ───────────────────────────
+        // Legacy keys are kept so callers stay stable. Values are verbatim upstream Lucide SVGs
+        // (reusing the originals above) or Bilibili public-site SVGs, not bespoke drawings.
+        ["MuseActivity"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 22 23\" fill=\"none\"><path d=\"M6.41659 15.625C3.88528 15.625 1.83325 13.7782 1.83325 11.5H10.9999C10.9999 13.7782 8.94789 15.625 6.41659 15.625Z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M15.125 16.0827C15.125 18.614 13.2782 20.666 11 20.666L11 11.4993C13.2782 11.4993 15.125 13.5514 15.125 16.0827Z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M6.875 6.91667C6.875 9.44797 8.72183 11.5 11 11.5L11 2.33333C8.72182 2.33333 6.875 4.38536 6.875 6.91667Z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M15.5833 7.375C13.052 7.375 11 9.22183 11 11.5H20.1667C20.1667 9.22183 18.1146 7.375 15.5833 7.375Z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        ["MuseAnime"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m17 2-5 5-5-5\"/><rect width=\"20\" height=\"15\" x=\"2\" y=\"7\" rx=\"2\"/></svg>",
+        ["MuseBento"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/></svg>",
+        ["MuseCinema"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z\"/><path d=\"m6.2 5.3 3.1 3.9\"/><path d=\"m12.4 3.4 3.1 4\"/><path d=\"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z\"/></svg>",
+        ["MuseFlame"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 22 22\" fill=\"none\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M4.89054 17.272L4.89277 17.2742C6.49674 18.8782 8.66472 19.7888 10.9624 19.7888C13.2503 19.7888 15.2113 19.0539 16.6107 17.6108L16.6108 17.6108L16.6128 17.6086C18.0002 16.1345 18.7835 14.182 18.7421 12.1819C18.7852 11.3835 18.6916 9.36321 17.4088 6.75488L17.4082 6.7537C17.209 6.35523 16.8163 6.06598 16.3391 5.96993C15.8904 5.87103 15.4021 6.01997 15.061 6.35741C14.9094 6.48781 14.7796 6.61755 14.6655 6.7317L14.6637 6.73348L14.6329 6.76426C14.2107 3.35588 12.6083 1.7368 11.1654 1.00465C11.148 0.987812 11.1265 0.967972 11.1036 0.950782C11.0775 0.931205 11.0311 0.900467 10.9694 0.888912C10.2276 0.608301 9.41043 1.01168 9.1237 1.77629L9.12314 1.7778C8.50566 3.46558 7.35287 4.62281 6.16627 5.76704C4.51756 7.33121 2.75938 9.03623 2.80163 12.093C2.75906 14.055 3.54464 15.8826 4.89054 17.272ZM3.04999 13.0648C3.01092 12.7459 2.99439 12.4218 3.00168 12.0939C2.95933 9.12977 4.6531 7.47834 6.30453 5.9116C7.49017 4.76831 8.67581 3.58267 9.31098 1.84655C9.56504 1.16904 10.2849 0.830288 10.9201 1.08435C10.9624 1.08435 11.0048 1.1267 11.0471 1.16904C11.9267 1.60884 12.8853 2.39635 13.5753 3.77299C12.8853 2.39633 11.9267 1.6088 11.0471 1.16901C11.0047 1.12666 10.9624 1.08432 10.9201 1.08432C10.2849 0.830251 9.56503 1.16901 9.31097 1.84651C8.6758 3.58263 7.49016 4.76827 6.30452 5.91157C4.65309 7.47831 2.95932 9.12973 3.00166 12.0938C2.99438 12.4218 3.01092 12.7459 3.04999 13.0648ZM14.477 7.18189C14.477 7.1819 14.477 7.18192 14.477 7.18193C14.5828 7.09724 14.6887 6.99138 14.8052 6.87493C14.9216 6.75849 15.0486 6.63146 15.1968 6.50442C15.4932 6.20801 15.9167 6.08098 16.2978 6.16567C16.7212 6.25036 17.06 6.50443 17.2294 6.84318C17.3088 7.0046 17.3835 7.16371 17.4539 7.32035C17.3835 7.1637 17.3087 7.00458 17.2294 6.84314C17.06 6.50439 16.7212 6.25032 16.2978 6.16563C15.9167 6.08094 15.4932 6.20798 15.1968 6.50439C15.0486 6.63142 14.9216 6.75845 14.8051 6.87489L14.8051 6.8749C14.7557 6.92437 14.7081 6.97191 14.6617 7.01675C14.5988 7.07745 14.5379 7.13318 14.477 7.18189ZM12.6977 6.35925C12.8428 7.15476 12.8833 7.97963 12.8679 8.74864C12.8679 8.79032 12.8704 8.8315 12.8754 8.87195C12.8704 8.83151 12.8679 8.79035 12.8679 8.74867C12.8833 7.97966 12.8428 7.15478 12.6977 6.35925ZM16.7358 10.6654C16.8108 11.1478 16.8483 11.6393 16.8483 12.1362V12.1786C16.8483 13.703 16.2978 15.2274 15.2392 16.3283C14.0535 17.4293 12.5291 18.0221 10.9201 17.9374C9.1416 17.9374 7.44783 17.2175 6.21984 15.9472C5.82743 15.5548 5.50448 15.1119 5.25584 14.6331C5.50447 15.1119 5.82743 15.5548 6.21983 15.9472C7.44782 17.2175 9.14159 17.9373 10.9201 17.9373C12.5291 18.022 14.0535 17.4292 15.2392 16.3283C16.2978 15.2273 16.8483 13.7029 16.8483 12.1785V12.1362C16.8483 11.6393 16.8108 11.1478 16.7358 10.6654ZM10.9306 17.7376C12.4802 17.8192 13.9509 17.2497 15.0989 16.1856C16.1154 15.1261 16.6483 13.655 16.6483 12.1785V12.1362C16.6483 10.8624 16.3969 9.6266 15.8955 8.49474C15.2436 9.11663 14.7845 9.49093 14.4179 9.68717C14.2122 9.79725 14.0268 9.85633 13.846 9.86789C13.6644 9.8795 13.5028 9.84219 13.3473 9.78249C12.9207 9.62211 12.6679 9.20129 12.6679 8.74864V8.74464L12.6679 8.74464C12.6889 7.69735 12.6046 6.55594 12.2954 5.53554C12.01 4.59379 11.5372 3.76766 10.7904 3.20655C9.96581 4.94926 8.72521 6.18561 7.58695 7.28323L7.50836 7.35967C5.97191 8.85397 4.81321 9.98087 4.85306 12.1325L4.85313 12.1362H4.85309C4.85309 13.5239 5.38326 14.8277 6.36125 15.8057L6.36365 15.8081L6.36363 15.8082C7.55387 17.0394 9.19573 17.7374 10.9201 17.7374H10.9306L10.9306 17.7376Z\" fill=\"currentColor\"/></svg>",
+        ["MuseHistory"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 20 21\" fill=\"none\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M10 1.74286C5.02955 1.74286 1 5.7724 1 10.7429C1 15.7133 5.02955 19.7429 10 19.7429C14.9705 19.7429 19 15.7133 19 10.7429C19 5.7724 14.9705 1.74286 10 1.74286ZM10.0006 3.379C14.0612 3.379 17.3642 6.68282 17.3642 10.7426C17.3642 14.8033 14.0612 18.1063 10.0006 18.1063C5.93996 18.1063 2.63696 14.8033 2.63696 10.7426C2.63696 6.68282 5.93996 3.379 10.0006 3.379Z\" fill=\"currentColor\"/><path d=\"M9.99985 6.6521V10.743\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/><path d=\"M12.4545 10.7427H10\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/></svg>",
+        ["MuseHome"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>",
+        ["MuseLive"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\"/><rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\"/></svg>",
+        ["MuseMail"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 20 20\" fill=\"none\"><path d=\"M15.435 17.7717H4.567C2.60143 17.7717 1 16.1723 1 14.2047V5.76702C1 3.80144 2.59942 2.20001 4.567 2.20001H15.433C17.3986 2.20001 19 3.79943 19 5.76702V14.2047C19.002 16.1703 17.4006 17.7717 15.435 17.7717ZM4.567 4.00062C3.59327 4.00062 2.8006 4.79328 2.8006 5.76702V14.2047C2.8006 15.1784 3.59327 15.9711 4.567 15.9711H15.433C16.4067 15.9711 17.1994 15.1784 17.1994 14.2047V5.76702C17.1994 4.79328 16.4067 4.00062 15.433 4.00062H4.567Z\" fill=\"currentColor\"/><path d=\"M9.99943 11.2C9.51188 11.2 9.02238 11.0667 8.59748 10.8019L8.5407 10.7635L4.3329 7.65675C3.95304 7.37731 3.88842 6.86226 4.18996 6.50976C4.48954 6.15544 5.0417 6.09699 5.4196 6.37643L9.59412 9.45943C9.84279 9.60189 10.1561 9.60189 10.4067 9.45943L14.5812 6.37643C14.9591 6.09699 15.5113 6.15544 15.8109 6.50976C16.1104 6.86409 16.0478 7.37731 15.6679 7.65675L11.4014 10.8019C10.9765 11.0667 10.487 11.2 9.99943 11.2Z\" fill=\"currentColor\"/></svg>",
+        ["MuseMoon"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/></svg>",
+        ["MuseSliders"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/></svg>",
+        ["MuseSpark"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/></svg>",
+        ["MuseSun"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/></svg>",
+        ["RailView"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z\"/></svg>",
+        ["RailDanmaku"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"18\" height=\"14\" x=\"3\" y=\"5\" rx=\"2\" ry=\"2\"/><path d=\"M7 15h4M15 15h2M7 11h2M13 11h4\"/></svg>",
 
-        // ── Muse: the navigation icon family ──────────────────────────────
-        // A bespoke soft-line set shared by the sidebar and titlebar tabs.
-        // One 24px grid, 1.8px round strokes and a single solid "weight" per
-        // glyph keep the two rails reading as one family at 16–22px.
-        ["MuseHome"] = Muse("""
-            <path d="M3.6 10.9 11.1 4.3a1.4 1.4 0 0 1 1.8 0l7.5 6.6"/>
-            <path d="M5.4 9.6v7.6a3.2 3.2 0 0 0 3.2 3.2h6.8a3.2 3.2 0 0 0 3.2-3.2V9.6"/>
-            <rect x="10.1" y="14.2" width="3.8" height="6.2" rx="1.9" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseActivity"] = Muse("""
-            <path d="M3.4 12h3.3l2.1-5.1a.8.8 0 0 1 1.48.02l3.85 10.16a.8.8 0 0 0 1.48.02L17.3 12h3.3"/>
-            """),
-        ["MuseLive"] = Muse("""
-            <rect x="3" y="6.4" width="13" height="11.2" rx="3.6"/>
-            <circle cx="9.1" cy="12" r="2.2" fill="currentColor" stroke="none"/>
-            <path d="M16 11.3 19.9 8.8a.9.9 0 0 1 1.4.76v4.88a.9.9 0 0 1-1.4.76L16 12.7z" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseHistory"] = Muse("""
-            <path d="M4.57 8.54A8.2 8.2 0 1 1 3.93 10.58"/>
-            <path d="M4.57 4.3v4.24h4.25"/>
-            <path d="M12 7.5v4.8l3.1 1.8"/>
-            <circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseMail"] = Muse("""
-            <rect x="3.2" y="5.4" width="17.6" height="13.2" rx="4.2"/>
-            <path d="M4.6 8.4 10.9 12.8a2 2 0 0 0 2.2 0l6.3-4.4"/>
-            """),
-        ["MuseMoon"] = Muse("""
-            <path d="M20.4 13.2a8.5 8.5 0 1 1-9.6-9.6 6.8 6.8 0 0 0 9.6 9.6Z"/>
-            <circle cx="17.1" cy="5.1" r="1.15" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseSun"] = Muse("""
-            <circle cx="12" cy="12" r="3.8" fill="currentColor" stroke="none"/>
-            <path d="M12 3.7v1.9M12 18.4v1.9M3.7 12h1.9M18.4 12h1.9"/>
-            <path d="M6.13 6.13 7.48 7.48M16.52 16.52 17.87 17.87M17.87 6.13 16.52 7.48M7.48 16.52 6.13 17.87"/>
-            """),
-        ["MuseSliders"] = Muse("""
-            <path d="M4 6.2h7.9M17 6.2H20M4 12h2.3M11.3 12H20M4 17.8h8.2M17.3 17.8H20"/>
-            <circle cx="14.45" cy="6.2" r="2.55" fill="currentColor" stroke="none"/>
-            <circle cx="8.8" cy="12" r="2.55" fill="currentColor" stroke="none"/>
-            <circle cx="14.75" cy="17.8" r="2.55" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseSpark"] = Muse("""
-            <path d="M12 3.2c.48 4.75 4.05 8.32 8.8 8.8-4.75.48-8.32 4.05-8.8 8.8-.48-4.75-4.05-8.32-8.8-8.8 4.75-.48 8.32-4.05 8.8-8.8Z"/>
-            <circle cx="18.9" cy="5.2" r="1.3" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseFlame"] = Muse("""
-            <path d="M12.6 3.3c.35 3.45 5.4 5.55 5.4 10.5a6 6 0 0 1-12 0c0-1.55.6-2.9 1.65-4.1.4 1.25 1.05 2 2 2.45.05-3.55.9-6.5 2.95-8.85Z"/>
-            <path d="M12 12.8c1.25 1.05 2 2.05 2 3.15a2 2 0 0 1-4 0c0-1.1.75-2.1 2-3.15Z" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseAnime"] = Muse("""
-            <rect x="3" y="7.2" width="18" height="13.2" rx="4.2"/>
-            <path d="M8.4 3.5 11.4 7.2M15.6 3.5 12.6 7.2"/>
-            <path d="M10.55 11.95a.8.8 0 0 1 1.22-.68l3.3 1.9a.8.8 0 0 1 0 1.38l-3.3 1.9a.8.8 0 0 1-1.22-.68z" fill="currentColor" stroke="none"/>
-            """),
-        ["MuseCinema"] = Muse("""
-            <rect x="3.4" y="10.6" width="17.2" height="10" rx="3.8"/>
-            <path d="M4.9 10 19.1 5.9" stroke-width="3.8"/>
-            """),
-        ["MuseBento"] = Muse("""
-            <rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2.5"/>
-            <rect x="13.2" y="3.4" width="7.4" height="7.4" rx="2.5" fill="currentColor" stroke="none"/>
-            <rect x="3.4" y="13.2" width="7.4" height="7.4" rx="2.5"/>
-            <rect x="13.2" y="13.2" width="7.4" height="7.4" rx="2.5"/>
-            """),
-
-        // Windows caption glyphs: one-pixel strokes on a 10px grid, kept separate
-        // from the rounded Lucide icons so the frame controls read as native.
         ["CaptionMin"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"><path d=\"M0 5.5H10\"/></svg>",
         ["CaptionMax"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"><rect x=\"0.5\" y=\"0.5\" width=\"9\" height=\"9\"/></svg>",
         ["CaptionRestore"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"><path d=\"M2.5 2.5V0.5H9.5V7.5H7.5\"/><rect x=\"0.5\" y=\"2.5\" width=\"7\" height=\"7\"/></svg>",
         ["CaptionClose"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"><path d=\"M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5\"/></svg>",
-        ["RailView"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"2.5\" width=\"19\" height=\"19\" rx=\"4.5\"/><path d=\"M10 8.3a.9.9 0 0 1 1.35-.78l6.3 3.7a.9.9 0 0 1 0 1.56l-6.3 3.7A.9.9 0 0 1 10 15.7z\" fill=\"currentColor\" stroke=\"none\"/></svg>",
-        ["RailDanmaku"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"2.5\" width=\"19\" height=\"19\" rx=\"4.5\"/><circle cx=\"8.1\" cy=\"9.1\" r=\"1.15\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M11.2 9.1h5.2\"/><circle cx=\"9.3\" cy=\"15\" r=\"1.15\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12.4 15h4.6\"/></svg>",
     };
-
     public static SvgDocument Get(string name)
     {
         if (!Svg.TryGetValue(name, out var text)) text = Svg["X"];
@@ -182,7 +129,4 @@ public static class Icons
 
     public static SvgDocument Parse(string svg) => SvgDocument.Parse(svg, SvgParseOptions.Default);
 
-    private static string Muse(string body) =>
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
-        + body + "</svg>";
 }

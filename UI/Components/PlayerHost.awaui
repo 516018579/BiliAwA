@@ -167,9 +167,9 @@ else
                 ? System.IO.Path.Combine(AppServices.DataDir, "webview")
                 : null,
             // macOS WKWebView can be non-opaque: keep it transparent so the AwAUI shell
-            // backdrop shows through the CSS-rounded player corners (the page itself is
-            // transparent too). WebView2 is a separate native surface where transparent
-            // pixels would show the desktop, so it stays opaque and matches the shell.
+            // backdrop shows through the CSS-rounded player corners. Windows WebView2
+            // is a separate windowed surface whose transparent pixels do not reveal the
+            // host shell; it is shaped with a rounded window region below instead.
             DefaultBackgroundColor = OperatingSystem.IsMacOS()
                 ? AwAUI.Color.Transparent
                 : AwAUI.Color.FromRgb(
@@ -253,6 +253,7 @@ else
         // APIs; touching them from the timer thread while a second window is also open can
         // wedge both windows, so marshal the whole poll (as Pump/Send already do).
         if (MarshalToUi(WatchClient)) return;
+        ApplyNativeShape();
         var size = HostWindow?.ClientSize;
         if (size is null) return;
         if (Math.Abs(size.Value.Width - _lastClientW) < 1 && Math.Abs(size.Value.Height - _lastClientH) < 1)
@@ -272,7 +273,85 @@ else
 
     private void OnLiveLayout(UIRoot root)
     {
-        if (IsMounted && _ctl is not null) SyncLiveHost();
+        if (IsMounted && _ctl is not null)
+        {
+            SyncLiveHost();
+            ApplyNativeShape();
+            _ui?.Post(ApplyNativeShape);
+        }
+    }
+
+    // WebView2's windowed surface cannot be transparent over the AwAUI shell. Clip the
+    // native child window to the same rounded rectangle as the player frame so the shell
+    // backdrop shows through all four corners instead of an opaque colour square.
+    private IntPtr _shapeHwnd;
+    private int _shapeW, _shapeH, _shapeRadius;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out NativeRect rect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    private void ApplyNativeShape()
+    {
+        if (!OperatingSystem.IsWindows() || _ctl is null || !IsMounted) return;
+        // AwAUI wraps the actual WebView2 child in Static host window(s) under the
+        // top-level AwAUIWindow. _ctl.CurrentHandle is the inner view, and clipping
+        // that handle is not enough: the visible child chain still paints its own
+        // rectangular corner. Clip the direct child of the top-level window, which
+        // clips the complete nested WebView2 surface.
+        var hwnd = _ctl.CurrentHandle.Handle;
+        if (hwnd == IntPtr.Zero) return;
+        IntPtr top, parent;
+        while (true)
+        {
+            parent = GetParent(hwnd);
+            if (parent == IntPtr.Zero) return; // no host window yet
+            top = GetParent(parent);
+            if (top == IntPtr.Zero) { top = parent; break; } // parent is top-level; hwnd is its direct child
+            hwnd = parent;
+        }
+        if (!GetClientRect(hwnd, out var rect)) return;
+        var w = Math.Max(0, rect.Right - rect.Left);
+        var h = Math.Max(0, rect.Bottom - rect.Top);
+        // Region coordinates are physical pixels while the CSS radius is in DIPs.
+        // The top-level window reports the real per-monitor DPI (the message-only
+        // child handle can report 96 and would clip with a radius too small,
+        // leaving a visible crescent of the page background).
+        var dpi = GetDpiForWindow(top);
+        var scale = dpi > 0 ? dpi / 96.0 : 1;
+        var radius = CornerRadius <= 0 ? 0 : (int)Math.Round(CornerRadius * scale);
+        if (hwnd == _shapeHwnd && w == _shapeW && h == _shapeH && radius == _shapeRadius) return;
+        if (radius <= 0 || w <= 0 || h <= 0)
+        {
+            SetWindowRgn(hwnd, IntPtr.Zero, true);
+            _shapeHwnd = hwnd; _shapeW = w; _shapeH = h; _shapeRadius = 0;
+            return;
+        }
+        var rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+        if (rgn == IntPtr.Zero) return;
+        if (SetWindowRgn(hwnd, rgn, true) == 0)
+        {
+            DeleteObject(rgn);
+            return;
+        }
+        _shapeHwnd = hwnd; _shapeW = w; _shapeH = h; _shapeRadius = radius;
     }
 
     // The native view sits above the UI, so sync it to the laid-out placeholder instead of
