@@ -158,6 +158,7 @@
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
     controlTip: $('control-tip'),
     refreshCover: $('live-refresh-cover'),
+    liveDmInput: $('live-dm-input'), liveDmBtn: $('live-dm-btn'),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
     qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
@@ -4348,6 +4349,10 @@
   function liveMaybeIdle() {
     liveIdleTimer = 0;
     if (!state.isLive || !state.loaded || video.paused || state.seeking || anyPopoverOpen()) return;
+    if (el.liveDmInput && document.activeElement === el.liveDmInput) {
+      liveIdleTimer = setTimeout(liveMaybeIdle, 1200);
+      return;
+    }
     if (el.controls.matches && el.controls.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 900); return; }
     if (el.sideToggle && el.sideToggle.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
@@ -4971,6 +4976,31 @@
     if (refreshBtn) refreshBtn.addEventListener('click', function (e) {
       e.stopPropagation();
       Bridge.send('refresh-live');
+    });
+    function sendLiveDanmaku() {
+      if (!el.liveDmInput) return;
+      var text = (el.liveDmInput.value || '').trim();
+      if (!text) return;
+      if (!Bridge.send('live-danmaku', { text: text })) return;
+      el.liveDmInput.value = '';
+      wake();
+    }
+    if (el.liveDmInput) {
+      el.liveDmInput.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendLiveDanmaku();
+        }
+      });
+      el.liveDmInput.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      el.liveDmInput.addEventListener('click', function (e) { e.stopPropagation(); });
+      el.liveDmInput.addEventListener('input', function () { wake(); });
+    }
+    if (el.liveDmBtn) el.liveDmBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      sendLiveDanmaku();
+      wake();
     });
     el.centerPlay.addEventListener('click', function () { toggle(); wake(); });
     el.muteBtn.addEventListener('click', function () { setMuted(); wake(); });

@@ -105,7 +105,7 @@
                     {
                         @if (_detail.Value is { } c1)
                         {
-                            <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
+                            <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
                         }
                     }
                 </div>
@@ -159,7 +159,7 @@ else
             }
             @if (_detail.Value is { } c2)
             {
-                <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
+                <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
             }
         </div>
         <div class="video-side">
@@ -1089,6 +1089,12 @@ else
         if (sort != "hot" && sort != "new") return;
         if (_commentSort.Value == sort) return;
         _commentSort.Value = sort;
+        ReloadComments();
+    }
+
+    /// <summary>Reloads the first comment page in the current sort (e.g. after posting one).</summary>
+    private void ReloadComments()
+    {
         _commentGeneration++;
         _comments.Value = new List<Comment>();
         _commentPage.Value = 0;

@@ -22,6 +22,29 @@ else
           <PlayerHost Message="@OnPlayerMessage" LiveRoom="@true" CornerRadius="@PlayerRadius" />
         </div>
       }
+      else if (IsOffline)
+      {
+        <div class="player player-offline">
+          @if (_room.Value is { Cover.Length: > 0 } oc)
+          {
+            <img class="live-offline-cover" src="@Fmt.Img(oc.Cover, 1280)" alt="" />
+          }
+          <div class="live-offline-shade"></div>
+          <div class="live-offline-body">
+            <span class="live-offline-icon">
+              <Icon Document="@Icons.Get("Radio")" Size="26px" />
+            </span>
+            <text class="t-h2">主播未开播</text>
+            <text class="t-p">
+              @(_room.Value is { Uname.Length: > 0 } ou ? $"{ou.Uname} 暂时没有开播，稍后再来看看吧" : "主播暂时没有开播，稍后再来看看吧")
+            </text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="Reconnect">
+              <Icon Document="@Icons.Get("RefreshCw")" Size="13px" />
+              <text>重新检查</text>
+            </AwAUI.UI.Button>
+          </div>
+        </div>
+      }
       else
       {
         <div class="player player-loading">
@@ -121,6 +144,7 @@ else
     private bool Rounded => AppState.Settings.Value.Player.RoundedCorners;
     private float PlayerRadius => Rounded ? 24f : 0f;
     private string TitleText => _room.Value?.Title ?? "直播间";
+    private bool IsOffline => _room.Value is { LiveStatus: 0 };
 
     protected override void OnMount()
     {
@@ -197,6 +221,16 @@ else
 
     private void OnLiveMessage(LiveMsg msg)
     {
+        if (msg.Kind == "preparing")
+        {
+            MarkOffline();
+            return;
+        }
+        if (msg.Kind == "live-start")
+        {
+            if (IsOffline && _roomId > 0) _ = LoadAsync(_roomId);
+            return;
+        }
         if (msg.Kind is "lottery-start" or "lottery-end" or "lottery-award")
         {
             ApplyLotteryMessage(msg);
@@ -635,10 +669,7 @@ else
 
     private async Task LoadAsync(long roomId)
     {
-        var roomTask = TryInfoAsync(roomId);
-        var playTask = TryPlayAsync(roomId);
-        var room = await roomTask;
-        var play = await playTask;
+        var room = await TryInfoAsync(roomId);
         if (_roomId != roomId) return;
 
         _room.Value = room;
@@ -647,6 +678,10 @@ else
         // Anchor/Check return no running lottery. Use the fetched real room_id directly.
         _ = LoadLotteryAsync(roomId, room?.RoomId ?? roomId);
         if (room is { Uid: > 0 }) StartOnlinePoll(roomId);
+        // 未开播：不要再去解析空的直播流并挂载播放器（那样只会显示黑屏和暂停键）。
+        if (room is { LiveStatus: 0 }) return;
+        var play = await TryPlayAsync(roomId);
+        if (_roomId != roomId) return;
         if (play is null) return;
         // The payload has to exist before _play flips, because that is the render that mounts
         // PlayerHost; a later assignment would never reach the freshly created player.
@@ -726,6 +761,12 @@ else
     private async void Reconnect()
     {
         if (_roomId <= 0) return;
+        if (IsOffline)
+        {
+            _error.Value = "";
+            await LoadAsync(_roomId);
+            return;
+        }
         _play.Value = null;
         _loadJson = "";
         Ctx.Player.ClearPendingLoad();
@@ -752,12 +793,19 @@ else
         try
         {
             _error.Value = "";
-            var roomTask = TryInfoAsync(roomId);
-            var playTask = TryPlayAsync(roomId);
-            var room = await roomTask;
-            var play = await playTask;
+            var room = await TryInfoAsync(roomId);
             if (_roomId != roomId) return;
             if (room is not null) _room.Value = room;
+            if (room is { LiveStatus: 0 })
+            {
+                _play.Value = null;
+                _loadJson = "";
+                Ctx.Player.ClearPendingLoad();
+                _error.Value = "";
+                return;
+            }
+            var play = await TryPlayAsync(roomId);
+            if (_roomId != roomId) return;
             if (play is null)
             {
                 AppState.Toast("刷新直播流失败：" + (_error.Value.Length > 0 ? _error.Value : "未知错误"));
@@ -810,6 +858,16 @@ else
 
     private void BackToHub() => Ctx.Route.Navigate("/live");
 
+    private void MarkOffline()
+    {
+        if (_room.Value is { } room) room.LiveStatus = 0;
+        _play.Value = null;
+        _loadJson = "";
+        _error.Value = "";
+        Ctx.Player.ClearPendingLoad();
+        Invalidate();
+    }
+
     private void OpenWeb()
     {
         var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
@@ -855,6 +913,13 @@ else
                 case "refresh-live":
                     _ = RefreshAsync();
                     break;
+                case "live-danmaku":
+                    if (root.TryGetProperty("text", out var dmTextEl) &&
+                        dmTextEl.GetString() is { Length: > 0 } dmText)
+                    {
+                        _ = SendLiveDanmakuAsync(dmText);
+                    }
+                    break;
                 case "lottery":
                     if (root.TryGetProperty("action", out var lotActEl))
                     {
@@ -896,6 +961,28 @@ else
     private void CloseDanmakuPanel()
     {
         _dmOpen.Value = false;
+    }
+
+    private async Task SendLiveDanmakuAsync(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return;
+        if (text.Length > 20) text = text[..20];
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            AppState.Toast("登录后才能发送弹幕");
+            return;
+        }
+        var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
+        if (roomId <= 0) return;
+        try
+        {
+            await AppServices.Bili.LiveSendDanmaku(roomId, text);
+        }
+        catch (Exception ex)
+        {
+            AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "弹幕发送失败" : ex.Message);
+        }
     }
 
     private static long RememberedQuality()

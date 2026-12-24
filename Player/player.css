@@ -1369,6 +1369,56 @@ body.theater .side-toggle { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
 
+/* Live rooms get an inline danmaku composer in the control bar; VOD keeps the bar
+   clear of it (a video has no live danmaku endpoint). */
+.live-dm-send {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 250px;
+  min-width: 150px;
+  margin-right: 6px;
+}
+
+.stage.is-live .live-dm-send { display: flex; }
+
+.live-dm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(16, 16, 22, 0.62);
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+
+.live-dm-input::placeholder { color: rgba(255, 255, 255, 0.55); }
+
+.live-dm-input:focus {
+  border-color: var(--accent);
+  background: rgba(16, 16, 22, 0.86);
+}
+
+.live-dm-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.live-dm-btn:hover { filter: brightness(1.08); }
+
+.live-dm-btn:active { filter: brightness(0.94); }
+
 /* ------------------------------------------------------------------ volume */
 
 .vol {

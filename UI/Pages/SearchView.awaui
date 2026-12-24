@@ -1,6 +1,6 @@
 <!-- SearchView.awaui — port of BiliGo src/pages/Search.tsx (664 lines).
      Tabs + sort/duration/tid filter popover + media cards + video/live/article/user lists. -->
-<div class="page srch-page">
+<div class="page srch-page" @ref="_page">
   @if (_q.Value.Length == 0)
   {
     <div class="state">
@@ -198,10 +198,13 @@
             }
           </div>
         </div>
-        <AwAUI.UI.Button class="btn-el srch-more-all" @onclick="ShowAllCinema">
-          <text>@($"查看全部 {Num(MediaItems.Count)} 部相关作品")</text>
-          <span class="sma-arrow">›</span>
-        </AwAUI.UI.Button>
+        @if (HasMoreMedia)
+        {
+          <AwAUI.UI.Button class="btn-el srch-more-all" @onclick="ShowAllCinema">
+            <text>@($"查看全部 {Num(MediaItems.Count)} 部相关作品")</text>
+            <span class="sma-arrow">›</span>
+          </AwAUI.UI.Button>
+        }
       }
       @if (MetaUsers.Count > 0)
       {
@@ -326,12 +329,6 @@
               </span>
               <text>正在加载更多</text>
             </div>
-          }
-          @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && Video.HasMore)
-          {
-            <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Video.More">
-              <text>加载更多</text>
-            </AwAUI.UI.Button>
           }
           @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && !Video.HasMore)
           {
@@ -509,12 +506,6 @@
             <text>正在加载更多</text>
           </div>
         }
-        @if (!Live.Loading && Live.Error.Length == 0 && Live.Items.Count > 0 && Live.HasMore)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Live.More">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!Live.Loading && Live.Error.Length == 0 && Live.Items.Count > 0 && !Live.HasMore)
         {
           <div class="end-tail">已经到底啦</div>
@@ -607,12 +598,6 @@
             <text>正在加载更多</text>
           </div>
         }
-        @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && Video.HasMore)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Video.More">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!Video.Loading && Video.Error.Length == 0 && Video.Items.Count > 0 && !Video.HasMore)
         {
           <div class="end-tail">已经到底啦</div>
@@ -701,12 +686,6 @@
             <text>正在加载更多</text>
           </div>
         }
-        @if (!Article.Loading && Article.Error.Length == 0 && Article.Items.Count > 0 && Article.HasMore)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Article.More">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!Article.Loading && Article.Error.Length == 0 && Article.Items.Count > 0 && !Article.HasMore)
         {
           <div class="end-tail">已经到底啦</div>
@@ -771,12 +750,6 @@
             <text>正在加载更多</text>
           </div>
         }
-        @if (!Users.Loading && Users.Error.Length == 0 && Users.Items.Count > 0 && Users.HasMore)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="Users.More">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!Users.Loading && Users.Error.Length == 0 && Users.Items.Count > 0 && !Users.HasMore)
         {
           <div class="end-tail">已经到底啦</div>
@@ -784,37 +757,6 @@
       </div>
     }
 
-    @if (_tab.Value == "all")
-    {
-      <div class="srch-more-link">
-        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllVideos">
-          <Icon Document="@Icons.Get("Video")" Size="13px" />
-          <text>查看全部视频</text>
-        </AwAUI.UI.Button>
-        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllLive">
-          <Icon Document="@Icons.Get("Radio")" Size="13px" />
-          <text>查看相关直播</text>
-        </AwAUI.UI.Button>
-        <AwAUI.UI.Button class="btn-el btn small" @onclick="ShowAllUsers">
-          <Icon Document="@Icons.Get("UserRound")" Size="13px" />
-          <text>查看相关用户</text>
-        </AwAUI.UI.Button>
-        <span class="hint">
-          <Icon Document="@Icons.Get("ExternalLink")" Size="12px" />
-          <text>影视条目在浏览器中打开</text>
-        </span>
-      </div>
-    }
-
-    @if (_tab.Value == "cinema" || _tab.Value == "bangumi")
-    {
-      <div class="srch-more-link">
-        <span class="hint">
-          <Icon Document="@Icons.Get("Play")" Size="12px" />
-          <text>影视 / 番剧条目点击后在浏览器中播放</text>
-        </span>
-      </div>
-    }
   }
 </div>
 
@@ -896,6 +838,14 @@
     private string _liveKey = "";
     private string _articleKey = "";
     private string _usersKey = "";
+    private IDisposable? _topUp;
+    private readonly Ref<Element> _page = new();
+    private double _lastOffset;
+    private double _lastMaxOffset;
+
+    // 滚动接近底部时自动加载下一批；加载后若内容仍不足一屏，再补一次。
+    private const double LoadMoreDistance = 360;
+    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(90);
 
     private static string TabFromRoute(Route route)
     {
@@ -924,7 +874,62 @@
 
     private void OnChanged()
     {
-        if (IsMounted) Invalidate();
+        if (!IsMounted) return;
+        Invalidate();
+        ScheduleTopUp();
+    }
+
+    private void OnMainScrolled(double offset, double maxOffset)
+    {
+        if (!IsMounted || Ctx.Route.Current.Value.Name != "search") return;
+        _lastOffset = offset;
+        _lastMaxOffset = maxOffset;
+        if (maxOffset - offset <= LoadMoreDistance) LoadMoreCurrent();
+    }
+
+    private void ScheduleTopUp()
+    {
+        if (_topUp != null) return;
+        _topUp = Root?.Clock?.Schedule(TopUpDelay, OnTopUpDue);
+    }
+
+    private void OnTopUpDue()
+    {
+        _topUp = null;
+        if (!IsMounted) return;
+        if (_page.Current?.GetScrollContainer() is { } ctl)
+        {
+            _lastOffset = ctl.OffsetY;
+            _lastMaxOffset = ctl.MaxOffset.Y;
+        }
+        if (_lastMaxOffset - _lastOffset <= LoadMoreDistance) LoadMoreCurrent();
+    }
+
+    private void CancelTopUp()
+    {
+        _topUp?.Dispose();
+        _topUp = null;
+    }
+
+    private void LoadMoreCurrent()
+    {
+        if (_q.Value.Length == 0) return;
+        switch (_tab.Value)
+        {
+            case "all":
+            case "video":
+                if (!Video.Loading && Video.HasMore && Video.Error.Length == 0) Video.More();
+                break;
+            case "live":
+                if (!Live.Loading && Live.HasMore && Live.Error.Length == 0) Live.More();
+                break;
+            case "article":
+                if (!Article.Loading && Article.HasMore && Article.Error.Length == 0) Article.More();
+                break;
+            case "user":
+                if (!Users.Loading && Users.HasMore && Users.Error.Length == 0) Users.More();
+                break;
+        }
     }
 
     private string Order => _latest.Value ? "pubdate" : _sort.Value;
@@ -1023,6 +1028,21 @@
         try
         {
             var res = await AppServices.Bili.SearchAll(q, 1);
+            // Logged-in search/all responses can carry an empty bili_user group while
+            // pageinfo still reports user matches. Fall back to the dedicated user
+            // search so the 综合 page keeps showing the related UP masters.
+            if (res.Users.Count == 0 && res.Counts.User > 0)
+            {
+                try
+                {
+                    var users = await AppServices.Bili.SearchUsers(q, 1);
+                    if (users.Count > 0) res.Users = users.Take(4).ToList();
+                }
+                catch
+                {
+                    // keep the aggregate result even if the fallback search fails
+                }
+            }
             if (!IsMounted || _q.Value != q) return;
             _meta.Value = res;
             Invalidate();
@@ -1038,6 +1058,18 @@
     private List<SearchMedia> MediaItems => _meta.Value?.Medias ?? NoMedia;
 
     private List<UserCard> MetaUsers => _meta.Value?.Users ?? NoUsers;
+
+    // 综合页已展示的影视/番剧卡片数达到搜索结果总数时，没有更多的卡片可看，
+    // 底部“查看全部相关作品”入口就不必出现。
+    private bool HasMoreMedia
+    {
+        get
+        {
+            var counts = _meta.Value?.Counts;
+            if (counts is null) return false;
+            return counts.Media + counts.Bangumi > MediaItems.Count;
+        }
+    }
 
     private List<SearchMedia> PgcItems
     {
@@ -1093,6 +1125,7 @@
         _q.Value = initial.Get("q") ?? "";
         _tab.Value = TabFromRoute(initial);
         Ctx.Route.Changed += OnRouteChanged;
+        AppState.MainScrolled += OnMainScrolled;
         if (_q.Value.Length > 0)
         {
             LoadMeta();
@@ -1103,6 +1136,8 @@
     protected override void OnUnmount()
     {
         Ctx.Route.Changed -= OnRouteChanged;
+        AppState.MainScrolled -= OnMainScrolled;
+        CancelTopUp();
         base.OnUnmount();
     }
 
@@ -1121,6 +1156,8 @@
         _liveKey = "";
         _articleKey = "";
         _usersKey = "";
+        _lastOffset = 0;
+        _lastMaxOffset = 0;
         _openFilter.Value = false;
 
         if (q.Length == 0)
@@ -1139,6 +1176,8 @@
         if (_tab.Value == key) return;
         _tab.Value = key;
         _openFilter.Value = false;
+        _lastOffset = 0;
+        _lastMaxOffset = 0;
         SyncTab();
     }
 
@@ -1186,12 +1225,6 @@
     private void CloseFilter() => _openFilter.Value = false;
 
     private void ShowAllCinema() => PickTab("cinema");
-
-    private void ShowAllVideos() => PickTab("video");
-
-    private void ShowAllLive() => PickTab("live");
-
-    private void ShowAllUsers() => PickTab("user");
 
     // ------------------------------------------------------------------
     // navigation + external links

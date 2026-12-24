@@ -1,4 +1,4 @@
-<div class="list-tail" @ref="_tail">
+<div class="list-tail home-tail" @ref="_tail">
   @if (Pager.Loading && Pager.Page > 0)
   {
     <div class="loading-tail"><span class="spin"></span><text>正在加载更多</text></div>
@@ -7,7 +7,7 @@
   {
     <AwAUI.UI.Button class="btn-el btn small" @onclick="Retry"><text>加载失败，重试</text></AwAUI.UI.Button>
   }
-  else if (Pager.Items.Count > 0)
+  else if (!Pager.HasMore && Pager.Items.Count > 0)
   {
     <div class="end-tail"><text>已经到底啦</text></div>
   }

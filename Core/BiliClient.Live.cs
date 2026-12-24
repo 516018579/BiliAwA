@@ -843,6 +843,34 @@ public partial class BiliClient
                 break;
             }
 
+            // 超管警告：部分房间以 WARNING 的顶层 msg 下发，也有 OPEN_LIVEROOM_WARNING
+            // 包在 data.msg 里。两者都作为一条红色醒目留言显示在聊天栏。
+            case "WARNING":
+            case "OPEN_LIVEROOM_WARNING":
+            {
+                var text = cmd == "WARNING"
+                    ? (root.Str("msg").Length > 0 ? root.Str("msg") : root.Str("message"))
+                    : (root.Prop("data")?.Str("msg") ?? "");
+                if (string.IsNullOrWhiteSpace(text)) return;
+                onMsg(new LiveMsg
+                {
+                    Kind = "warning",
+                    Uname = "超管警告",
+                    Text = text.Trim(),
+                });
+                break;
+            }
+
+            // 主播下播 / 准备开播：直播间的流已经结束，房间进入未开播状态。
+            case "PREPARING":
+                onMsg(new LiveMsg { Kind = "preparing" });
+                break;
+
+            // 主播开播（轮播结束 / 重新开播）：可以让未开播页面重新拉流。
+            case "LIVE":
+                onMsg(new LiveMsg { Kind = "live-start" });
+                break;
+
             case "WATCHED_CHANGE":
             {
                 var d = root.Prop("data");

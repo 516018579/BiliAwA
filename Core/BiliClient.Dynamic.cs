@@ -48,6 +48,34 @@ public partial class BiliClient
     }
 
     /// <summary>
+    /// The official dynamic page's "我的关注" strip. The portal endpoint supplies the
+    /// same ordered list of recently-active / priority followed UPs that the website shows
+    /// at the top of the feed, including whether each one has an update.
+    /// </summary>
+    public async Task<DynamicPortal> DynamicPortalAsync(bool more, CancellationToken ct = default)
+    {
+        var query = more ? new Dictionary<string, string> { ["up_list_more"] = "1" } : null;
+        var data = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/portal",
+            query, RefererDynamic, ct).ConfigureAwait(false);
+        var portal = new DynamicPortal { UpListMore = data.Bool("up_list_more") };
+        foreach (var item in data.Arr("up_list"))
+        {
+            var u = (JsonElement?)item;
+            var mid = u.Long("mid");
+            if (mid <= 0) continue;
+            portal.UpList.Add(new DynamicUp
+            {
+                Mid = mid,
+                Uname = u.Str("uname"),
+                Face = J.AbsUrl(u.Str("face")),
+                HasUpdate = u.Bool("has_update"),
+                IsReserveRecall = u.Bool("is_reserve_recall"),
+            });
+        }
+        return portal;
+    }
+
+    /// <summary>
     /// The timeline feed omits module_dynamic for locked charging posts. Their web detail
     /// carries the price tier ("30元充电" / "30元档包月充电") in major.blocked; fill only
     /// those empty placeholders so regular items pay no extra request.

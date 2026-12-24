@@ -626,6 +626,24 @@ public sealed class FollowingPage
     public long Total { get; set; }
 }
 
+/// <summary>Official dynamic portal's "我的关注" item (up_list).</summary>
+public sealed class DynamicUp
+{
+    public long Mid { get; set; }
+    public string Uname { get; set; } = "";
+    public string Face { get; set; } = "";
+    /// <summary>The followed UP has a newer dynamic since the last visit.</summary>
+    public bool HasUpdate { get; set; }
+    /// <summary>特别关注 / 优先关注 (is_reserve_recall).</summary>
+    public bool IsReserveRecall { get; set; }
+}
+
+public sealed class DynamicPortal
+{
+    public List<DynamicUp> UpList { get; set; } = new();
+    public bool UpListMore { get; set; }
+}
+
 public sealed class SpaceCollection
 {
     public long Id { get; set; }

@@ -43,7 +43,10 @@
     public int Version { get; set; }
 
     private const double ColumnGap = 16;
-    private const int OverscanRows = 80;
+    // A modest overscan keeps a wheel gesture inside one realized range while
+    // avoiding hundreds of mounted cards: with 80 overscan rows the 1000-item cap
+    // meant nearly the whole feed was laid out and animated on every page append.
+    private const int OverscanRows = 8;
     private const double PosterMinWidth = 168;
     // Landscape card minimum width tiers in the 240-380px range, keyed by grid
     // content width (content = window width - 126px at every size). Each boundary
@@ -360,6 +363,9 @@
             _pendingAdjustment = 0;
             // The container extent already reflects the new measurements here.
             sc.JumpTo(sc.OffsetX, sc.OffsetY + delta);
+            // Keep a running smooth-scroll animation in sync with the corrected
+            // offset instead of letting it treat the correction as a user scroll.
+            ScrollMotion.ShiftForContentAdjustment(sc, delta);
         }
         var range = virt.GetRange();
         if (range.OverscanStartIndex != _builtFirst || range.OverscanEndIndex != _builtLast) Invalidate();

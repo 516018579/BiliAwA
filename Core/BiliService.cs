@@ -107,6 +107,8 @@ public sealed class BiliService
 
     public Task AddWatchLater(long aid, CancellationToken ct = default) => _bili.AddWatchLaterAsync(aid, ct);
 
+    public Task DeleteWatchLater(long aid, CancellationToken ct = default) => _bili.DeleteWatchLaterAsync(aid, ct);
+
     /// <summary>Subscription state of the collection that contains this video.</summary>
     public Task<bool> CollectionSubscribed(long aid, string bvid, CancellationToken ct = default)
         => _bili.CollectionSubscribedAsync(aid, bvid, ct);
@@ -562,6 +564,9 @@ public sealed class BiliService
 
     public Task<DynamicPage> DynamicSpace(long uid, string offset, CancellationToken ct = default)
         => _bili.DynamicSpaceAsync(uid, offset, ct);
+
+    public Task<DynamicPortal> DynamicPortal(bool more = false, CancellationToken ct = default)
+        => _bili.DynamicPortalAsync(more, ct);
 
     public Task<DynamicReserveUpdate> DynReserve(string dynId, string reserveId, int curStatus, long total,
         CancellationToken ct = default)

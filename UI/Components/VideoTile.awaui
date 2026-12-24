@@ -1,4 +1,4 @@
-  <div @ref="_root" class="@RootClass" style="@($"--i:{Index}")" @onclick="Open"
+  <div @ref="_root" class="@RootClass" style="@($"--i:{EntranceIndex}")" @onclick="Open"
        @onpointerenter="EnterMotion" @onpointerleave="LeaveMotion"
        @onpointerdown="PressMotion" @onpointerup="ReleaseMotion" @onpointercancel="LeaveMotion">
     @if (ShowTileSkeleton)
@@ -261,6 +261,9 @@
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
     private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "");
+    // The entrance stagger is a first-screen effect. Capping it keeps cards appended
+    // by infinite scroll from carrying a multi-second animation-delay (index * 26ms).
+    private int EntranceIndex => Index < 12 ? Index : Index % 12;
     private bool ShowTileSkeleton => !Related && !Compact && !History && CoverActive && !_coverLoaded.Value;
     private string SkeletonThumbClass => Poster ? "sk poster" : "sk thumb";
     private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;

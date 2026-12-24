@@ -158,7 +158,7 @@
             {
               var v = ShownLater[i];
               <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Cid}")">
-                <VideoTile Card="@v" @key="v.Bvid + '-' + v.Cid" />
+                <VideoTile Card="@v" OnDelete="RequestDeleteLater" @key="v.Bvid + '-' + v.Cid" />
               </div>
             }
           </div>
@@ -402,9 +402,9 @@
   {
     <div class="modal-veil" @onclick="CancelHistoryDelete">
       <div class="modal confirm-delete" role="dialog" @onclick="Stop">
-        <text class="t-h2">删除这条观看记录？</text>
+        <text class="t-h2">@PendingDeleteTitle</text>
         <text class="confirm-target" title="@_pendingDelete.Value.Title">@_pendingDelete.Value.Title</text>
-        <text class="sub">删除后将从云端观看历史中移除，且无法恢复。</text>
+        <text class="sub">@PendingDeleteSub</text>
         <div class="confirm-actions">
           <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_deletingHistory.Value" @onclick="CancelHistoryDelete">取消</AwAUI.UI.Button>
           <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_deletingHistory.Value" @onclick="@(() => _ = ConfirmDeleteHistoryAsync())">
@@ -459,6 +459,7 @@
     private readonly State<List<VideoCard>?> _followCinema = new((List<VideoCard>?)null);
     private readonly State<VideoCard?> _pendingDelete = new((VideoCard?)null);
     private readonly State<bool> _deletingHistory = new(false);
+    private readonly State<bool> _deleteLater = new(false);
     private readonly State<bool> _loadingHistory = new(false);
     private readonly State<bool> _spin = new(false);
 
@@ -469,6 +470,12 @@
     private int _historyGeneration;
 
     private static BiliService Bili => AppServices.Bili;
+
+    private bool PendingIsLater => _deleteLater.Value;
+    private string PendingDeleteTitle => PendingIsLater ? "删除这条稍后再看？" : "删除这条观看记录？";
+    private string PendingDeleteSub => PendingIsLater
+        ? "删除后将从稍后再看列表中移除，且无法恢复。"
+        : "删除后将从云端观看历史中移除，且无法恢复。";
 
     private CancellationToken Token => _cts?.Token ?? CancellationToken.None;
 
@@ -840,6 +847,14 @@
     private void RequestDeleteHistory(VideoCard v)
     {
         if (_deletingHistory.Value) return;
+        _deleteLater.Value = false;
+        _pendingDelete.Value = v;
+    }
+
+    private void RequestDeleteLater(VideoCard v)
+    {
+        if (_deletingHistory.Value) return;
+        _deleteLater.Value = true;
         _pendingDelete.Value = v;
     }
 
@@ -855,13 +870,23 @@
     {
         var target = _pendingDelete.Value;
         if (target is null || _deletingHistory.Value) return;
+        var later = _deleteLater.Value;
         _deletingHistory.Value = true;
         try
         {
-            await Bili.DeleteHistory(target.HistoryKid, Token);
+            if (later) await Bili.DeleteWatchLater(target.Aid, Token);
+            else await Bili.DeleteHistory(target.HistoryKid, Token);
             _pendingDelete.Value = null;
-            RemoveHistory(target);
-            AppState.Toast("已删除观看记录");
+            if (later)
+            {
+                RemoveLater(target);
+                AppState.Toast("已从稍后再看移除");
+            }
+            else
+            {
+                RemoveHistory(target);
+                AppState.Toast("已删除观看记录");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -890,6 +915,20 @@
             next.Add(x);
         }
         _history.Value = next;
+    }
+
+    private void RemoveLater(VideoCard target)
+    {
+        var list = _later.Value;
+        if (list is null) return;
+        var next = new List<VideoCard>(list.Count);
+        foreach (var x in list)
+        {
+            if (ReferenceEquals(x, target)) continue;
+            if (target.Aid > 0 && x.Aid == target.Aid) continue;
+            next.Add(x);
+        }
+        _later.Value = next;
     }
 
     private async Task ReloadAsync()

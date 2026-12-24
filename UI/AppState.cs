@@ -34,12 +34,20 @@ public static class AppState
     public static State<List<VideoCard>?> MineHistory { get; } = new((List<VideoCard>?)null);
     public static State<List<VideoCard>?> MineLater { get; } = new((List<VideoCard>?)null);
     public static State<List<FavFolder>?> MineFolders { get; } = new((List<FavFolder>?)null);
+    /// <summary>Selected message-center category, shared with the title bar tabs.</summary>
+    public static State<string> MessageCategory { get; } = new("chat");
+    /// <summary>Message lists/unread shared so the title bar badges stay in sync.</summary>
+    public static State<MessageUnreadSummary> MessageUnread { get; } = new(new MessageUnreadSummary());
+    public static State<List<MessageSession>?> MessageSessions { get; } = new((List<MessageSession>?)null);
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;
     /// <summary>Raised when the sidebar's 动态 entry is clicked: re-enter the page with fresh data.</summary>
     public static event Action? DynamicRefreshRequested;
     public static void RequestDynamicRefresh() => DynamicRefreshRequested?.Invoke();
+    /// <summary>Raised by the title bar category tabs so the message page can load that tab.</summary>
+    public static event Action<string>? MessageCategoryRequested;
+    public static void RequestMessageCategory(string key) => MessageCategoryRequested?.Invoke(key);
     /// <summary>Raised on the UI thread after the shell scrolls (legacy video page layout).</summary>
     public static event Action<double, double>? MainScrolled;
     public static void NotifyMainScrolled(double offset, double maxOffset) => MainScrolled?.Invoke(offset, maxOffset);

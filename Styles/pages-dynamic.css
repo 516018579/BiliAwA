@@ -205,3 +205,16 @@
 .cd-emote-more:hover {
   color: var(--text);
 }
+
+/* Playback page comment composer: inline above the list, same draft bar and
+   emoji picker as the drawer but without the drawer's top divider. */
+.comment-compose {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 14px;
+  margin: 0 0 4px;
+}
+
+.comment-compose .cd-emote-pop {
+  max-height: 260px;
+}

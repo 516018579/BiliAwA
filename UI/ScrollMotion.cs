@@ -194,6 +194,23 @@ internal static class ScrollMotion
         Stop();
     }
 
+    /// <summary>
+    /// The virtualized feed compensated the scroll offset for a measured row-height
+    /// change above the viewport. Shift the in-flight animation by the same delta so
+    /// this anchoring correction is not mistaken for the user grabbing the scrollbar
+    /// (which would cancel the smooth scroll mid-gesture and look like a stutter).
+    /// </summary>
+    public static void ShiftForContentAdjustment(ScrollController ctl, double delta)
+    {
+        if (!_running || !ReferenceEquals(_ctl, ctl) || Math.Abs(delta) < 0.0001) return;
+        _current += delta;
+        _from += delta;
+        _target += delta;
+        _chronInit += delta;
+        _chronTarget += delta;
+        _lastApplied += delta;
+    }
+
     private static void Start(UIRoot root, ScrollController ctl, string mode, SettingsModel settings,
         double position, double target, TimeSpan now)
     {

@@ -15,20 +15,6 @@
   {
     <div class="msg-center">
       <div class="msg-topbar">
-        <div class="msg-tabs">
-          @foreach (var tab in _tabs)
-          {
-            var k = tab.Key;
-            <AwAUI.UI.Button class="@("btn-el msg-tab" + (_category.Value == k ? " active" : ""))" @onclick="@(() => SwitchTab(k))">
-              <Icon Document="@Icons.Get(tab.Icon)" Size="14px" />
-              <text>@tab.Label</text>
-              @if (CountFor(k) > 0)
-              {
-                <span class="msg-count">@(CountFor(k) > 99 ? "99+" : CountFor(k).ToString())</span>
-              }
-            </AwAUI.UI.Button>
-          }
-        </div>
         <AwAUI.UI.Button class="btn-el btn ghost small msg-readall" title="把所有私信和互动通知标为已读" Disabled="@_readingAll.Value" @onclick="@(() => _ = ReadAllAsync())">
           <Icon Document="@Icons.Get("CheckCheck")" Size="14px" />
           <text>@(_readingAll.Value ? "处理中…" : "全部已读")</text>
@@ -572,21 +558,13 @@
     private sealed record RichLine(List<RichPiece> Pieces);
     private sealed record DraftGlyph(string Text, MessageEmote? Emote, bool Caret);
 
-    private readonly CategoryTab[] _tabs =
-    {
-        new("chat", "聊天列表", "MessageSquare"),
-        new("reply", "回复我的", "MessageCircle"),
-        new("at", "@我的", "AtSign"),
-        new("like", "收到的赞", "Heart"),
-    };
-
-    private readonly State<string> _category = new("chat");
+    private static State<string> _category => AppState.MessageCategory;
     private readonly State<bool> _viewerOpen = new(false);
     private readonly State<int> _viewerIndex = new(0);
     private List<string> _viewerImages = new();
-    private readonly State<MessageUnreadSummary> _unread = new(new MessageUnreadSummary());
+    private static State<MessageUnreadSummary> _unread => AppState.MessageUnread;
     private readonly State<bool> _readingAll = new(false);
-    private readonly State<List<MessageSession>?> _sessions = new((List<MessageSession>?)null);
+    private static State<List<MessageSession>?> _sessions => AppState.MessageSessions;
     private readonly State<List<ChatMessage>?> _messages = new((List<ChatMessage>?)null);
     private readonly State<long> _active = new(0);
     private readonly State<bool> _loadingChat = new(false);
@@ -670,6 +648,7 @@
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
         AppState.MessagesRead += OnMessagesRead;
+        AppState.MessageCategoryRequested += SwitchTab;
         Ctx.Route.Changed += OnRouteChanged;
         _wantTo = Ctx.Route.Current.Value.Long("to");
         if (AppState.Auth.Value.LoggedIn)
@@ -686,6 +665,7 @@
         AppState.AuthChanged -= OnAuthChanged;
         AppState.MessagesRead -= OnMessagesRead;
         Ctx.Route.Changed -= OnRouteChanged;
+        AppState.MessageCategoryRequested -= SwitchTab;
         _cts?.Cancel();
         _draftWatch?.Dispose();
         _draftWatch = null;

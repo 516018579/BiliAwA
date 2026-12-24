@@ -18,55 +18,61 @@ else
 {
   <div class="page dyn-page">
     <div class="dyn-shell">
-      <div class="follow-panel">
-        <div class="fp-head">
-          <span>
-            <Icon Document="@Icons.Get("UserRound")" Size="13px" />
-            <text>我的关注</text>
-          </span>
-          <span class="fp-count">@_follows.Value.Count</span>
-        </div>
-        <div class="fp-search">
-          <Icon Document="@Icons.Get("Search")" Size="12px" />
-          <input value="@_fpQ.Value" placeholder="搜索关注的人"
-                 @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
-          @if (_fpQ.Value.Length > 0)
-          {
-            <AwAUI.UI.Button class="btn-el fp-search-clear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _fpQ.Value = "")">
-              <Icon Document="@Icons.Get("X")" Size="12px" />
-            </AwAUI.UI.Button>
-          }
-        </div>
-        <div class="fp-list">
-          @foreach (var f in ShownFollows)
-          {
-            <AwAUI.UI.Button class="@("btn-el fp-item" + (IsOnly(f) ? " on" : ""))"
-                             title="@(string.IsNullOrEmpty(f.Sign) ? f.Name : f.Sign)"
-                             @onclick="@(() => ToggleOnly(f))">
-              <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
-              <span>
-                <text class="t-b">@f.Name</text>
-                @if (!string.IsNullOrEmpty(f.Sign))
-                {
-                  <text class="t-i">@f.Sign</text>
-                }
-              </span>
-            </AwAUI.UI.Button>
-          }
-          @if (ShownFollows.Count == 0)
-          {
-            <span class="hint" style="padding: 10px 8px">没有匹配的关注</span>
-          }
-          @if (_fpMore.Value)
-          {
-            <AwAUI.UI.Button class="btn-el fp-more" @onclick="@(() => _ = LoadFollowsAsync(_fpPage.Value + 1))">
-              @(_fpBusy.Value ? "加载中…" : "加载更多关注")
-            </AwAUI.UI.Button>
-          }
-        </div>
-      </div>
-
       <div class="dyn-main">
+        <div class="up-strip">
+          <div class="up-strip-head">
+            <div class="up-strip-title">
+              <Icon Document="@Icons.Get("UserRound")" Size="13px" />
+              <text>我的关注</text>
+              <span class="up-strip-count">@_ups.Value.Count</span>
+            </div>
+            <div class="fp-search up-search">
+              <Icon Document="@Icons.Get("Search")" Size="12px" />
+              <input value="@_fpQ.Value" placeholder="搜索关注的人"
+                     @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
+              @if (_fpQ.Value.Length > 0)
+              {
+                <AwAUI.UI.Button class="btn-el fp-search-clear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _fpQ.Value = "")">
+                  <Icon Document="@Icons.Get("X")" Size="12px" />
+                </AwAUI.UI.Button>
+              }
+            </div>
+          </div>
+          <div class="up-strip-row">
+            <AwAUI.UI.Button class="btn-el up-strip-arrow prev" title="向左" aria-label="向左滚动关注列表" @onclick="@(() => ScrollUps(-1))">
+              <Icon Document="@Icons.Get("ChevronLeft")" Size="15px" />
+            </AwAUI.UI.Button>
+            <div class="up-strip-scroll" @ref="_upScroll" @onscroll="OnUpStripScroll">
+              <div class="up-strip-track">
+                @if (_fpQ.Value.Trim().Length == 0)
+                {
+                  <AwAUI.UI.Button class="@("btn-el up-item" + (_only.Value == null ? " on" : ""))" @onclick="@(() => SelectOnly(null))">
+                    <span class="up-face all"><Icon Document="@Icons.Get("Sparkles")" Size="18px" /></span>
+                    <span class="up-name">全部动态</span>
+                  </AwAUI.UI.Button>
+                }
+                @foreach (var u0 in ShownUps)
+                {
+                  var u = u0;
+                  <AwAUI.UI.Button class="@("btn-el up-item" + (IsOnly(u) ? " on" : ""))" @key="@($"up-{u.Mid}")"
+                                   title="@u.Uname" @onclick="@(() => ToggleUp(u))">
+                    <span class="@("up-face" + (u.HasUpdate ? " has-update" : ""))">
+                      <img src="@Fmt.Face(u.Face)" alt="" loading="lazy" />
+                    </span>
+                    <span class="up-name" title="@u.Uname">@u.Uname</span>
+                  </AwAUI.UI.Button>
+                }
+              </div>
+            </div>
+            <AwAUI.UI.Button class="btn-el up-strip-arrow next" title="向右" aria-label="向右滚动关注列表" @onclick="@(() => ScrollUps(1))">
+              <Icon Document="@Icons.Get("ChevronRight")" Size="15px" />
+            </AwAUI.UI.Button>
+          </div>
+          @if (_fpQ.Value.Trim().Length > 0 && ShownUps.Count == 0)
+          {
+            <span class="hint up-strip-empty">没有匹配的关注</span>
+          }
+        </div>
         @if (_only.Value != null)
         {
           var only = _only.Value!;
@@ -196,10 +202,10 @@ else
     // Each window has its own route history and fullscreen state; components inherit theirs.
     private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
 
-    private readonly State<List<Following>> _follows = new(new List<Following>());
-    private readonly State<int> _fpPage = new(0);
-    private readonly State<bool> _fpMore = new(false);
-    private readonly State<bool> _fpBusy = new(false);
+    private readonly State<List<DynamicUp>> _ups = new(new List<DynamicUp>());
+    private readonly State<bool> _upMore = new(false);
+    private readonly State<bool> _upBusy = new(false);
+    private readonly Ref<Element> _upScroll = new();
     private readonly State<string> _fpQ = new("");
 
     private readonly State<List<DynamicItem>> _items = new(new List<DynamicItem>());
@@ -234,13 +240,13 @@ else
         }
     }
 
-    private List<Following> ShownFollows
+    private List<DynamicUp> ShownUps
     {
         get
         {
             var kw = _fpQ.Value.Trim().ToLowerInvariant();
-            if (kw.Length == 0) return _follows.Value;
-            return _follows.Value.Where(f => PinyinSearch.Matches(f.Name, kw)).ToList();
+            if (kw.Length == 0) return _ups.Value;
+            return _ups.Value.Where(u => PinyinSearch.Matches(u.Uname, kw)).ToList();
         }
     }
 
@@ -270,7 +276,8 @@ else
             _started = false;
             _offset = "";
             _items.Value = new List<DynamicItem>();
-            _follows.Value = new List<Following>();
+            _ups.Value = new List<DynamicUp>();
+            _upMore.Value = false;
             _hasMore.Value = true;
             _only.Value = null;
             _live.Value = null;
@@ -284,23 +291,30 @@ else
     {
         if (_started || !AppState.Auth.Value.LoggedIn) return;
         _started = true;
-        await LoadFollowsAsync(1);
+        await LoadPortalAsync(false);
         await ResetAsync();
     }
 
-    private async Task LoadFollowsAsync(int page)
+    private async Task LoadPortalAsync(bool more)
     {
-        if (_fpBusy.Value) return;
-        _fpBusy.Value = true;
+        if (_upBusy.Value || (more && !_upMore.Value)) return;
+        _upBusy.Value = true;
         try
         {
             var ct = _cts?.Token ?? CancellationToken.None;
-            var res = await BiliAwA.Core.AppServices.Bili.Followings(page, ct);
-            var list = page <= 1 ? new List<Following>() : new List<Following>(_follows.Value);
-            list.AddRange(res.Items);
-            _follows.Value = list;
-            _fpPage.Value = page;
-            _fpMore.Value = res.HasMore && res.Items.Count > 0;
+            var res = await BiliAwA.Core.AppServices.Bili.DynamicPortal(more, ct);
+            var list = more ? new List<DynamicUp>(_ups.Value) : new List<DynamicUp>();
+            if (more)
+            {
+                var seen = new HashSet<long>(list.Select(x => x.Mid));
+                list.AddRange(res.UpList.Where(x => seen.Add(x.Mid)));
+            }
+            else
+            {
+                list.AddRange(res.UpList);
+            }
+            _ups.Value = list;
+            _upMore.Value = res.UpListMore && res.UpList.Count > 0;
         }
         catch (OperationCanceledException)
         {
@@ -308,12 +322,26 @@ else
         }
         catch
         {
-            _fpMore.Value = false;
+            if (!more) _upMore.Value = false;
         }
         finally
         {
-            _fpBusy.Value = false;
+            _upBusy.Value = false;
         }
+    }
+
+    private void OnUpStripScroll(ScrollEvent e)
+    {
+        if (e.Controller is not { } ctl) return;
+        if (ctl.MaxOffset.X - ctl.OffsetX <= 160) _ = LoadPortalAsync(true);
+    }
+
+    private void ScrollUps(int direction)
+    {
+        if (_upScroll.Current?.ScrollController is not { } ctl) return;
+        var step = Math.Max(240, ctl.ViewportSize.Width * 0.7);
+        var x = Math.Clamp(ctl.OffsetX + direction * step, 0, Math.Max(0, ctl.MaxOffset.X));
+        ctl.JumpTo(x, 0);
     }
 
     private async Task ResetAsync()
@@ -389,10 +417,13 @@ else
         if (_listRef.Current?.ScrollController is { ScrollAnchoring: true } ctl) ctl.ScrollAnchoring = false;
     }
 
-    private void ToggleOnly(Following f)
+    private void ToggleUp(DynamicUp u)
     {
-        SelectOnly(IsOnly(f) ? null : f);
+        if (IsOnly(u)) SelectOnly(null);
+        else SelectOnly(new Following { Mid = u.Mid, Name = u.Uname, Face = u.Face });
     }
+
+    private bool IsOnly(DynamicUp u) => _only.Value != null && _only.Value.Mid == u.Mid;
 
     private void Retry()
     {
@@ -408,15 +439,13 @@ else
         _ = ResetAsync();
     }
 
-    private bool IsOnly(Following f) => _only.Value != null && _only.Value.Mid == f.Mid;
-
     private async Task RefreshAsync()
     {
         if (_refreshing || !AppState.Auth.Value.LoggedIn) return;
         _refreshing = true;
         try
         {
-            await LoadFollowsAsync(1);
+            await LoadPortalAsync(false);
             await ResetAsync();
         }
         finally

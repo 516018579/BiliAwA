@@ -25,6 +25,16 @@
           <text class="t-p">@m.Text</text>
         </div>
       }
+      else if (m.Kind == "warning")
+      {
+        <div class="sc sc-warning" @key="line.Key" role="alert">
+          <div class="sc-head">
+            <Icon Document="@Icons.Get("Info")" Size="14px" />
+            <text class="t-b">@(m.Uname.Length > 0 ? m.Uname : "超管警告")</text>
+          </div>
+          <text class="t-p">@m.Text</text>
+        </div>
+      }
       else
       {
         <div class="chat-line" @key="line.Key">

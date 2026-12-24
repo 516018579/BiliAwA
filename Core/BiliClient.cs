@@ -733,6 +733,16 @@ public partial class BiliClient : IDisposable
             .ConfigureAwait(false);
     }
 
+    public async Task DeleteWatchLaterAsync(long aid, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (aid <= 0) throw new BiliException(-400, "视频标识无效");
+        await PostFormAsync("https://api.bilibili.com/x/v2/history/toview/del",
+            new Dictionary<string, string> { ["aid"] = aid.ToString(), ["csrf"] = csrf }, RefererMain, ct)
+            .ConfigureAwait(false);
+    }
+
     public async Task DeleteHistoryAsync(string kid, CancellationToken ct = default)
     {
         var csrf = CookieValue("bili_jct");

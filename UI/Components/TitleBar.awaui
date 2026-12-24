@@ -37,6 +37,26 @@
           }
         </div>
       }
+      @if (Ctx.Route.Current.Value.Name == "messages" && AppState.Auth.Value.LoggedIn)
+      {
+        <div class="seg mine-tabs" data-window-region="client">
+          @foreach (var (key, label, icon) in MessageTabs)
+          {
+            var count = MessageCount(key);
+            <AwAUI.UI.Button class="@("btn-el mine-tab msg-tab" + (AppState.MessageCategory.Value == key ? " on" : ""))"
+                             title="@label" aria-label="@label" @key="key"
+                             data-window-region="client"
+                             @onclick="@(() => AppState.RequestMessageCategory(key))">
+              <Icon Document="@Icons.Get(icon)" Size="13px" />
+              <span class="mine-tab-label">@label</span>
+              @if (count > 0)
+              {
+                <span class="mine-tab-count">@(count > 99 ? "99+" : count.ToString())</span>
+              }
+            </AwAUI.UI.Button>
+          }
+        </div>
+      }
       @if (Ctx.Route.Current.Value.Name == "mine" && AppState.Auth.Value.LoggedIn)
       {
         <div class="seg mine-tabs" data-window-region="client">
@@ -271,6 +291,23 @@
         ("history", "历史记录", "History"),
         ("later", "稍后再看", "Clock"),
         ("fav", "收藏", "Star"),
+    };
+
+    private static readonly (string Key, string Label, string Icon)[] MessageTabs =
+    {
+        ("chat", "聊天列表", "MessageSquare"),
+        ("reply", "回复我的", "MessageCircle"),
+        ("at", "@我的", "AtSign"),
+        ("like", "收到的赞", "Heart"),
+    };
+
+    private static long MessageCount(string key) => key switch
+    {
+        "chat" => AppState.MessageSessions.Value?.Sum(s => s.Unread) ?? 0,
+        "reply" => AppState.MessageUnread.Value.Reply,
+        "at" => AppState.MessageUnread.Value.At,
+        "like" => AppState.MessageUnread.Value.Like,
+        _ => 0,
     };
 
     // Built at field-init time: OnMount assignments do not trigger a render, and the

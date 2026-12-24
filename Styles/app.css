@@ -1897,6 +1897,21 @@ img {
   min-height: 1px;
 }
 
+/* Home feeds swap between "正在加载更多", "已经到底啦" and an idle sentinel as
+   pages arrive. Reserve one constant height so the content extent (and therefore
+   the scrollbar thumb) does not jump on every load-more cycle. */
+.list-tail.home-tail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+}
+
+.home-tail .loading-tail,
+.home-tail .end-tail {
+  padding: 0;
+}
+
 .loading-tail,
 .end-tail {
   display: flex;
@@ -2900,6 +2915,18 @@ img {
   gap: 4px;
 }
 
+.c-foot-reply {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.c-foot-reply:hover {
+  color: var(--accent);
+}
+
 .more-comments {
   margin: 16px auto 0;
   display: flex;
@@ -3124,6 +3151,39 @@ img {
   line-height: 1.55;
   color: var(--text);
   word-break: break-word;
+}
+
+/* 超管警告：同样的醒目留言卡片，但用红色强调。 */
+.sc.sc-warning {
+  background: linear-gradient(150deg, rgba(255, 64, 82, 0.32), rgba(255, 64, 82, 0.08) 72%);
+  border-color: rgba(255, 88, 100, 0.66);
+  box-shadow: 0 0 0 1px rgba(255, 88, 100, 0.16), 0 10px 24px -14px rgba(255, 50, 64, 0.75);
+}
+
+.sc-warning .sc-head {
+  color: #ffd3d8;
+}
+
+.sc-warning .sc-head .t-b,
+.sc-warning .sc-head svg {
+  color: #ff7a86;
+}
+
+.sc-warning .t-p {
+  color: #ffe6e8;
+}
+
+.theme-light .sc-warning .sc-head {
+  color: #7a1d28;
+}
+
+.theme-light .sc-warning .sc-head .t-b,
+.theme-light .sc-warning .sc-head svg {
+  color: #c41d34;
+}
+
+.theme-light .sc-warning .t-p {
+  color: #7a1220;
 }
 
 .chat-jump {
@@ -5024,11 +5084,11 @@ img {
 }
 
 .me-toolbar-solo {
-  justify-content: center;
+  justify-content: flex-end;
 }
 
 .me-toolbar-solo .me-search {
-  margin: 0 auto;
+  margin: 0 0 0 auto;
 }
 
 .me-toolbar .seg .btn-el {
@@ -10109,3 +10169,264 @@ div.confirm-delete .btn.danger:hover {
   vertical-align: -10px;
 }
 
+/* ---------- dynamic page: official-style "我的关注" avatar strip ---------- */
+
+/* The follow list now lives at the top of the feed like the official dynamic
+   page, so the shell has just two columns (feed + followed live rooms). */
+.dyn-page .dyn-shell {
+  grid-template-columns: minmax(0, 1fr) 268px;
+}
+
+.up-strip {
+  flex: none;
+  margin-bottom: 12px;
+  padding: 10px 10px 8px;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.up-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.up-strip-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--text-2);
+}
+
+.up-strip-count {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.up-search {
+  flex: 1 1 auto;
+  max-width: 240px;
+  margin: 0 0 0 auto;
+  padding: 6px 9px;
+}
+
+.up-strip-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+.up-strip-arrow {
+  flex: none;
+  width: 24px;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  color: var(--text-3);
+  background: transparent;
+}
+
+.up-strip-arrow:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+/* Horizontal strip: a pure horizontal scroller, so it opts out of the overlay
+   vertical scrollbar and is paged by its arrow buttons / trackpad.
+   `overflow-x: auto` is still AwAUI's native scroller. */
+.up-strip-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+}
+
+.up-strip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.up-strip-track {
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  padding: 2px;
+}
+
+.up-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 68px;
+  padding: 4px 2px;
+  border-radius: 12px;
+  flex: none;
+  color: var(--text-2);
+  transition: background 0.16s var(--ease);
+}
+
+.up-item:hover {
+  background: var(--panel-2);
+}
+
+.up-item.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.up-face {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  padding: 2px;
+  background: var(--panel-3);
+  display: grid;
+  align-items: center;
+  justify-content: center;
+}
+
+.up-face img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.up-face.all {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-glow);
+}
+
+/* Blue "new dynamic" dot, like the official up-list `has_update` marker. */
+.up-face.has-update::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+}
+
+.up-item.on .up-face {
+  box-shadow: 0 0 0 2px var(--accent);
+  padding: 1px;
+}
+
+.up-name {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.up-item.on .up-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.up-strip-empty {
+  display: block;
+  padding: 6px 4px 2px;
+}
+
+.dyn-main .dyn-list {
+  flex: 1 1 0;
+  height: auto;
+}
+
+@media (max-width: 1200px) {
+  .dyn-page .dyn-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- live room: anchor offline notice ---------- */
+
+.player.player-offline {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.live-offline-cover {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.38;
+  filter: blur(2px);
+  transform: scale(1.03);
+}
+
+.live-offline-shade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(180deg, rgba(8, 9, 14, 0.35), rgba(8, 9, 14, 0.8));
+}
+
+.live-offline-body {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  text-align: center;
+}
+
+.live-offline-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-glow);
+}
+
+.live-offline-body .t-h2 {
+  margin: 0;
+  color: var(--text);
+}
+
+.live-offline-body .t-p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.live-offline-body .btn-el {
+  margin-top: 4px;
+}
