@@ -2816,7 +2816,7 @@ img {
 
 .comment-message { white-space: pre-wrap; }
 .comment-message.comment-clamp { overflow: hidden; }
-.comment-pin-clip { overflow: hidden; }
+.comment-pin-clip { overflow: hidden; overflow: clip; }
 
 /* Uploader-pinned comment: official-style badge and expand/collapse row. */
 .cm-pin {
@@ -3939,6 +3939,12 @@ img {
   color: var(--text-3);
   font-style: italic;
 }
+
+/* Forwarded text now reuses DynamicText's animated 全文/收起 clip. Keep its
+   typography compact inside the nested repost card. */
+.dyn-repost .dyn-text-clip { margin: 0 0 8px; }
+.dyn-repost .dyn-text { font-size: 13.5px; line-height: 1.7; }
+.dyn-repost .dyn-more-text { margin: 0 0 6px 2px; font-size: 13px; }
 
 .dyn-images.small {
   grid-template-columns: repeat(3, minmax(0, 108px));
@@ -5463,7 +5469,9 @@ img {
   min-width: 0;
 }
 
-.cvh-clip { overflow: hidden; }
+/* overflow:clip keeps the collapsed title block from becoming a wheel-scroll
+   container; overflow:hidden alone still lets the inner content scroll. */
+.cvh-clip { overflow: hidden; overflow: clip; }
 .cvh-content { min-width: 0; }
 .cvh.cvh-collapsed .cvh-clip { height: 23px; }
 
@@ -6936,6 +6944,7 @@ img {
 
 .cm-replies-clip {
   overflow: hidden;
+  overflow: clip;
 }
 
 .cm-replies-inner {
@@ -10059,3 +10068,44 @@ div.confirm-delete .btn.danger:hover {
 .dyn-reserve.ended .dyn-reserve-btn {
   opacity: 0.6;
 }
+
+/* ---------- video comment replies & inline emoji ---------- */
+
+/* Comments use the same nested reply rows as the dynamic comment drawer. */
+.comment-replies {
+  margin-top: 3px;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  gap: 0;
+}
+.comment-replies .cm-replies-inner { gap: 2px; }
+.comment-replies .cm-row.nested { padding: 5px 0; }
+.comment-reply-toggle {
+  align-self: flex-start;
+  padding: 3px 2px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.comment-reply-toggle:hover { color: var(--accent); }
+.comment-reply-more { font-size: 13px; }
+
+/* The generic `.comment img` avatar rule also matches inline emoji; restore the
+   natural inline size for the shared rich-text renderer. */
+.comment .comment-message .cm-emote {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  object-fit: contain;
+  vertical-align: -5px;
+  margin: 0 1px;
+  border: 0;
+  background: transparent;
+}
+.comment .comment-message .cm-emote.big {
+  width: 40px;
+  height: 40px;
+  vertical-align: -10px;
+}
+

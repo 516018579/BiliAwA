@@ -239,7 +239,7 @@
           {
             var v = v0;
             var titleParts = HighlightParts(v.Title, 30);
-            <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+            <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@((PointerEvent e) => OpenCard(e, v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
               <span class="vt-cover">
                 @if (v.Cover.Length > 0)
                 {
@@ -440,7 +440,7 @@
         {
           var v = v0;
           var titleParts = HighlightParts(v.Title, 30);
-          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@((PointerEvent e) => OpenCard(e, v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
@@ -529,7 +529,7 @@
         {
           var v = v0;
           var titleParts = HighlightParts(v.Title, 30);
-          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@((PointerEvent e) => OpenCard(e, v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
@@ -627,7 +627,7 @@
         {
           var v = v0;
           var titleParts = HighlightParts(v.Title, 30);
-          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@(() => OpenCard(v))">
+          <AwAUI.UI.Button class="btn-el srch-vtile" @onclick="@((PointerEvent e) => OpenCard(e, v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
@@ -1202,8 +1202,14 @@
         BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
     }
 
-    private void OpenCard(VideoCard v)
+    private void OpenCard(PointerEvent e, VideoCard v)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        if (v.Kind == "live" && v.RoomId > 0 && e.Button == AwAUI.Platform.PointerButtons.Right)
+        {
+            LiveLinks.RightClick(e, v.RoomId);
+            return;
+        }
         if (v.Kind == "live" && v.RoomId > 0)
         {
             Ctx.Route.Navigate("/live/" + v.RoomId);

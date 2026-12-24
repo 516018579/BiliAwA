@@ -105,7 +105,7 @@
                     {
                         @if (_detail.Value is { } c1)
                         {
-                            <CommentList Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
+                            <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
                         }
                     }
                 </div>
@@ -159,7 +159,7 @@ else
             }
             @if (_detail.Value is { } c2)
             {
-                <CommentList Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
+                <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" />
             }
         </div>
         <div class="video-side">

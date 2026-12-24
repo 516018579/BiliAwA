@@ -488,8 +488,9 @@
         if (MotionRequested) _motion.Leave();
     }
 
-    private void PressMotion()
+    private void PressMotion(PointerEvent e)
     {
+        if (K == "live" && LiveLinks.RightClick(e, Card.RoomId)) return;
         if (MotionActive) _motion.Press();
     }
 
@@ -562,8 +563,9 @@
     private string CoverStyle => "width: 117px; height: 74px; border-radius: 6px; background-color: var(--panel-3); background-size: cover; background-position: center;"
         + (Card.Cover.Length == 0 ? "" : $" background-image: url({Fmt.Img(Card.Cover, 320)});");
 
-    private void Open()
+    private void Open(PointerEvent e)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         if (K == "live")
         {
             if (Card.RoomId > 0) Ctx.Route.Navigate($"/live/{Card.RoomId}");

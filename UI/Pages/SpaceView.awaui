@@ -392,7 +392,7 @@ else
 
             @if (d.Live is { } live)
             {
-              <div class="dyv dyn-live-card" @onclick="@(() => OpenLiveRoom(live.RoomId))">
+              <div class="dyv dyn-live-card" @onclick="@(() => OpenLiveRoom(live.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, live.RoomId))">
                 <span class="dyv-cover">
                   <img src="@Fmt.Img(live.Cover, 480)" alt="" />
                   <span class="@("dyn-live-badge" + (live.LiveStatus == 0 ? " off" : ""))">@(live.LiveStatus == 0 ? "未开播" : "直播中")</span>
@@ -443,20 +443,7 @@ else
                 </div>
                 @if (orig.Text.Length > 0)
                 {
-                  <div class="t-p dyn-repost-text">
-                    @for (var i = 0; i < TextPieces(orig.Text, orig.Emotes).Count; i++)
-                    {
-                      var piece = TextPieces(orig.Text, orig.Emotes)[i];
-                      if (piece.Emote is { } em)
-                      {
-                        <img @key="@($"emote-{i}")" class="@("dyn-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" />
-                      }
-                      else
-                      {
-                        <span @key="@($"text-{i}")" class="dyn-chunk">@piece.Text</span>
-                      }
-                    }
-                  </div>
+                  <DynamicText Text="@orig.Text" Emotes="@orig.Emotes" Paragraph="@true" Expanded="@IsExpanded(d.Id + ":orig")" OnToggle="@(() => ToggleExpanded(d.Id + ":orig"))" />
                 }
                 @if (orig.Images is { Count: > 0 } origImages)
                 {
@@ -478,7 +465,7 @@ else
                 }
                 @if (orig.Live is { } origLive)
                 {
-                  <div class="dyn-repost-live" @onclick="@(() => OpenLiveRoom(origLive.RoomId))">
+                  <div class="dyn-repost-live" @onclick="@(() => OpenLiveRoom(origLive.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, origLive.RoomId))">
                     <img src="@Fmt.Img(origLive.Cover, 320)" alt="" />
                     <div class="dyn-repost-live-meta">
                       <div class="dyn-repost-live-title" title="@origLive.Title">@origLive.Title</div>
@@ -1081,6 +1068,7 @@ else
 
     private void OpenLiveRoom(long roomId)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
     }
 

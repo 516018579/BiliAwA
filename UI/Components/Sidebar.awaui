@@ -108,7 +108,13 @@
         _ => Ctx.Route.Current.Value.Name == key,
     };
 
-    private void Go(string to) => Ctx.Route.Navigate(to);
+    private void Go(string to)
+    {
+        Ctx.Route.Navigate(to);
+        // Entering the dynamic page from the menu always refreshes the timeline; the page
+        // itself stays mounted between routes so returning to it otherwise reuses stale data.
+        if (to == "/dynamic") AppState.RequestDynamicRefresh();
+    }
 
     private void ToggleTheme(PointerEvent e)
     {

@@ -37,6 +37,9 @@ public static class AppState
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;
+    /// <summary>Raised when the sidebar's 动态 entry is clicked: re-enter the page with fresh data.</summary>
+    public static event Action? DynamicRefreshRequested;
+    public static void RequestDynamicRefresh() => DynamicRefreshRequested?.Invoke();
     /// <summary>Raised on the UI thread after the shell scrolls (legacy video page layout).</summary>
     public static event Action<double, double>? MainScrolled;
     public static void NotifyMainScrolled(double offset, double maxOffset) => MainScrolled?.Invoke(offset, maxOffset);

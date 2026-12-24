@@ -24,7 +24,7 @@
         @foreach (var f in _follows.Value!)
         {
           var item = f;
-          <AwAUI.UI.Button class="btn-el live-follow" @key="@($"{item.Uid}")" title="@($"{item.Uname} · {item.Title}")" @onclick="@(() => OpenRoom(item.RoomId))">
+          <AwAUI.UI.Button class="btn-el live-follow" @key="@($"{item.Uid}")" title="@($"{item.Uname} · {item.Title}")" @onclick="@((PointerEvent e) => OpenRoom(e, item.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, item.RoomId))">
             <span class="ring">
               <img src="@Fmt.Face(item.Face)" alt="" />
             </span>
@@ -221,8 +221,14 @@
         Load();
     }
 
-    private void OpenRoom(long roomId)
+    private void OpenRoom(PointerEvent e, long roomId)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        if (roomId > 0 && e.Button == AwAUI.Platform.PointerButtons.Right)
+        {
+            LiveLinks.RightClick(e, roomId);
+            return;
+        }
         if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
     }
 }

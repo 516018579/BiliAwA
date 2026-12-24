@@ -224,6 +224,8 @@ public sealed class Comment
     public int MaxLine { get; set; } = 6;
     /// <summary>Highlighted URL substitutions returned in content.jump_url (key = raw URL).</summary>
     public Dictionary<string, CommentJumpLink> JumpLinks { get; set; } = new(StringComparer.Ordinal);
+    /// <summary>Inline emoji returned in content.emote: bracketed token -> image.</summary>
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class CommentJumpLink

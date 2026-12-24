@@ -1,0 +1,88 @@
+<div class="@TextClass">
+    @for (var i = 0; i < Pieces.Count; i++)
+    {
+        var piece = Pieces[i];
+        if (piece.Emote is { } em)
+        {
+            <img @key="@($"emote-{i}")" class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+        }
+        else if (piece.Href is { Length: > 0 } href)
+        {
+            var jump = JumpLinks.TryGetValue(href, out var found) ? found : null;
+            if (jump is not null)
+            {
+                @if (!string.IsNullOrEmpty(jump.PrefixIcon))
+                {
+                    <img @key="@($"link-icon-{i}")" class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                }
+                <span @key="@($"link-{i}")" class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
+            }
+            else
+            {
+                <span @key="@($"link-{i}")" class="cm-link cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@piece.Text</span>
+            }
+        }
+        else
+        {
+            <span @key="@($"text-{i}")" class="cm-chunk">@piece.Text</span>
+        }
+    }
+</div>
+
+@code {
+    public string Text { get; set; } = "";
+    public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, CommentJumpLink> JumpLinks { get; set; } = new(StringComparer.Ordinal);
+    public string TextClass { get; set; } = "";
+
+    private sealed record Piece(string Text, MessageEmote? Emote = null, string? Href = null);
+
+    private List<Piece> Pieces
+    {
+        get
+        {
+            var pieces = new List<Piece>();
+            var text = Text ?? "";
+            if (text.Length == 0) return pieces;
+            var tokens = Emotes
+                .Where(kv => kv.Key.Length > 0 && kv.Value is { IsText: false, Url.Length: > 0 })
+                .OrderByDescending(kv => kv.Key.Length)
+                .ToList();
+            var pos = 0;
+            while (pos < text.Length && tokens.Count > 0)
+            {
+                string? hit = null;
+                MessageEmote? hitEmote = null;
+                var at = int.MaxValue;
+                foreach (var kv in tokens)
+                {
+                    var idx = text.IndexOf(kv.Key, pos, StringComparison.Ordinal);
+                    if (idx < 0 || idx > at) continue;
+                    if (idx == at && hit is not null && kv.Key.Length <= hit.Length) continue;
+                    at = idx;
+                    hit = kv.Key;
+                    hitEmote = kv.Value;
+                }
+                if (hit is null || hitEmote is null) break;
+                if (at > pos) AddTextPieces(pieces, text[pos..at]);
+                pieces.Add(new Piece(hit, hitEmote));
+                pos = at + hit.Length;
+            }
+            if (pos < text.Length) AddTextPieces(pieces, text[pos..]);
+            return pieces;
+        }
+    }
+
+    private static void AddTextPieces(List<Piece> pieces, string chunk)
+    {
+        if (chunk.Length == 0) return;
+        foreach (var seg in MessageLinks.Split(chunk))
+        {
+            pieces.Add(seg.Href is { Length: > 0 } href
+                ? new Piece(seg.Text, null, href)
+                : new Piece(seg.Text));
+        }
+    }
+
+    private void OpenUrl(string url) => BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+}

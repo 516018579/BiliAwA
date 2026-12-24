@@ -143,7 +143,7 @@
     protected override void OnUnmount()
     {
         WebViewCache.Stop();
-        if (ReferenceEquals(_windowCtx, WindowContext.Main)) DetachedWindows.CloseIfAny();
+        if (ReferenceEquals(_windowCtx, WindowContext.Main)) DetachedWindows.CloseAll();
         ScrollMotion.Cancel();
         _restoreTimer?.Dispose();
         _restoreTimer = null;
@@ -179,7 +179,11 @@
     {
         ScrollMotion.Cancel();
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
-        if (Ctx.PlayerTheater.Value)
+        var next = Ctx.Route.Current.Value;
+        // A detached live window is reused when another live room is opened. Keep its
+        // theater layout across that room switch instead of falling back to the stage.
+        var keepTheater = IsLiveRoom(_route.Value) && IsLiveRoom(next);
+        if (Ctx.PlayerTheater.Value && !keepTheater)
         {
             Ctx.SetPlayerTheater(false);
             Ctx.Player.SetTheater(false);
@@ -188,7 +192,6 @@
         {
             _scroll[_lastKey] = ctl.OffsetY;
         }
-        var next = Ctx.Route.Current.Value;
         _route.Value = next;
         _popup = next.Get("popup") == "1";
         _lastKey = next.Hash;
@@ -266,6 +269,9 @@
 
     private static bool IsPlayerRoute(Route route) =>
         route.Name == "video" || (route.Name == "live" && route.Part(1) is not null);
+
+    private static bool IsLiveRoom(Route route) =>
+        route.Name == "live" && route.Part(1) is not null;
 
     private void OnFullscreenWindowStateChanged(AwAUI.UI.Window window)
     {

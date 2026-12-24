@@ -58,7 +58,7 @@
   @if (Item.Video != null)
   {
     var v = Item.Video;
-    <div class="dyv" @onclick="@(() => OpenVideo())">
+    <div class="dyv" @onclick="@(() => OpenVideo())" @onpointerdown="OnVideoPointerDown">
       <span class="dyv-cover">
         <img src="@Fmt.Img(v.Cover, 480)" alt="" loading="lazy" />
         <span class="dyv-play">
@@ -83,7 +83,7 @@
   @if (Item.Live != null)
   {
     var live = Item.Live;
-    <div class="dyv dyn-live-card" @onclick="@(() => OpenLive(live.RoomId))">
+    <div class="dyv dyn-live-card" @onclick="@(() => OpenLive(live.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, live.RoomId))">
       <span class="dyv-cover">
         <img src="@Fmt.Img(live.Cover, 480)" alt="" />
         <span class="@("dyn-live-badge" + (live.LiveStatus == 0 ? " off" : ""))">@(live.LiveStatus == 0 ? "未开播" : "直播中")</span>
@@ -136,20 +136,7 @@
       </div>
       @if (!string.IsNullOrEmpty(o.Text))
       {
-        <div class="dyn-repost-text">
-          @for (var i = 0; i < TextPieces(o.Text, o.Emotes).Count; i++)
-          {
-            var piece = TextPieces(o.Text, o.Emotes)[i];
-            if (piece.Emote is { } em)
-            {
-              <img @key="@($"emote-{i}")" class="@("dyn-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" />
-            }
-            else
-            {
-              <span @key="@($"text-{i}")" class="dyn-chunk">@piece.Text</span>
-            }
-          }
-        </div>
+        <DynamicText Text="@o.Text" Emotes="@o.Emotes" Expanded="@OrigExpanded" OnToggle="@(() => ToggleOrigExpanded())" Paragraph="@true" />
       }
       @if (o.Images.Count > 0)
       {
@@ -167,7 +154,7 @@
       @if (o.Video != null)
       {
         var ov = o.Video;
-        <div class="dyn-repost-video" @onclick="@(() => OpenOrigVideo())">
+        <div class="dyn-repost-video" @onclick="@(() => OpenOrigVideo())" @onpointerdown="OnOrigVideoPointerDown">
           <img src="@Fmt.Img(ov.Cover, 320)" alt="" loading="lazy" />
           <span>@ov.Title</span>
         </div>
@@ -175,7 +162,7 @@
       @if (o.Live != null)
       {
         var ol = o.Live;
-        <div class="dyn-repost-live" @onclick="@(() => OpenLive(ol.RoomId))">
+        <div class="dyn-repost-live" @onclick="@(() => OpenLive(ol.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, ol.RoomId))">
           <img src="@Fmt.Img(ol.Cover, 320)" alt="" />
           <div class="dyn-repost-live-meta">
             <div class="dyn-repost-live-title" title="@ol.Title">@ol.Title</div>
@@ -307,6 +294,7 @@
     private readonly State<NumState?> _forward = new((NumState?)null);
     private readonly State<NumState?> _comment = new((NumState?)null);
     private readonly State<string> _expandedId = new("");
+    private readonly State<string> _expandedOrigId = new("");
     private readonly State<bool> _repostOpen = new(false);
     private readonly State<string> _repostText = new("");
     private readonly State<bool> _repostBusy = new(false);
@@ -324,6 +312,8 @@
     private long Comments => _comment.Value is { } c && c.Id == Item.Id ? c.Value : Item.Comment;
 
     private bool Expanded => _expandedId.Value == Item.Id && Item.Id.Length > 0;
+
+    private bool OrigExpanded => _expandedOrigId.Value == Item.Id && Item.Id.Length > 0;
 
     private List<string> ShownImages => Item.Images.Take(9).ToList();
 
@@ -360,8 +350,14 @@
         _expandedId.Value = Expanded ? "" : Item.Id;
     }
 
+    private void ToggleOrigExpanded()
+    {
+        _expandedOrigId.Value = OrigExpanded ? "" : Item.Id;
+    }
+
     private void OpenVideo()
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         var v = Item.Video;
         if (v == null) return;
         if (v.Kind == "live")
@@ -375,7 +371,14 @@
 
     private void OpenLive(long roomId)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         if (roomId > 0) Ctx.Route.Navigate($"/live/{roomId}");
+    }
+
+    private void OnVideoPointerDown(PointerEvent e)
+    {
+        var v = Item.Video;
+        if (v != null && v.Kind == "live") LiveLinks.RightClick(e, v.RoomId);
     }
 
     private static string LiveMeta(DynamicLive live)
@@ -425,6 +428,7 @@
 
     private void OpenOrigVideo()
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         var v = Item.Orig?.Video;
         if (v == null) return;
         if (v.Kind == "live")
@@ -434,6 +438,12 @@
         }
         if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
         else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");
+    }
+
+    private void OnOrigVideoPointerDown(PointerEvent e)
+    {
+        var v = Item.Orig?.Video;
+        if (v != null && v.Kind == "live") LiveLinks.RightClick(e, v.RoomId);
     }
 
     private void OpenBlocked()

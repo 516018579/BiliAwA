@@ -907,22 +907,34 @@ public partial class BiliClient
         foreach (var r in data.Arr("replies"))
         {
             var e = (JsonElement?)r;
+            var content = e.Prop("content");
             var control = e.Prop("reply_control");
             var maxLine = control.Int("max_line");
-            if (maxLine <= 0) maxLine = e.Prop("content").Int("max_line");
-            result.Items.Add(new Comment
+            if (maxLine <= 0) maxLine = content.Int("max_line");
+            var comment = new Comment
             {
                 Rpid = e.Long("rpid"),
                 Uname = e.Prop("member").Str("uname"),
                 Face = J.AbsUrl(e.Prop("member").Str("avatar")),
-                Message = e.Prop("content").Str("message"),
+                Message = content.Str("message"),
                 Like = e.Long("like"),
                 Ctime = e.Long("ctime"),
                 Count = e.Long("rcount"),
                 IsPinned = control.Bool("is_up_top") || control.Bool("is_top"),
                 MaxLine = maxLine > 0 ? maxLine : 6,
-                JumpLinks = J.JumpLinks(e.Prop("content")),
-            });
+                JumpLinks = J.JumpLinks(content),
+            };
+            if (content.Prop("emote") is { ValueKind: JsonValueKind.Object } rawEmotes)
+            {
+                foreach (var entry in rawEmotes.EnumerateObject())
+                {
+                    var emote = ParseMessageEmote(entry.Value);
+                    if (emote is null) continue;
+                    var token = entry.Name.Length > 0 ? entry.Name : emote.Text;
+                    comment.Emotes.TryAdd(token, emote);
+                }
+            }
+            result.Items.Add(comment);
         }
         var count = data.Prop("page").Long("count");
         result.HasMore = page * 20L < count;

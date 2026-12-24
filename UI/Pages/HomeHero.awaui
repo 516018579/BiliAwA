@@ -2,7 +2,7 @@
   @if (Items.Count > 0)
   {
     var v = Items[Math.Clamp(_idx.Value, 0, Items.Count - 1)];
-    <div class="hero" style="@HeroStyle" @onclick="@(() => Open(v))">
+    <div class="hero" style="@HeroStyle" @onclick="@(() => Open(v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
       <img src="@Fmt.Img(v.Cover, 1600)" alt="" />
       <div class="veil"></div>
       <div class="content">
@@ -134,6 +134,7 @@
 
     private void Open(VideoCard v)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
         else if (v.RoomId > 0) Ctx.Route.Navigate($"/live/{v.RoomId}");
         else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");

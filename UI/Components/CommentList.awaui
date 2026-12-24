@@ -26,29 +26,7 @@
                 {
                     <div @ref="_pinClipRef" class="comment-pin-clip" style="@PinClipStyle(c)">
                         <div @ref="_pinContentRef" class="t-p comment-message">
-                            @foreach (var seg in MessageLinks.Split(c.Message))
-                            {
-                                if (seg.Href is { Length: > 0 } href)
-                                {
-                                    var jump = JumpFor(c, href);
-                                    if (jump is not null)
-                                    {
-                                        @if (!string.IsNullOrEmpty(jump.PrefixIcon))
-                                        {
-                                            <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
-                                        }
-                                        <span class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : seg.Text)</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="cm-link cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@seg.Text</span>
-                                    }
-                                }
-                                else
-                                {
-                                    <span class="cm-chunk">@seg.Text</span>
-                                }
-                            }
+                            <CommentRichText TextClass="comment-rich" Text="@c.Message" Emotes="@c.Emotes" JumpLinks="@c.JumpLinks" />
                         </div>
                     </div>
                     @if (CanTogglePinned(c))
@@ -64,29 +42,7 @@
                 else
                 {
                     <div class="t-p comment-message">
-                                @foreach (var seg in MessageLinks.Split(c.Message))
-                                {
-                                    if (seg.Href is { Length: > 0 } href)
-                                    {
-                                        var jump = JumpFor(c, href);
-                                        if (jump is not null)
-                                        {
-                                            @if (!string.IsNullOrEmpty(jump.PrefixIcon))
-                                            {
-                                                <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
-                                            }
-                                            <span class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : seg.Text)</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="cm-link cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@seg.Text</span>
-                                        }
-                                    }
-                                    else
-                                    {
-                                        <span class="cm-chunk">@seg.Text</span>
-                                    }
-                                }
+                        <CommentRichText TextClass="comment-rich" Text="@c.Message" Emotes="@c.Emotes" JumpLinks="@c.JumpLinks" />
                     </div>
                 }
                 <div class="c-foot">
@@ -94,11 +50,64 @@
                         <Icon Document="@Icons.Get("Heart")" Size="12px" />
                         <text>@Fmt.Count(c.Like)</text>
                     </span>
-                    @if (c.Count > 0)
-                    {
-                        <span><text>@c.Count 条回复</text></span>
-                    }
                 </div>
+                @if (c.Count > 0)
+                {
+                    var rid = c.Rpid;
+                    var open = _openRpid.Value == rid;
+                    var replyRows = RepliesFor(rid);
+                    <div class="cm-children comment-replies">
+                        <div class="cm-replies-clip">
+                            <div class="cm-replies-inner">
+                                @foreach (var rt in replyRows)
+                                {
+                                    <div class="cm-row nested" @key="@($"cm-reply-{rt.Id}")">
+                                        <img class="cm-face" src="@Fmt.Face(rt.Face)" alt="" loading="lazy" />
+                                        <div class="cm-body">
+                                            <div class="cm-head">
+                                                <text class="t-b">@rt.Name</text>
+                                                @if (rt.Level > 0)
+                                                {
+                                                    <span class="@("cm-lv" + (rt.Level >= 6 ? " high" : ""))">Lv@(rt.Level)</span>
+                                                }
+                                            </div>
+                                            @if (!string.IsNullOrEmpty(rt.Text))
+                                            {
+                                                <CommentRichText TextClass="cm-text" Text="@rt.Text" Emotes="@rt.Emotes" JumpLinks="@rt.JumpLinks" />
+                                            }
+                                            <div class="cm-meta">
+                                                <span>@Fmt.Ago(rt.Time)</span>
+                                                @if (rt.Likes > 0)
+                                                {
+                                                    <span class="cm-like">
+                                                        <Icon Document="@Icons.Get("Heart")" Size="11px" />
+                                                        <text>@Fmt.Count(rt.Likes)</text>
+                                                    </span>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                                @if (_replyLoading.Value == rid)
+                                {
+                                    <div class="cm-more hint" role="status">
+                                        <span class="spin"><Icon Document="@Icons.Get("Loader2")" Size="12px" /></span>
+                                        <text>正在加载回复…</text>
+                                    </div>
+                                }
+                                @if (open && _replyLoading.Value != rid && ReplyMoreFor(rid))
+                                {
+                                    <AwAUI.UI.Button class="btn-el cm-expand comment-reply-more" @onclick="@(() => _ = LoadMoreRepliesAsync(rid))">
+                                        <text>加载更多回复</text>
+                                    </AwAUI.UI.Button>
+                                }
+                            </div>
+                        </div>
+                        <AwAUI.UI.Button class="btn-el cm-expand comment-reply-toggle" aria-expanded="@(open ? "true" : "false")" @onclick="@((PointerEvent e) => ToggleReplies(c, e))">
+                            <text>@(open ? "收起回复" : $"共 {c.Count} 条回复")</text>
+                        </AwAUI.UI.Button>
+                    </div>
+                }
             </div>
         </div>
     }
@@ -134,17 +143,35 @@
     private int _pinGeneration;
     private bool _pinUnmounted;
     private long _pinRpid;
+    private readonly State<long> _openRpid = new(0);
+    private readonly State<Dictionary<long, List<DynamicReply>>> _replies = new((Dictionary<long, List<DynamicReply>>)new Dictionary<long, List<DynamicReply>>());
+    private readonly State<long> _replyLoading = new(0);
+    private readonly State<Dictionary<long, bool>> _replyMore = new((Dictionary<long, bool>)new Dictionary<long, bool>());
+    private const int ReplyExpandMs = 260;
+    private const int ReplyCollapseMs = 220;
+    private Element? _replyClipEl;
+    private long _replyClipId;
+    private int _replyAnimGen;
+    private bool _replyUnmounted;
+    private CancellationTokenSource? _replyCts;
 
     protected override void OnMount()
     {
         base.OnMount();
         _pinUnmounted = false;
+        _replyUnmounted = false;
+        _replyCts = new CancellationTokenSource();
     }
 
     protected override void OnUnmount()
     {
         _pinUnmounted = true;
         _pinGeneration++;
+        _replyUnmounted = true;
+        _replyAnimGen++;
+        _replyCts?.Cancel();
+        _replyCts?.Dispose();
+        _replyCts = null;
         base.OnUnmount();
     }
 
@@ -155,6 +182,8 @@
     }
 
     public long Total { get; set; }
+    /// <summary>Video aid used to load the replies of a comment root.</summary>
+    public long Aid { get; set; }
 public bool More { get; set; }
     public bool Loading { get; set; }
     public Action? OnMore { get; set; }
@@ -257,5 +286,144 @@ public bool More { get; set; }
             _ = clock.Schedule(TimeSpan.FromMilliseconds(PinFrameMs), Frame);
         }
         Frame();
+    }
+
+    private List<DynamicReply> RepliesFor(long rpid)
+        => _openRpid.Value == rpid && _replies.Value.TryGetValue(rpid, out var list)
+            ? list : new List<DynamicReply>();
+
+    private bool ReplyMoreFor(long rpid)
+        => _replyMore.Value.TryGetValue(rpid, out var more) && more;
+
+    private void ToggleReplies(Comment c, PointerEvent e)
+    {
+        var rpid = c.Rpid;
+        var childrenEl = FindAncestor(e.Target, "cm-children");
+        var clip = childrenEl is null ? null : FindDescendant(childrenEl, "cm-replies-clip");
+        var oldHeight = clip?.BoundingRect.Height ?? 0;
+        _replyAnimGen++;
+        _replyClipEl?.SetStyleOverride("height", null);
+
+        if (_openRpid.Value == rpid)
+        {
+            _openRpid.Value = 0;
+            AnimateReplies(clip, oldHeight, false, rpid);
+            return;
+        }
+        _openRpid.Value = rpid;
+        if (!_replies.Value.ContainsKey(rpid) && _replyLoading.Value != rpid) _ = LoadRepliesAsync(rpid, 1);
+        AnimateReplies(clip, oldHeight, true, rpid);
+    }
+
+    private static Element? FindAncestor(Element? node, string cls)
+    {
+        while (node is not null)
+        {
+            if (node.HasClass(cls)) return node;
+            node = node.Parent;
+        }
+        return null;
+    }
+
+    private static Element? FindDescendant(Element root, string cls)
+    {
+        foreach (var child in root.ElementChildren)
+        {
+            if (child.HasClass(cls)) return child;
+            var hit = FindDescendant(child, cls);
+            if (hit is not null) return hit;
+        }
+        return null;
+    }
+
+    private async Task LoadRepliesAsync(long rpid, int page)
+    {
+        var token = _replyCts?.Token ?? CancellationToken.None;
+        _replyLoading.Value = rpid;
+        try
+        {
+            var list = await BiliAwA.Core.AppServices.Bili.DynReplyChildren(
+                Aid.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, rpid, page, token);
+            if (_replyUnmounted || token.IsCancellationRequested) return;
+            var oldHeight = _openRpid.Value == rpid && _replyClipEl is { } clip && _replyClipId == rpid
+                ? clip.BoundingRect.Height : 0;
+            var map = new Dictionary<long, List<DynamicReply>>(_replies.Value);
+            if (page <= 1 || !map.TryGetValue(rpid, out var existing))
+            {
+                map[rpid] = list;
+            }
+            else
+            {
+                var merged = new List<DynamicReply>(existing);
+                merged.AddRange(list);
+                map[rpid] = merged;
+            }
+            _replies.Value = map;
+            _replyMore.Value = new Dictionary<long, bool>(_replyMore.Value) { [rpid] = list.Count >= 20 };
+            if (_openRpid.Value == rpid && _replyClipEl is { } box && _replyClipId == rpid)
+                AnimateReplies(box, oldHeight, true, rpid);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            // Keep the panel empty; collapsing and expanding the toggle retries the load.
+        }
+        finally
+        {
+            if (_replyLoading.Value == rpid) _replyLoading.Value = 0;
+        }
+    }
+
+    private Task LoadMoreRepliesAsync(long rpid)
+    {
+        if (_replyLoading.Value == rpid) return Task.CompletedTask;
+        if (!_replies.Value.TryGetValue(rpid, out var rows)) return Task.CompletedTask;
+        return LoadRepliesAsync(rpid, rows.Count / 20 + 1);
+    }
+
+    // Height-animates the reply clip after the content swap has laid out. Collapsing
+    // keeps the new (shorter) content clipped while the box shrinks to it.
+    private void AnimateReplies(Element? clip, double oldHeight, bool expanding, long rootId)
+    {
+        if (clip is null) return;
+        _replyClipEl = clip;
+        _replyClipId = rootId;
+        var generation = ++_replyAnimGen;
+        if (Root is not { } root)
+        {
+            clip.SetStyleOverride("height", null);
+            return;
+        }
+        root.RequestAfterLayout(() =>
+        {
+            if (_replyUnmounted || generation != _replyAnimGen) return;
+            var inner = FindDescendant(clip, "cm-replies-inner");
+            var targetHeight = inner?.BoundingRect.Height ?? 0;
+            if (!AppState.Settings.Value.Motion || root.Clock is not { } clock || Math.Abs(targetHeight - oldHeight) < 0.5)
+            {
+                clip.SetStyleOverride("height", null);
+                return;
+            }
+            var started = clock.Now;
+            var duration = expanding ? ReplyExpandMs : ReplyCollapseMs;
+            const double frameMs = 15;
+            void Frame()
+            {
+                if (_replyUnmounted || generation != _replyAnimGen) return;
+                var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+                var raw = Math.Clamp(elapsed / duration, 0, 1);
+                var eased = 1 - Math.Pow(1 - raw, 3);
+                if (raw >= 1)
+                {
+                    clip.SetStyleOverride("height", null);
+                    return;
+                }
+                var h = oldHeight + (targetHeight - oldHeight) * eased;
+                clip.SetStyleOverride("height", h.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+                _ = clock.Schedule(TimeSpan.FromMilliseconds(frameMs), Frame);
+            }
+            clip.SetStyleOverride("height", oldHeight.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+            Frame();
+        });
     }
 }

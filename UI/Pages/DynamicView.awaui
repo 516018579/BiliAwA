@@ -172,7 +172,7 @@ else
           {
             @foreach (var f in _live.Value)
             {
-              <div class="dyn-live-item" title="@f.Title" @onclick="@(() => OpenLive(f))">
+              <div class="dyn-live-item" title="@f.Title" @onclick="@(() => OpenLive(f))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, f.RoomId))">
                 <span class="ring">
                   <img src="@Fmt.Face(f.Face)" alt="" loading="lazy" />
                 </span>
@@ -216,6 +216,7 @@ else
     private string _offset = "";
     private bool _busy;
     private bool _started;
+    private bool _refreshing;
 
     private string EmptyText => _only.Value != null ? "这位 UP 主最近没有发动态" : "关注的人还没有发新动态";
 
@@ -248,6 +249,7 @@ else
         base.OnMount();
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
+        AppState.DynamicRefreshRequested += OnRefreshRequested;
         Root?.RequestAfterLayout(DisableListScrollAnchoring);
         _ = StartAsync();
         _ = LiveLoopAsync(_cts.Token);
@@ -256,6 +258,7 @@ else
     protected override void OnUnmount()
     {
         AppState.AuthChanged -= OnAuthChanged;
+        AppState.DynamicRefreshRequested -= OnRefreshRequested;
         _cts?.Cancel();
         base.OnUnmount();
     }
@@ -409,12 +412,24 @@ else
 
     private async Task RefreshAsync()
     {
-        await LoadFollowsAsync(1);
-        await ResetAsync();
+        if (_refreshing || !AppState.Auth.Value.LoggedIn) return;
+        _refreshing = true;
+        try
+        {
+            await LoadFollowsAsync(1);
+            await ResetAsync();
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
+
+    private void OnRefreshRequested() => _ = RefreshAsync();
 
     private void OpenLive(LiveFollow f)
     {
+        if (LiveLinks.SwallowTrailingClick()) return;
         // LiveRoomView resolves the URL segment as a live room ID, not the broadcaster's UID.
         // The live-status endpoint returns the current room_id separately from uid.
         if (f.RoomId > 0) Ctx.Route.Navigate($"/live/{f.RoomId}");

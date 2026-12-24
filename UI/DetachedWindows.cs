@@ -26,6 +26,9 @@ public static class DetachedWindows
 
     private static readonly Slot VideoSlot = new() { Kind = "video" };
     private static readonly Slot LiveSlot = new() { Kind = "live" };
+    // Right-click "open live in a new window" windows are deliberately not slots: each
+    // request gets its own window and never shares the multi-window live window.
+    private static readonly List<Window> ExtraLiveWindows = new();
     private static readonly object SizeSaveGate = new();
     private static Timer? _sizeSaveTimer;
     private static Timer? _sizePollTimer;
@@ -107,6 +110,49 @@ public static class DetachedWindows
     {
         if (VideoSlot.Window is { IsClosed: false } video) video.Close();
         if (LiveSlot.Window is { IsClosed: false } live) live.Close();
+    }
+
+    /// <summary>Closes the detached slots and every standalone right-click live window.</summary>
+    public static void CloseAll()
+    {
+        CloseIfAny();
+        Window[] extras;
+        lock (ExtraLiveWindows) extras = ExtraLiveWindows.ToArray();
+        foreach (var window in extras)
+        {
+            if (!window.IsClosed) window.Close();
+        }
+    }
+
+    /// <summary>
+    /// Opens a live room in a brand-new popup window. Unlike <see cref="TryOpen"/> this never
+    /// reuses or replaces the shared multi-window live slot, so the original stays independent.
+    /// </summary>
+    public static bool OpenLiveInNewWindow(long roomId)
+    {
+        if (roomId <= 0) return false;
+        var manager = Application.Current?.WindowManager;
+        if (manager is null || !manager.SupportsMultipleWindows) return false;
+        var context = new WindowContext($"/live/{roomId}", popup: true);
+        var size = PopupSize("live");
+        try
+        {
+            var window = new Window(PopupOptions(manager, size))
+            {
+                Content = new WindowRoot { Context = context },
+            };
+            lock (ExtraLiveWindows) ExtraLiveWindows.Add(window);
+            window.Closed += _ => { lock (ExtraLiveWindows) ExtraLiveWindows.Remove(window); };
+            manager.Show(window);
+            window.BringToFront();
+            window.Activate();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("[right-click live] open failed: " + ex);
+            return false;
+        }
     }
 
     private static void OnWindowClosed(Slot slot, Window window)

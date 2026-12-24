@@ -784,6 +784,7 @@
       if (W === r.width && H === r.height && dpr === nextDpr &&
           canvas.width === cw && canvas.height === ch &&
           canvas.style.left === r.left + 'px' && canvas.style.top === r.top + 'px') return;
+      var oldW = W;
       dpr = nextDpr;
       W = r.width; H = r.height;
       canvas.style.left = r.left + 'px';
@@ -794,7 +795,41 @@
       if (canvas.height !== ch) canvas.height = ch;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       buildLanes();
-      active = [];
+      // Window resizing changes the canvas geometry on every frame. Keep comments already
+      // in flight on screen: re-anchor scrolling items to the same pixel position and
+      // reserve their rows in the rebuilt lane grid, like the settings refresh path.
+      if (active.length) {
+        var now = state.isLive ? nowMs() / 1000 : (lastT >= 0 ? lastT : (video.currentTime || 0));
+        for (var a = 0; a < active.length; a++) {
+          var it = active[a];
+          if (it.scroll) {
+            if (oldW !== W && it.vx > 0) {
+              var x = oldW - (now - it.born) * it.vx;
+              it.born = now - (W - x) / it.vx;
+            }
+          } else {
+            it.x = Math.max(4, (W - it.w) / 2);
+            if (!it.fixedTop) it.y = Math.max(6, Math.min(it.y, Math.max(6, H - it.h - 6)));
+          }
+          var until = it.scroll
+            ? it.born + (W + it.w + 60) / Math.max(it.vx, 0.000001)
+            : it.born + it.hold + 0.2;
+          if (!(until > now)) continue;
+          var topEdge = it.y, bottomEdge = it.y + it.h;
+          for (var i = 0; i < lanes.scroll.length; i++) {
+            var topStart = 6 + i * laneH;
+            if (topEdge < topStart + laneH && bottomEdge > topStart) {
+              lanes.scroll[i].freeAt = Math.max(lanes.scroll[i].freeAt, until);
+              lanes.scroll[i].exitAt = Math.max(lanes.scroll[i].exitAt, until);
+              lanes.top[i].freeAt = Math.max(lanes.top[i].freeAt, until);
+            }
+            var bottomStart = H - 6 - (i + 1) * laneH;
+            if (topEdge < bottomStart + laneH && bottomEdge > bottomStart) {
+              lanes.bottom[i].freeAt = Math.max(lanes.bottom[i].freeAt, until);
+            }
+          }
+        }
+      }
       dirty = true;
       cleared = false;
     }
@@ -2327,7 +2362,8 @@
     play();
   }
 
-  function commitSeek(t, forceWait) {
+  function commitSeek(t, forceWait, resumeIfPaused) {
+    var wasPaused = video.paused && !video.ended;
     var d = mediaDuration();
     if (d > 0) t = clamp(t, 0, Math.max(0, d - 0.08));
     else t = Math.max(0, t);
@@ -2345,13 +2381,16 @@
     // user's new spot) and re-arms danmaku jump hints for the new timestamp.
     hideSkipUndo();
     state.dmSkip = { seen: {}, pending: null };
+    // Bilibili resumes playback when the viewer seeks while paused. Only explicit user
+    // seek paths pass resumeIfPaused; auto-skip / undo leave the paused state alone.
+    if (resumeIfPaused && wasPaused && state.loaded && !state.isLive) play();
   }
-  function seek(t) { t = num(t, NaN); if (isFinite(t)) commitSeek(t); }
+  function seek(t) { t = num(t, NaN); if (isFinite(t)) commitSeek(t, undefined, true); }
   function seekBy(delta) {
     var d = mediaDuration();
     var t = (video.currentTime || 0) + delta;
     if (d > 0) t = clamp(t, 0, Math.max(0, d - 0.1));
-    commitSeek(t);
+    commitSeek(t, undefined, true);
   }
 
   function setVolume(v) {
@@ -2537,6 +2576,7 @@
     state.assist.skipped = {};
     state.assist.active = null;
     state.dmSkip = { seen: {}, pending: null };
+    endForwardHold(true);
     hideSkipUndo();
     state.isLive = !!p.isLive;
     state.liveStart = num(p.liveStart, 0);
@@ -4731,7 +4771,7 @@
     try { el.seekArea.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
     var t = state.seekTarget;
     state.seekTarget = null;
-    if (isFinite(t)) commitSeek(t, Math.abs(t - seekGestureOrigin) > 0.05);
+    if (isFinite(t)) commitSeek(t, Math.abs(t - seekGestureOrigin) > 0.05, true);
     hidePreview();
     sendState(true);
     wake();
@@ -4828,7 +4868,7 @@
         if (!seg) return;
         closeChapterMenu();
         hidePreview();
-        commitSeek(seg.from);
+        commitSeek(seg.from, undefined, true);
         wake();
       });
     }
@@ -5225,12 +5265,54 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   }
 
+  /* Long-pressing → fast-forwards at 2x; a short tap still seeks +5s. */
+  var forwardHold = { down: false, timer: 0, boosting: false, base: 1 };
+  var FORWARD_HOLD_MS = 380;
+
+  function startForwardHold() {
+    if (forwardHold.down) return;
+    forwardHold.down = true;
+    forwardHold.boosting = false;
+    forwardHold.base = state.rate || 1;
+    forwardHold.timer = setTimeout(function () {
+      forwardHold.timer = 0;
+      if (!forwardHold.down || state.isLive) return;
+      forwardHold.boosting = true;
+      if (video.paused) play();
+      try { video.playbackRate = 2; } catch (e) { /* noop */ }
+      state.rate = 2;
+      updateRateUI();
+      renderSpeeds();
+      sendState(true);
+      toast('长按快进 · 2 倍速');
+    }, FORWARD_HOLD_MS);
+  }
+
+  function endForwardHold(cancel) {
+    if (!forwardHold.down) return;
+    forwardHold.down = false;
+    if (forwardHold.timer) { clearTimeout(forwardHold.timer); forwardHold.timer = 0; }
+    if (forwardHold.boosting) {
+      forwardHold.boosting = false;
+      setRate(forwardHold.base, true);
+    } else if (!cancel) {
+      seekBy(5);
+    }
+  }
+
   function bindKeyboard() {
     document.addEventListener('keydown', function (e) {
       if (e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
       if (state.isLive && (e.key === '[' || e.key === ']')) return;
+
+      if (e.key === 'ArrowRight' && !state.isLive) {
+        e.preventDefault();
+        startForwardHold();
+        wake();
+        return;
+      }
 
       var handled = true;
       switch (e.key) {
@@ -5254,6 +5336,13 @@
         default: handled = false;
       }
       if (handled) { e.preventDefault(); wake(); }
+    });
+    document.addEventListener('keyup', function (e) {
+      if (e.key === 'ArrowRight') endForwardHold(false);
+    });
+    window.addEventListener('blur', function () { endForwardHold(true); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) endForwardHold(true);
     });
   }
 
