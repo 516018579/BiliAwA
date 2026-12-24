@@ -147,6 +147,15 @@
                         <CommentRichText TextClass="comment-rich" Text="@c.Message" Emotes="@c.Emotes" JumpLinks="@c.JumpLinks" />
                     </div>
                 }
+                @if (c.Pictures.Count > 0)
+                {
+                    <div class="cm-pics">
+                        @foreach (var p in c.Pictures)
+                        {
+                            <img @key="p" src="@Fmt.Img(p, 320)" alt="评论图片" title="点击查看大图" loading="lazy" @onclick="@(() => OpenPicture(c.Pictures, p))" />
+                        }
+                    </div>
+                }
                 <div class="c-foot">
                     <span>
                         <Icon Document="@Icons.Get("Heart")" Size="12px" />
@@ -180,6 +189,15 @@
                                             @if (!string.IsNullOrEmpty(rt.Text))
                                             {
                                                 <CommentRichText TextClass="cm-text" Text="@rt.Text" Emotes="@rt.Emotes" JumpLinks="@rt.JumpLinks" />
+                                            }
+                                            @if (rt.Pictures.Count > 0)
+                                            {
+                                                <div class="cm-pics">
+                                                    @foreach (var p in rt.Pictures)
+                                                    {
+                                                        <img @key="p" src="@Fmt.Img(p, 320)" alt="评论图片" title="点击查看大图" loading="lazy" @onclick="@(() => OpenPicture(rt.Pictures, p))" />
+                                                    }
+                                                </div>
                                             }
                                             <div class="cm-meta">
                                                 <span>@Fmt.Ago(rt.Time)</span>
@@ -239,6 +257,7 @@
         </div>
     }
 </div>
+
 
 @code {
     private List<Comment> _items = new();
@@ -309,6 +328,13 @@ public bool More { get; set; }
     private readonly State<string> _sendError = new("");
     private readonly State<bool> _sending = new(false);
     private readonly State<bool> _pickerOpen = new(false);
+
+    /// <summary>Opens the picture viewer in its own window (the WebView player would cover an in-page overlay).</summary>
+    private void OpenPicture(List<string> pictures, string picture)
+    {
+        var index = pictures.IndexOf(picture);
+        ImageWindow.Show(pictures, Math.Max(0, index), "评论图片", HostWindow);
+    }
     private readonly State<List<MessageEmotePack>> _emotePacks = new(new List<MessageEmotePack>());
     private readonly State<bool> _emoteLoading = new(false);
     private readonly State<string> _emoteError = new("");

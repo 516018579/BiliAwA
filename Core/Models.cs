@@ -215,6 +215,8 @@ public sealed class Comment
     public string Uname { get; set; } = "";
     public string Face { get; set; } = "";
     public string Message { get; set; } = "";
+    /// <summary>Inline pictures attached to the comment (content.pictures[].img_src).</summary>
+    public List<string> Pictures { get; set; } = new();
     public long Like { get; set; }
     public long Count { get; set; }
     public long Ctime { get; set; }

@@ -6,13 +6,16 @@
   var viewerIndex = ViewIndex;
   <div class="cm-lightbox" role="dialog" aria-label="@(Title + "预览")" @onclick="Close" @onwheel="OnWheel">
     <div class="cm-lightbox-frame" @onclick="OnFrameClick">
-      <div class="cm-lightbox-head">
-        <span class="cm-lightbox-title"><text>@Title</text></span>
-        <span class="cm-lightbox-count"><text>@(viewerIndex + 1) / @Images.Count</text></span>
-        <AwAUI.UI.Button class="btn-el cm-lightbox-close" title="关闭预览" aria-label="关闭预览" @onclick="Close">
-          <Icon Document="@Icons.Get("X")" Size="18px" />
-        </AwAUI.UI.Button>
-      </div>
+      @if (ShowHeader)
+      {
+        <div class="cm-lightbox-head">
+          <span class="cm-lightbox-title"><text>@Title</text></span>
+          <span class="cm-lightbox-count"><text>@(viewerIndex + 1) / @Images.Count</text></span>
+          <AwAUI.UI.Button class="btn-el cm-lightbox-close" title="关闭预览" aria-label="关闭预览" @onclick="Close">
+            <Icon Document="@Icons.Get("X")" Size="18px" />
+          </AwAUI.UI.Button>
+        </div>
+      }
       <div class="cm-lightbox-stage">
         @if (!_loaded.Value)
         {
@@ -46,6 +49,8 @@
     public int StartIndex { get; set; }
     public string Title { get; set; } = "图片";
     public Action? OnClose { get; set; }
+    /// <summary>In-page lightboxes show the title/count bar; a separate window uses the native title bar.</summary>
+    public bool ShowHeader { get; set; } = true;
 
     private readonly State<int> _index = new(-1);
     private readonly State<bool> _loaded = new(false);
@@ -178,25 +183,7 @@
 
     private void ClampPan()
     {
-        var pic = _pic.Current;
-        if (pic is null)
-        {
-            _panX = 0;
-            _panY = 0;
-            return;
-        }
-        // BoundingRect may already include the current transform; divide by the zoom
-        // to recover the fitted (unscaled) size, then keep the image inside the viewport.
-        var b = pic.BoundingRect;
-        var z = Math.Max(_zoom, 0.001);
-        var baseW = b.Width / z;
-        var baseH = b.Height / z;
-        var viewW = Root?.ViewportSize.Width ?? 1320;
-        var viewH = Root?.ViewportSize.Height ?? 905;
-        var maxX = Math.Max(0, Math.Abs(viewW - baseW * _zoom) / 2);
-        var maxY = Math.Max(0, Math.Abs(viewH - baseH * _zoom) / 2);
-        _panX = Math.Clamp(_panX, -maxX, maxX);
-        _panY = Math.Clamp(_panY, -maxY, maxY);
+        // Dragging is unbounded: the picture may be moved freely anywhere in the viewer.
     }
 
     private void ResetZoom()
@@ -249,13 +236,35 @@
     {
         e.StopPropagation();
         // Clicks on the picture itself, its header, or the prev/next controls stay
-        // interactive; empty space around a zoomed-out picture — or the larger
-        // layout box it used to occupy — closes the viewer.
+        // interactive; empty space around the picture closes the viewer. Since the
+        // image fills the stage with object-fit:contain, also treat its letterbox
+        // area (inside the img box but outside the painted picture) as empty space.
         for (var node = e.Target; node is not null; node = node.Parent)
         {
-            if (ReferenceEquals(node, _pic.Current)) return;
+            if (ReferenceEquals(node, _pic.Current))
+            {
+                if (!IsLetterboxPoint(e)) return;
+                break;
+            }
             if (node.HasClass("cm-lightbox-head") || node.HasClass("cm-lightbox-nav")) return;
         }
         Close();
+    }
+
+    private bool IsLetterboxPoint(PointerEvent e)
+    {
+        if (Math.Abs(_zoom - 1.0) >= 0.0005) return false;
+        if (_pic.Current is not ImageElement img || img.Content is not { } content) return false;
+        var ns = content.NaturalSize;
+        var b = img.BoundingRect;
+        if (ns.Width <= 0 || ns.Height <= 0 || b.Width <= 0 || b.Height <= 0) return false;
+        var scale = Math.Min(b.Width / ns.Width, b.Height / ns.Height);
+        var w = ns.Width * scale;
+        var h = ns.Height * scale;
+        var left = b.X + (b.Width - w) / 2;
+        var top = b.Y + (b.Height - h) / 2;
+        var px = e.Position.X;
+        var py = e.Position.Y;
+        return px < left || px > left + w || py < top || py > top + h;
     }
 }

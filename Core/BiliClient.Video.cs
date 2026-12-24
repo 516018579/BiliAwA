@@ -924,6 +924,11 @@ public partial class BiliClient
                 MaxLine = maxLine > 0 ? maxLine : 6,
                 JumpLinks = J.JumpLinks(content),
             };
+            foreach (var p in content.Arr("pictures"))
+            {
+                var src = J.AbsUrl(((JsonElement?)p).Str("img_src"));
+                if (src.Length > 0) comment.Pictures.Add(src);
+            }
             if (content.Prop("emote") is { ValueKind: JsonValueKind.Object } rawEmotes)
             {
                 foreach (var entry in rawEmotes.EnumerateObject())

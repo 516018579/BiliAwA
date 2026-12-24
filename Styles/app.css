@@ -6931,6 +6931,7 @@ img {
   justify-content: center;
   gap: 18px;
   max-width: 100%;
+  padding: 0 56px;
   animation: modalIn 0.24s var(--ease) both;
 }
 
@@ -6964,15 +6965,15 @@ img {
 }
 
 .cm-lightbox-img {
-  width: auto;
-  height: auto;
-  max-width: calc(100vw - 204px);
-  max-height: calc(100vh - 148px);
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   border-radius: 12px;
-  background: #0c0e15;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.55);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   transform-origin: center center;
   transition: transform 0.09s ease-out;
   cursor: zoom-in;
@@ -6980,6 +6981,10 @@ img {
 
 .cm-lightbox-nav {
   flex: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
   width: 40px;
   height: 40px;
   display: grid;
@@ -6992,6 +6997,9 @@ img {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
+
+.cm-lightbox-nav.prev { left: 8px; }
+.cm-lightbox-nav.next { right: 8px; }
 
 .cm-lightbox-nav:hover {
   color: #fff;

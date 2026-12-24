@@ -248,7 +248,7 @@ else
     private readonly State<List<VideoCard>> _related = new(new List<VideoCard>());
     private const int RelatedFirstPage = 8;
     private const int RelatedPageSize = 6;
-    private const double CommentLoadDistance = 320;
+    private const double CommentLoadDistance = 800;
     private readonly State<int> _relatedShown = new(RelatedFirstPage);
     private readonly State<bool> _relatedLoading = new(false);
     private readonly State<bool> _relatedMore = new(true);
@@ -1081,6 +1081,19 @@ else
         catch (OperationCanceledException) { }
         catch { if (generation == _commentGeneration) _commentMore.Value = false; }
         finally { if (generation == _commentGeneration) _commentLoading.Value = false; }
+        if (generation == _commentGeneration) CheckCommentPreload();
+    }
+
+    /// <summary>After a page lands, preload the next one while the viewport is still within the prefetch distance.</summary>
+    private void CheckCommentPreload()
+    {
+        if (!IsMounted || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
+        Root?.RequestAfterLayout(() =>
+        {
+            if (!IsMounted || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
+            if (_railScrollRef.Current?.ScrollController is { } ctl)
+                MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
+        });
     }
 
     /// <summary>Switches between 最热 (default) and 最新 and reloads the first comment page.</summary>
