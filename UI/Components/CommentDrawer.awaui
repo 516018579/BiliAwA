@@ -1,7 +1,7 @@
 @if (_shown.Value)
 {
-  <div class="drawer-mask" @onclick="@(() => Close())"></div>
-  <div class="comment-drawer">
+  <div class="drawer-mask" @onclick="@(() => Close())" @onwheel="e => e.PreventDefault()"></div>
+  <div class="comment-drawer" @onwheel="OnDrawerWheel">
     <div class="cd-head">
       <div>
         <text class="t-b">全部评论</text>
@@ -566,6 +566,21 @@
         if (_loading.Value || _busy.Value || !_hasMore.Value || _error.Value.Length > 0) return;
         if (e.Controller is not { } ctl) return;
         if (ctl.MaxOffset.Y - ctl.OffsetY <= AutoLoadMoreDistance) _ = LoadMoreAsync();
+    }
+
+    private void OnDrawerWheel(WheelEvent e)
+    {
+        // Wheel gestures over the drawer chrome (header, composer) must not fall through
+        // to the dynamic list behind the overlay. Only the comment list and the emote
+        // picker are allowed to scroll.
+        for (var el = e.Target; el is not null; el = el.Parent)
+        {
+            foreach (var c in el.Classes)
+            {
+                if (c == "cd-body" || c == "cd-emote-grid" || c == "cd-emote-packs") return;
+            }
+        }
+        e.PreventDefault();
     }
 
     private void CheckAutoLoad()

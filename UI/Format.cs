@@ -147,7 +147,15 @@ public static class Fmt
         return BiliAwA.Core.AppServices.Media.Image(stripped);
     }
 
-    public static string Face(string? src) => string.IsNullOrWhiteSpace(src) ? "" : Img(src, 96);
+    /// <summary>Square avatar thumbnail (96x96, same 1:1 crop as Bilibili's own avatar URLs).</summary>
+    public static string Face(string? src)
+    {
+        if (string.IsNullOrWhiteSpace(src)) return "";
+        var url = src.StartsWith("//", StringComparison.Ordinal) ? "https:" + src : src;
+        if (!url.Contains("/bfs/", StringComparison.Ordinal)) return url;
+        var stripped = Regex.Replace(url, @"@[^/]*$", "");
+        return BiliAwA.Core.AppServices.Media.Image(stripped + "@96w_96h_1c.webp");
+    }
 
     public static string Esc(string? s) => s ?? "";
 

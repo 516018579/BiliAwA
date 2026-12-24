@@ -198,13 +198,6 @@
             }
           </div>
         </div>
-        @if (HasMoreMedia)
-        {
-          <AwAUI.UI.Button class="btn-el srch-more-all" @onclick="ShowAllCinema">
-            <text>@($"查看全部 {Num(MediaItems.Count)} 部相关作品")</text>
-            <span class="sma-arrow">›</span>
-          </AwAUI.UI.Button>
-        }
       }
       @if (MetaUsers.Count > 0)
       {
@@ -1059,18 +1052,6 @@
 
     private List<UserCard> MetaUsers => _meta.Value?.Users ?? NoUsers;
 
-    // 综合页已展示的影视/番剧卡片数达到搜索结果总数时，没有更多的卡片可看，
-    // 底部“查看全部相关作品”入口就不必出现。
-    private bool HasMoreMedia
-    {
-        get
-        {
-            var counts = _meta.Value?.Counts;
-            if (counts is null) return false;
-            return counts.Media + counts.Bangumi > MediaItems.Count;
-        }
-    }
-
     private List<SearchMedia> PgcItems
     {
         get
@@ -1223,8 +1204,6 @@
     private void ToggleFilter() => _openFilter.Value = !_openFilter.Value;
 
     private void CloseFilter() => _openFilter.Value = false;
-
-    private void ShowAllCinema() => PickTab("cinema");
 
     // ------------------------------------------------------------------
     // navigation + external links

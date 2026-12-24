@@ -3567,16 +3567,16 @@ img {
 }
 
 .fp-item.on {
-  background: var(--accent-fill);
+  background: var(--panel-3);
 }
 
 .fp-item.on .t-b {
-  color: var(--accent-ink);
+  color: var(--text);
 }
 
 .fp-item.on .t-i {
-  color: var(--accent-ink);
-  opacity: 0.8;
+  color: var(--text-2);
+  opacity: 1;
 }
 
 .only-chip {
@@ -3620,8 +3620,8 @@ img {
 }
 
 .fp-item img {
-  width: 28px;
-  height: 28px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   object-fit: cover;
   flex: none;
@@ -3648,6 +3648,34 @@ img {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.fp-item .fp-face {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.fp-item .fp-face.all {
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-glow);
+}
+.fp-item .fp-face.has-update::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
 }
 
 .fp-more {
@@ -3693,8 +3721,8 @@ img {
 }
 
 .dyn-face {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   object-fit: cover;
   flex: none;
@@ -4636,7 +4664,7 @@ img {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 2px;
+  margin-bottom: 12px;
 }
 
 /* ---------- live hub ---------- */
@@ -6434,10 +6462,13 @@ img {
   height: 100%;
   min-height: 0;
   max-width: none;
+  /* The list is 12px wider than its column and pads its content back, so the ~5px
+     overlay scrollbar is centred in the 18px column gap while the cards end at the
+     column edge. */
+  width: calc(100% + 12px);
   margin: 0;
   overflow-y: auto;
-  /* Leave a little air between the cards and the overlay scrollbar strip. */
-  padding-right: 16px;
+  padding-right: 12px;
   padding-bottom: 12px;
 }
 
@@ -6489,7 +6520,7 @@ img {
 
 .dyn-live-item {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
   align-items: center;
   gap: 9px;
   padding: 6px;
@@ -6504,8 +6535,8 @@ img {
 
 /* Same gradient ring + inset gap as the live hub's followed-live avatars. */
 .dyn-live-item .ring {
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
   padding: 2px;
   border-radius: 50%;
   background: linear-gradient(140deg, var(--accent), var(--accent-w72));
@@ -9020,10 +9051,13 @@ div.confirm-delete .btn.danger:hover {
   display: none;
 }
 
+/* The engine does not reserve column gaps in auto-fill track sizing (at some widths
+   it switches to an extra track and the cards touch). Use item padding for spacing so
+   the column min (198 + 14 gutter) matches the track math at every width. */
 .srch-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(198px, 1fr));
-  gap: 18px 14px;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  gap: 0;
 }
 
 .srch-vtile {
@@ -9034,8 +9068,17 @@ div.confirm-delete .btn.danger:hover {
   border: 0;
   background: transparent;
   padding: 0;
+  margin-bottom: 18px;
   text-align: left;
   cursor: pointer;
+}
+
+/* Grid gap is not honoured by this engine, so reserve the column gutter inside each
+   tile. Flex stretch ignores child margins here, so narrow the children explicitly. */
+.srch-vtile .vt-cover,
+.srch-vtile .vt-title,
+.srch-vtile .vt-meta {
+  width: calc(100% - 14px);
 }
 
 .vt-cover {
@@ -9179,34 +9222,6 @@ div.confirm-delete .btn.danger:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.srch-more-all {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 36px;
-  border-radius: 12px;
-  border: 1px dashed rgba(255,255,255,0.07);
-  background: rgba(255,255,255,0.05);
-  color: var(--text-2);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.22s var(--ease);
-}
-
-.srch-more-all:hover {
-  color: var(--accent);
-  border-color: var(--accent-a44);
-  background: var(--accent-a8);
-}
-
-.srch-more-all .sma-arrow {
-  font-size: 15px;
-  line-height: 1;
 }
 
 .srch-media-grid .srch-media {
@@ -10167,197 +10182,6 @@ div.confirm-delete .btn.danger:hover {
   width: 40px;
   height: 40px;
   vertical-align: -10px;
-}
-
-/* ---------- dynamic page: official-style "我的关注" avatar strip ---------- */
-
-/* The follow list now lives at the top of the feed like the official dynamic
-   page, so the shell has just two columns (feed + followed live rooms). */
-.dyn-page .dyn-shell {
-  grid-template-columns: minmax(0, 1fr) 268px;
-}
-
-.up-strip {
-  flex: none;
-  margin-bottom: 12px;
-  padding: 10px 10px 8px;
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  border: 1px solid var(--line);
-}
-
-.up-strip-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-
-.up-strip-title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  color: var(--text-2);
-}
-
-.up-strip-count {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.up-search {
-  flex: 1 1 auto;
-  max-width: 240px;
-  margin: 0 0 0 auto;
-  padding: 6px 9px;
-}
-
-.up-strip-row {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-
-.up-strip-arrow {
-  flex: none;
-  width: 24px;
-  display: grid;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  color: var(--text-3);
-  background: transparent;
-}
-
-.up-strip-arrow:hover {
-  color: var(--text);
-  background: var(--panel-2);
-}
-
-/* Horizontal strip: a pure horizontal scroller, so it opts out of the overlay
-   vertical scrollbar and is paged by its arrow buttons / trackpad.
-   `overflow-x: auto` is still AwAUI's native scroller. */
-.up-strip-scroll {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  scroll-behavior: smooth;
-}
-
-.up-strip-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.up-strip-track {
-  display: flex;
-  gap: 2px;
-  width: max-content;
-  padding: 2px;
-}
-
-.up-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 68px;
-  padding: 4px 2px;
-  border-radius: 12px;
-  flex: none;
-  color: var(--text-2);
-  transition: background 0.16s var(--ease);
-}
-
-.up-item:hover {
-  background: var(--panel-2);
-}
-
-.up-item.on {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.up-face {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  padding: 2px;
-  background: var(--panel-3);
-  display: grid;
-  align-items: center;
-  justify-content: center;
-}
-
-.up-face img {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  object-fit: cover;
-  display: block;
-}
-
-.up-face.all {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-glow);
-}
-
-/* Blue "new dynamic" dot, like the official up-list `has_update` marker. */
-.up-face.has-update::after {
-  content: "";
-  position: absolute;
-  right: 1px;
-  top: 1px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--panel);
-}
-
-.up-item.on .up-face {
-  box-shadow: 0 0 0 2px var(--accent);
-  padding: 1px;
-}
-
-.up-name {
-  width: 100%;
-  font-size: 12px;
-  line-height: 1.25;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.up-item.on .up-name {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.up-strip-empty {
-  display: block;
-  padding: 6px 4px 2px;
-}
-
-.dyn-main .dyn-list {
-  flex: 1 1 0;
-  height: auto;
-}
-
-@media (max-width: 1200px) {
-  .dyn-page .dyn-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ---------- live room: anchor offline notice ---------- */

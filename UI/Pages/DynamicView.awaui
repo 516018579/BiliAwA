@@ -18,61 +18,60 @@ else
 {
   <div class="page dyn-page">
     <div class="dyn-shell">
-      <div class="dyn-main">
-        <div class="up-strip">
-          <div class="up-strip-head">
-            <div class="up-strip-title">
-              <Icon Document="@Icons.Get("UserRound")" Size="13px" />
-              <text>我的关注</text>
-              <span class="up-strip-count">@_ups.Value.Count</span>
-            </div>
-            <div class="fp-search up-search">
-              <Icon Document="@Icons.Get("Search")" Size="12px" />
-              <input value="@_fpQ.Value" placeholder="搜索关注的人"
-                     @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
-              @if (_fpQ.Value.Length > 0)
-              {
-                <AwAUI.UI.Button class="btn-el fp-search-clear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _fpQ.Value = "")">
-                  <Icon Document="@Icons.Get("X")" Size="12px" />
-                </AwAUI.UI.Button>
-              }
-            </div>
-          </div>
-          <div class="up-strip-row">
-            <AwAUI.UI.Button class="btn-el up-strip-arrow prev" title="向左" aria-label="向左滚动关注列表" @onclick="@(() => ScrollUps(-1))">
-              <Icon Document="@Icons.Get("ChevronLeft")" Size="15px" />
-            </AwAUI.UI.Button>
-            <div class="up-strip-scroll" @ref="_upScroll" @onscroll="OnUpStripScroll">
-              <div class="up-strip-track">
-                @if (_fpQ.Value.Trim().Length == 0)
-                {
-                  <AwAUI.UI.Button class="@("btn-el up-item" + (_only.Value == null ? " on" : ""))" @onclick="@(() => SelectOnly(null))">
-                    <span class="up-face all"><Icon Document="@Icons.Get("Sparkles")" Size="18px" /></span>
-                    <span class="up-name">全部动态</span>
-                  </AwAUI.UI.Button>
-                }
-                @foreach (var u0 in ShownUps)
-                {
-                  var u = u0;
-                  <AwAUI.UI.Button class="@("btn-el up-item" + (IsOnly(u) ? " on" : ""))" @key="@($"up-{u.Mid}")"
-                                   title="@u.Uname" @onclick="@(() => ToggleUp(u))">
-                    <span class="@("up-face" + (u.HasUpdate ? " has-update" : ""))">
-                      <img src="@Fmt.Face(u.Face)" alt="" loading="lazy" />
-                    </span>
-                    <span class="up-name" title="@u.Uname">@u.Uname</span>
-                  </AwAUI.UI.Button>
-                }
-              </div>
-            </div>
-            <AwAUI.UI.Button class="btn-el up-strip-arrow next" title="向右" aria-label="向右滚动关注列表" @onclick="@(() => ScrollUps(1))">
-              <Icon Document="@Icons.Get("ChevronRight")" Size="15px" />
-            </AwAUI.UI.Button>
-          </div>
-          @if (_fpQ.Value.Trim().Length > 0 && ShownUps.Count == 0)
+      <div class="follow-panel">
+        <div class="fp-head">
+          <span>
+            <Icon Document="@Icons.Get("UserRound")" Size="13px" />
+            <text>我的关注</text>
+          </span>
+          <span class="fp-count">@_ups.Value.Count</span>
+        </div>
+        <div class="fp-search">
+          <Icon Document="@Icons.Get("Search")" Size="12px" />
+          <input value="@_fpQ.Value" placeholder="搜索关注的人"
+                 @oninput="@(e => _fpQ.Value = e.Value ?? "")" />
+          @if (_fpQ.Value.Length > 0)
           {
-            <span class="hint up-strip-empty">没有匹配的关注</span>
+            <AwAUI.UI.Button class="btn-el fp-search-clear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _fpQ.Value = "")">
+              <Icon Document="@Icons.Get("X")" Size="12px" />
+            </AwAUI.UI.Button>
           }
         </div>
+        <div class="fp-list">
+          @if (_fpQ.Value.Trim().Length == 0)
+          {
+            <AwAUI.UI.Button class="@("btn-el fp-item" + (_only.Value == null ? " on" : ""))" @onclick="@(() => SelectOnly(null))">
+              <span class="fp-face all"><Icon Document="@Icons.Get("Sparkles")" Size="16px" /></span>
+              <span><text class="t-b">全部动态</text></span>
+            </AwAUI.UI.Button>
+          }
+          @foreach (var u0 in ShownUps)
+          {
+            var u = u0;
+            <AwAUI.UI.Button class="@("btn-el fp-item" + (IsOnly(u) ? " on" : ""))" @key="@($"up-{u.Mid}")"
+                             title="@u.Uname" @onclick="@(() => ToggleUp(u))">
+              <span class="@("fp-face" + (u.HasUpdate ? " has-update" : ""))">
+                <img src="@Fmt.Face(u.Face)" alt="" loading="lazy" />
+              </span>
+              <span>
+                <text class="t-b">@u.Uname</text>
+              </span>
+            </AwAUI.UI.Button>
+          }
+          @if (ShownUps.Count == 0)
+          {
+            <span class="hint" style="padding: 10px 8px">没有匹配的关注</span>
+          }
+          @if (_upMore.Value)
+          {
+            <AwAUI.UI.Button class="btn-el fp-more" @onclick="@(() => _ = LoadPortalAsync(true))">
+              @(_upBusy.Value ? "加载中…" : "加载更多关注")
+            </AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+
+      <div class="dyn-main">
         @if (_only.Value != null)
         {
           var only = _only.Value!;
@@ -205,7 +204,6 @@ else
     private readonly State<List<DynamicUp>> _ups = new(new List<DynamicUp>());
     private readonly State<bool> _upMore = new(false);
     private readonly State<bool> _upBusy = new(false);
-    private readonly Ref<Element> _upScroll = new();
     private readonly State<string> _fpQ = new("");
 
     private readonly State<List<DynamicItem>> _items = new(new List<DynamicItem>());
@@ -328,20 +326,6 @@ else
         {
             _upBusy.Value = false;
         }
-    }
-
-    private void OnUpStripScroll(ScrollEvent e)
-    {
-        if (e.Controller is not { } ctl) return;
-        if (ctl.MaxOffset.X - ctl.OffsetX <= 160) _ = LoadPortalAsync(true);
-    }
-
-    private void ScrollUps(int direction)
-    {
-        if (_upScroll.Current?.ScrollController is not { } ctl) return;
-        var step = Math.Max(240, ctl.ViewportSize.Width * 0.7);
-        var x = Math.Clamp(ctl.OffsetX + direction * step, 0, Math.Max(0, ctl.MaxOffset.X));
-        ctl.JumpTo(x, 0);
     }
 
     private async Task ResetAsync()

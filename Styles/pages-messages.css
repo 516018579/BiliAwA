@@ -10,15 +10,17 @@
   color: var(--text-3);
 }
 
-/* one-line preview like the reference: this engine has no text-overflow, so the
-   string is also cut to the units the column can hold (see Fmt.Fit calls). */
+/* One-line conversation preview; long messages ellipsize at the column edge. */
 .msg-last {
   display: block;
+  min-width: 0;
+  max-width: 100%;
   margin: 3px 0 0;
   font-size: 14px;
   line-height: 1.35;
   color: var(--text-3);
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -98,14 +100,6 @@
   min-width: 0;
 }
 
-.msg-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  flex: none;
-}
-
 .msg-tabs {
   display: flex;
   align-items: center;
@@ -157,15 +151,16 @@
   justify-content: center;
 }
 
-.msg-topbar .msg-readall {
+.msg-readall {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  margin-left: auto;
   border-radius: 999px;
-  font-size: 13.5px;
+  font-size: 13px;
   white-space: nowrap;
   flex: none;
 }
@@ -218,15 +213,6 @@
   color: var(--text-2);
 }
 
-.msg-head .msg-head-state {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
 
 .msg-body {
   min-height: 0;
@@ -953,7 +939,7 @@
 
 .msg-notice-head-bar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);

@@ -14,13 +14,6 @@
   else
   {
     <div class="msg-center">
-      <div class="msg-topbar">
-        <AwAUI.UI.Button class="btn-el btn ghost small msg-readall" title="把所有私信和互动通知标为已读" Disabled="@_readingAll.Value" @onclick="@(() => _ = ReadAllAsync())">
-          <Icon Document="@Icons.Get("CheckCheck")" Size="14px" />
-          <text>@(_readingAll.Value ? "处理中…" : "全部已读")</text>
-        </AwAUI.UI.Button>
-      </div>
-
       @if (_category.Value == "chat")
       {
         <div class="msg-wrap">
@@ -61,7 +54,7 @@
                       <text class="t-b">@Title(s)</text>
                       <span>@Fmt.Ago(s.Timestamp)</span>
                     </div>
-                    <text class="msg-last">@(string.IsNullOrWhiteSpace(s.LastMsg) ? "（无消息）" : Fmt.Fit(s.LastMsg, 46))</text>
+                    <text class="msg-last">@(string.IsNullOrWhiteSpace(s.LastMsg) ? "（无消息）" : s.LastMsg)</text>
                   </div>
                   @if (s.Unread > 0)
                   {
@@ -86,10 +79,10 @@
                 }
                 <text class="t-b">@Title(Current)</text>
                 <span class="hint">UID @Current.Id</span>
-                <span class="msg-head-state">
-                  <Icon Document="@Icons.Get("CheckCheck")" Size="12px" />
-                  <text>打开会话即已读</text>
-                </span>
+                <AwAUI.UI.Button class="btn-el btn ghost small msg-readall" title="把所有私信和互动通知标为已读" Disabled="@_readingAll.Value" @onclick="@(() => _ = ReadAllAsync())">
+                  <Icon Document="@Icons.Get("CheckCheck")" Size="14px" />
+                  <text>@(_readingAll.Value ? "处理中…" : "全部已读")</text>
+                </AwAUI.UI.Button>
               </div>
             }
 
@@ -402,6 +395,10 @@
           <div class="msg-notice-head-bar">
             <text class="t-b">@CategoryLabel(_category.Value)</text>
             <span class="msg-notice-sub">@NoticeHint(_category.Value)</span>
+            <AwAUI.UI.Button class="btn-el btn ghost small msg-readall" title="把所有私信和互动通知标为已读" Disabled="@_readingAll.Value" @onclick="@(() => _ = ReadAllAsync())">
+              <Icon Document="@Icons.Get("CheckCheck")" Size="14px" />
+              <text>@(_readingAll.Value ? "处理中…" : "全部已读")</text>
+            </AwAUI.UI.Button>
           </div>
           @if (_noticeLoading.Value && _notices.Value is null)
           {

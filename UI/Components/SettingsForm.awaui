@@ -255,11 +255,31 @@
     private bool SponsorCategoryOn(string key)
         => Settings.Assist.SponsorCategories != null && Settings.Assist.SponsorCategories.Contains(key);
 
-    /// <summary>Toggles one 众包跳过 category; an empty selection turns the community skip off.</summary>
-    private void ToggleSponsorCategory(string key)
+    private int _sponsorAnchor = -1;
+
+    /// <summary>Toggles one 众包跳过 category; Shift-click applies the anchor's state to the range.</summary>
+    private void SponsorCategoryClick(int index, PointerEvent e)
     {
+        if (index < 0 || index >= SponsorCategoryChoices.Length) return;
         var picked = new HashSet<string>(Settings.Assist.SponsorCategories ?? new List<string>(), StringComparer.Ordinal);
-        if (!picked.Remove(key)) picked.Add(key);
+        var shift = e.Modifiers.HasFlag(AwAUI.Platform.KeyModifiers.Shift);
+        if (shift && _sponsorAnchor >= 0 && _sponsorAnchor < SponsorCategoryChoices.Length && _sponsorAnchor != index)
+        {
+            var on = picked.Contains(SponsorCategoryChoices[_sponsorAnchor].Key);
+            var from = Math.Min(_sponsorAnchor, index);
+            var to = Math.Max(_sponsorAnchor, index);
+            for (var i = from; i <= to; i++)
+            {
+                if (on) picked.Add(SponsorCategoryChoices[i].Key);
+                else picked.Remove(SponsorCategoryChoices[i].Key);
+            }
+        }
+        else
+        {
+            var key = SponsorCategoryChoices[index].Key;
+            if (!picked.Remove(key)) picked.Add(key);
+            _sponsorAnchor = index;
+        }
         var next = SponsorCategoryChoices.Where(c => picked.Contains(c.Key)).Select(c => c.Key).ToList();
         var json = "{\"assist\":{\"sponsorCategories\":"
             + JsonSerializer.Serialize(next, UiJsonContext.Default.ListString) + "}}";
@@ -1482,9 +1502,11 @@
       </div>
       <div class="control">
         <div class="sponsor-cats" role="group" aria-label="众包跳过片段类型" aria-multiselectable="true">
-          @foreach (var cat in SponsorCategoryChoices)
+          @for (var i = 0; i < SponsorCategoryChoices.Length; i++)
           {
-            <AwAUI.UI.Button @key="cat.Key" class="@("btn-el sponsor-cat" + (SponsorCategoryOn(cat.Key) ? " on" : ""))" aria-pressed="@(SponsorCategoryOn(cat.Key) ? "true" : "false")" title="@cat.Label" @onclick="@(() => ToggleSponsorCategory(cat.Key))">
+            var cat = SponsorCategoryChoices[i];
+            var idx = i;
+            <AwAUI.UI.Button @key="cat.Key" class="@("btn-el sponsor-cat" + (SponsorCategoryOn(cat.Key) ? " on" : ""))" aria-pressed="@(SponsorCategoryOn(cat.Key) ? "true" : "false")" title="@cat.Label" @onclick="@((PointerEvent e) => SponsorCategoryClick(idx, e))">
               <span class="sponsor-cat-dot" style="@($"background:{cat.Color}")"></span>
               <span>@cat.Label</span>
             </AwAUI.UI.Button>
