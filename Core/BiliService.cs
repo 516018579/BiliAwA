@@ -472,7 +472,14 @@ public sealed class BiliService
                     var started = DateTime.UtcNow;
                     try
                     {
-                        await _bili.LiveChatAsync(roomId, AppServices.PublishLiveMessage, cts.Token).ConfigureAwait(false);
+                        // Tag every broadcast with its source room: with several live windows
+                        // open the global LiveMessage event fans out to all of them.
+                        Action<LiveMsg> publish = msg =>
+                        {
+                            if (msg.RoomId == 0) msg.RoomId = roomId;
+                            AppServices.PublishLiveMessage(msg);
+                        };
+                        await _bili.LiveChatAsync(roomId, publish, cts.Token).ConfigureAwait(false);
                         if (cts.IsCancellationRequested) break;
                         Debug.WriteLine($"[live] chat {roomId} socket closed by server, reconnecting");
                     }
@@ -483,7 +490,7 @@ public sealed class BiliService
                     catch (Exception ex)
                     {
                         Debug.WriteLine($"[live] chat {roomId} closed: {ex.Message}");
-                        AppServices.PublishLiveMessage(new LiveMsg { Kind = "system", Text = "弹幕连接中断，正在重连…" });
+                        AppServices.PublishLiveMessage(new LiveMsg { Kind = "system", RoomId = roomId, Text = "弹幕连接中断，正在重连…" });
                     }
 
                     // A connection that lasted a while means the network is healthy again; do

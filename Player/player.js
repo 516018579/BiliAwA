@@ -121,6 +121,9 @@
     cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
     duration: 0, qualities: [], qn: 0, chapters: [], sponsors: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
+    // True only after an explicit user pause; a live stream that pauses on its own
+    // resumes automatically unless the viewer chose to pause it.
+    liveUserPaused: false,
 
     loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
     viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
@@ -2344,6 +2347,7 @@
 
   function play() {
     if (!state.loaded) return;
+    state.liveUserPaused = false;
     var p = video.play();
     resumeAudioGraph();
     if (p && typeof p.catch === 'function') {
@@ -2353,8 +2357,19 @@
       });
     }
   }
-  function pause() { try { video.pause(); } catch (e) { /* noop */ } }
+  function pause() { state.liveUserPaused = true; try { video.pause(); } catch (e) { /* noop */ } }
   function toggle() { if (video.paused || video.ended) play(); else pause(); }
+
+  // Live playback is meant to run continuously. If the media element pauses on its own
+  // (system sleep, focus change, a transient decoder stall), resume unless the viewer
+  // pressed pause explicitly. Returns true when a resume was requested.
+  function resumeLiveIfNeeded() {
+    if (!state.isLive || state.liveUserPaused || state.error || !state.loaded) return false;
+    if (!video.paused || video.ended) return false;
+    var p = video.play();
+    if (p && typeof p.catch === 'function') p.catch(function () { /* next user gesture can retry */ });
+    return true;
+  }
 
   function replayFromStart() {
     try { video.currentTime = 0; } catch (e) { /* noop */ }
@@ -2580,6 +2595,7 @@
     endForwardHold(true);
     hideSkipUndo();
     state.isLive = !!p.isLive;
+    state.liveUserPaused = false;
     state.liveStart = num(p.liveStart, 0);
     state.cdnHost = typeof p.cdnHost === 'string' ? p.cdnHost : '';
     state.roomId = p.roomId == null ? null : num(p.roomId, null);
@@ -2651,7 +2667,8 @@
 
     state.volume = state.settings.volume;
     state.rate = state.isLive ? 1 : state.settings.speed;
-    state.autoPlayPending = !!state.settings.autoPlay;
+    // A live stream has no paused resting state: always start/reconnect it playing.
+    state.autoPlayPending = state.isLive || !!state.settings.autoPlay;
     try { video.playbackRate = state.rate; } catch (e) { /* noop */ }
 
     Danmaku.resize();
@@ -3062,7 +3079,7 @@
     state.loaded = false;
     state.resumeSeekPending = false;
     state.pendingStart = Math.max(0, at);
-    state.autoPlayPending = wasPlaying || !!state.settings.autoPlay;
+    state.autoPlayPending = state.isLive || wasPlaying || !!state.settings.autoPlay;
     state.autoStarted = false;
     if (state.switching) { state.switching = false; el.loadingText.textContent = '加载中…'; }
     Danmaku.seekTo(Math.max(0, at));
@@ -4296,8 +4313,9 @@
 
   function renderViewerCount() {
     if (!el.viewerCount) return;
-    var count = (state.loaded && !state.isLive) ? state.viewerCount : 0;
-    el.viewerCount.textContent = count > 0 ? count + '人正在看' : '';
+    var count = state.loaded ? state.viewerCount : 0;
+    el.viewerCount.textContent = count > 0
+      ? (state.isLive ? count + ' 人在线' : count + '人正在看') : '';
     el.viewerCount.hidden = count <= 0;
   }
 
@@ -4598,6 +4616,15 @@
     updateVolumeUI();
     sendState(true);
     wake();
+    // A live stream that pauses by itself (not via the pause control) resumes on its own.
+    // Explicit pauses set liveUserPaused in pause(), so those are left alone.
+    if (state.isLive && state.loaded && !state.liveUserPaused && !state.error) {
+      var token = state.loadToken;
+      setTimeout(function () {
+        if (token !== state.loadToken) return;
+        resumeLiveIfNeeded();
+      }, 350);
+    }
   }
 
   function onEnded() {
@@ -5344,6 +5371,13 @@
         return;
       }
 
+      // Live rooms have no pause: space must not suspend the stream (it also
+      // keeps focused player buttons from being activated by the space bar).
+      if (state.isLive && e.key === ' ') {
+        e.preventDefault();
+        return;
+      }
+
       var handled = true;
       switch (e.key) {
         case ' ': case 'k': case 'K': toggle(); break;
@@ -5373,6 +5407,11 @@
     window.addEventListener('blur', function () { endForwardHold(true); });
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) endForwardHold(true);
+    });
+    // Coming back from another window / app should never leave a live stream stuck paused.
+    window.addEventListener('focus', function () { resumeLiveIfNeeded(); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) resumeLiveIfNeeded();
     });
   }
 

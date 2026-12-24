@@ -337,8 +337,8 @@ body {
   max-width: 100%;
 }
 .stage.is-live .topbar .live-badge,
-.stage.is-live .topbar .viewer-count,
 .stage.is-live .topbar .subtitle { display: none; }
+.stage.is-live .topbar .viewer-count { display: inline-flex; flex: none; }
 .stage.is-live.live-chrome-away .topbar {
   opacity: 0;
   transform: translateY(-5px);

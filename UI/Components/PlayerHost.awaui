@@ -318,6 +318,18 @@ else
         _h = LiveRoom ? 480f : (float)Math.Round(_w * 9d / 16d, 2);
     }
 
+    /// <summary>
+    /// Re-checks the host window size for the live stage. Called when a live room is
+    /// entered/switched in normal (non-theater) layout so the reused native view adopts the
+    /// current window dimensions instead of a size seeded from the previous page.
+    /// </summary>
+    internal void RefreshLiveWindowSize()
+    {
+        if (!IsMounted || !LiveRoom) return;
+        Measure();
+        Invalidate();
+    }
+
     /// <summary>Queues work on the UI thread; true when the caller should stop and let the queued copy run.</summary>
     private bool MarshalToUi(Action work)
     {

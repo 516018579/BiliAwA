@@ -221,6 +221,7 @@ else
 
     private void OnLiveMessage(LiveMsg msg)
     {
+        if (msg.RoomId > 0 && msg.RoomId != _roomId) return;
         if (msg.Kind == "preparing")
         {
             MarkOffline();
@@ -688,10 +689,18 @@ else
         _loadJson = LivePayload.Build(play, room, roomId, AppState.Settings.Value);
         Ctx.Player.SetLoad(_loadJson);
         _play.Value = play;
+        Root?.RequestAfterLayout(RefreshPlayerSize);
+    }
+
+    /// <summary>In theater mode the stage fills the window; otherwise re-check its real size.</summary>
+    private void RefreshPlayerSize()
+    {
+        if (!Ctx.PlayerTheater.Value) Ctx.Player.Host?.RefreshLiveWindowSize();
     }
 
     private void StartOnlinePoll(long roomId)
     {
+        Ctx.Player.PushViewerCount(0);
         _onlineCts?.Cancel();
         _onlineCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -714,7 +723,11 @@ else
                     {
                         var online = await AppServices.Bili.LiveOnline(roomId, uid, ct);
                         if (ct.IsCancellationRequested || _roomId != roomId) return;
-                        if (online >= 0) _online.Value = online;
+                        if (online >= 0)
+                        {
+                            _online.Value = online;
+                            Ctx.Player.PushViewerCount(online);
+                        }
                     }
                     catch (OperationCanceledException) { throw; }
                     catch

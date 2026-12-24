@@ -697,6 +697,8 @@ public sealed class LiveAreaGroup
 public sealed class LiveMsg
 {
     public string Kind { get; set; } = "";
+    /// <summary>Room whose chat connection produced this message (filters multi-room broadcasts).</summary>
+    public long RoomId { get; set; }
     /// <summary>Danmaku layout: 1 scrolling, 4 bottom-fixed, 5 top-fixed (DANMU_MSG info[0][1]).</summary>
     public int Mode { get; set; } = 1;
     /// <summary>Sender's requested glyph size; the overlay scales it against the configured live font size.</summary>

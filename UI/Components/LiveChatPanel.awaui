@@ -247,6 +247,7 @@
 
     private void OnLiveMessage(LiveMsg msg)
     {
+        if (msg.RoomId > 0 && msg.RoomId != _roomId) return;
         if (msg.Kind == "chat" && LiveLotteryFilter.ShouldBlock(_roomId, msg)) return;
         if (msg.Kind == "gift") return;
         // WATCHED_CHANGE carries the cumulative 「看过」 count, not the online audience;
