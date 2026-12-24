@@ -300,6 +300,7 @@
     {
         Ctx.Player.DismissPlayerPanels();
         AppState.RequestFloatingPanelsDismiss();
+        ImageWindow.Dismiss();
     }
 
 }

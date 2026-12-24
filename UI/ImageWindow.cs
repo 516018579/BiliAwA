@@ -16,7 +16,6 @@ public static class ImageWindow
 {
     private static Window? s_window;
     private static ImageWindowHost? s_host;
-    private static System.Threading.Timer? s_closeTimer;
 
     /// <summary>Opens (or replaces) the picture viewer window for the given images.</summary>
     public static void Show(List<string> images, int index, string title = "评论图片", Window? owner = null)
@@ -31,7 +30,6 @@ public static class ImageWindow
         // A viewer is already showing: swap the picture in place instead of closing and reopening.
         if (s_window is { IsClosed: false } open && s_host is not null)
         {
-            CancelScheduledClose();
             s_host.Update(list, index, title);
             open.BringToFront();
             open.Activate();
@@ -75,44 +73,27 @@ public static class ImageWindow
         s_window = window;
         s_host = host;
         var w = window;
-        var wm = manager;
-        // Switching to any other window (including clicking the playback window) dismisses the viewer.
-        var armed = false;
-        void OnActiveWindowChanged(Window? active)
+        // The viewer is a transient popup: losing focus to any other window closes it at once.
+        void OnDeactivated(Window _)
         {
-            if (ReferenceEquals(active, w)) { armed = true; return; }
-            // Give a thumbnail click in another window a moment to request a new image;
-            // Show() reuses this window when it arrives before the delay expires.
-            if (armed && !w.IsClosed) ScheduleClose(w);
+            if (!w.IsClosed) w.Close();
         }
+        w.Deactivated += OnDeactivated;
         w.Closed += _ =>
         {
-            wm.ActiveWindowChanged -= OnActiveWindowChanged;
-            CancelScheduledClose();
+            w.Deactivated -= OnDeactivated;
             if (ReferenceEquals(s_window, w)) s_window = null;
             if (ReferenceEquals(s_host, host)) s_host = null;
         };
-        wm.ActiveWindowChanged += OnActiveWindowChanged;
         manager.Show(window);
         window.BringToFront();
         window.Activate();
     }
 
-    private static void ScheduleClose(Window window)
+    /// <summary>Closes the picture window if it is open (a press elsewhere on the playback page).</summary>
+    public static void Dismiss()
     {
-        CancelScheduledClose();
-        s_closeTimer = new System.Threading.Timer(_ =>
-        {
-            var dispatcher = AwAUI.UI.Reactive.CurrentThreadDispatcher ?? AwAUI.UI.Reactive.DefaultDispatcher;
-            if (dispatcher is null) return;
-            dispatcher.Post((Action)(() => { if (!window.IsClosed) window.Close(); }));
-        }, null, 260, System.Threading.Timeout.Infinite);
-    }
-
-    private static void CancelScheduledClose()
-    {
-        s_closeTimer?.Dispose();
-        s_closeTimer = null;
+        if (s_window is { IsClosed: false } window) window.Close();
     }
 
     /// <summary>Installs the HTTP image resolver on this window's root and hosts the viewer.</summary>

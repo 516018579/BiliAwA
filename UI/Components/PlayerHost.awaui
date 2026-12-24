@@ -499,6 +499,8 @@ else
         {
             AppState.RequestSearchDismiss();
             AppState.RequestFloatingPanelsDismiss();
+            // A press in the native video area also dismisses the separate picture window.
+            ImageWindow.Dismiss();
             return;
         }
         if (!_ready && raw.Contains("\"ready\"", StringComparison.Ordinal))
