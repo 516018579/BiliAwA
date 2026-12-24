@@ -114,7 +114,10 @@
         <p class="subtitle" id="subtitle"></p>
       </div>
       <span class="live-badge" id="live-badge"><i class="live-dot"></i><span>LIVE</span></span>
-      <span class="viewer-count" id="viewer-count" hidden></span>
+      <span class="viewer-count" id="viewer-count" hidden>
+        <svg class="viewer-count-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span id="viewer-count-text"></span>
+      </span>
     </header>
 
     <!-- ------------------------------------------------ center play -->
@@ -162,7 +165,7 @@
 
     <!-- ------------------------------------------------ skip op/ed -->
     <button type="button" class="skip-pill" id="skip-pill" aria-hidden="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.6 12.6 12 5 18.4z" fill="currentColor"/><path d="M18.4 5.4v13.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.6 12.6 12 5 18.4z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M18.4 5.4v13.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span id="skip-label">跳过片头</span>
     </button>
 
@@ -176,6 +179,11 @@
 
     <!-- ------------------------------------------------ controls -->
     <div class="controls" id="controls">
+        <div class="live-dm-send" id="live-dm-send">
+          <input id="live-dm-input" class="live-dm-input" type="text" maxlength="20"
+                 placeholder="发个弹幕见证当下…" aria-label="发送弹幕" autocomplete="off" spellcheck="false" />
+        </div>
+
 
       <div class="seek-area" id="seek-area" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <canvas class="heat" id="heat" aria-hidden="true"></canvas>
@@ -203,12 +211,12 @@
       </div>
 
       <div class="btn-row">
-        <button type="button" class="icon-btn" id="play-btn" data-state="play" aria-label="播放" title="播放">
+        <button type="button" class="icon-btn" id="play-btn" data-state="play" aria-label="播放">
           <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 5.8v12.4L18.6 12z" fill="currentColor" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round"/></svg>
           <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.2" y="4.2" width="4.2" height="15.6" rx="1.4" fill="currentColor"/><rect x="13.6" y="4.2" width="4.2" height="15.6" rx="1.4" fill="currentColor"/></svg>
         </button>
 
-        <button type="button" class="icon-btn live-refresh-btn" id="refresh-btn" aria-label="刷新直播间" title="刷新直播间">
+        <button type="button" class="icon-btn live-refresh-btn" id="refresh-btn" aria-label="刷新直播间">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
         </button>
 
@@ -216,14 +224,14 @@
           <span id="cur-time">00:00</span>
           <span class="time-sep">/</span>
           <span id="dur-time">00:00</span>
-          <button type="button" class="chapter-menu-btn" id="chapter-menu-btn" title="视频章节" aria-label="视频章节" aria-haspopup="true" aria-expanded="false" hidden>
+          <button type="button" class="chapter-menu-btn" id="chapter-menu-btn" aria-label="视频章节" aria-haspopup="true" aria-expanded="false" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.8" y="2.4" width="7.8" height="19.2" rx="2.2" fill="currentColor"/><rect x="12.6" y="3.5" width="9.6" height="2.6" rx="1.3" fill="currentColor"/><rect x="12.6" y="10.7" width="9.6" height="2.6" rx="1.3" fill="currentColor"/><rect x="12.6" y="17.9" width="9.6" height="2.6" rx="1.3" fill="currentColor"/></svg>
           </button>
           <div class="chapter-pop" id="chapter-pop" aria-hidden="true"></div>
         </div>
 
         <div class="vol" id="vol-wrap">
-          <button type="button" class="icon-btn" id="mute-btn" aria-label="静音" title="静音">
+          <button type="button" class="icon-btn" id="mute-btn" aria-label="静音">
             <svg id="icon-vol" xmlns="http://www.w3.org/2000/svg" viewBox="10 12.5 68 63" fill="currentColor" aria-hidden="true"><path transform="translate(28 44)" d="M15.56,-25.09 C15.85,-24.73 16,-24.29 16,-23.84 C16,-23.84 16,23.84 16,23.84 C16,24.94 15.1,25.84 14,25.84 C13.55,25.84 13.11,25.68 12.75,25.4 C12.75,25.4 -4,12 -4,12 C-4,12 -8,12 -8,12 C-12.42,12 -16,8.42 -16,4 C-16,4 -16,-4 -16,-4 C-16,-8.42 -12.42,-12 -8,-12 C-8,-12 -4,-12 -4,-12 C-4,-12 12.75,-25.4 12.75,-25.4 C13.61,-26.09 14.87,-25.95 15.56,-25.09z"/><path transform="translate(56 44)" d="M-4,-13.86 C0.78,-11.09 4,-5.92 4,0 C4,5.92 0.78,11.09 -4,13.86 C-4,13.86 -4,-13.86 -4,-13.86z"/><path transform="translate(64.01 44.01)" d="M-6.24,-28.9 C4.8,-23.62 11.98,-12.46 11.98,-0.01 C11.98,12.45 4.79,23.62 -6.27,28.89 C-8.26,29.84 -10.65,29 -11.6,27 C-12.55,25.01 -11.7,22.62 -9.71,21.67 C-1.41,17.72 3.98,9.34 3.98,-0.01 C3.98,-9.35 -1.4,-17.72 -9.68,-21.68 C-11.68,-22.63 -12.52,-25.02 -11.57,-27.01 C-10.62,-29.01 -8.23,-29.85 -6.24,-28.9z"/></svg>
             <svg id="icon-mute" xmlns="http://www.w3.org/2000/svg" viewBox="4 10 74 72"><defs><clipPath id="pm-mute-clip"><rect width="88" height="88" x="0" y="0"></rect></clipPath><filter id="pm-mute-fade" filterUnits="objectBoundingBox" x="0%" y="0%" width="100%" height="100%"><feComponentTransfer in="SourceGraphic"><feFuncA type="table" tableValues="1.0 0.0"></feFuncA></feComponentTransfer></filter><mask id="pm-mute-mask" mask-type="alpha"><g filter="url(#pm-mute-fade)"><rect width="88" height="88" x="0" y="0" fill="#ffffff" opacity="0"></rect><g transform="matrix(1,0,0,1,47.422000885009766,41.702999114990234)" opacity="1"><g opacity="1" transform="matrix(1,0,0,1,-0.5,-0.5)"><path fill="currentColor" fill-opacity="1" d=" M-33.94,-28.28 C-35.5,-29.84 -35.5,-32.38 -33.94,-33.94 C-33.94,-33.94 -33.94,-33.94 -33.94,-33.94 C-32.38,-35.5 -29.84,-35.5 -28.28,-33.94 C-28.28,-33.94 33.94,28.28 33.94,28.28 C35.5,29.84 35.5,32.38 33.94,33.94 C33.94,33.94 33.94,33.94 33.94,33.94 C32.38,35.5 29.84,35.5 28.28,33.94 C28.28,33.94 -33.94,-28.28 -33.94,-28.28z"></path></g></g></g></mask></defs><g clip-path="url(#pm-mute-clip)"><g mask="url(#pm-mute-mask)"><g transform="matrix(1,0,0,1,44,44)" opacity="1"><g opacity="1" transform="matrix(1,0,0,1,0,0)"><path fill="currentColor" fill-opacity="1" d=" M-0.44,-25.1 C-0.15,-24.74 0,-24.3 0,-23.85 C0,-23.85 0,23.83 0,23.83 C0,24.93 -0.9,25.83 -2,25.83 C-2.45,25.83 -2.89,25.67 -3.25,25.39 C-3.25,25.39 -20,11.99 -20,11.99 C-20,11.99 -24,11.99 -24,11.99 C-28.42,11.99 -32,8.41 -32,3.99 C-32,3.99 -32,-4.01 -32,-4.01 C-32,-8.43 -28.42,-12.01 -24,-12.01 C-24,-12.01 -20,-12.01 -20,-12.01 C-20,-12.01 -3.25,-25.41 -3.25,-25.41 C-2.39,-26.1 -1.13,-25.96 -0.44,-25.1z M13.78,-28.9 C24.82,-23.62 32,-12.46 32,-0.01 C32,12.45 24.81,23.62 13.75,28.89 C11.76,29.84 9.37,29 8.42,27 C7.47,25.01 8.32,22.62 10.31,21.67 C18.61,17.72 24,9.34 24,-0.01 C24,-9.35 18.62,-17.72 10.34,-21.68 C8.34,-22.63 7.5,-25.02 8.45,-27.01 C9.4,-29.01 11.79,-29.85 13.78,-28.9z M8,-13.87 C12.78,-11.1 16,-5.93 16,-0.01 C16,5.91 12.78,11.08 8,13.85 C8,13.85 8,-13.87 8,-13.87z"></path></g></g></g><g transform="matrix(1,0,0,1,41.172000885009766,46.827999114990234)" opacity="1"><g opacity="1" transform="matrix(1,0,0,1,-0.5,-0.5)"><path fill="currentColor" fill-opacity="1" d=" M-33.94,-28.28 C-35.5,-29.84 -35.5,-32.38 -33.94,-33.94 C-33.94,-33.94 -33.94,-33.94 -33.94,-33.94 C-32.38,-35.5 -29.84,-35.5 -28.28,-33.94 C-28.28,-33.94 33.94,28.28 33.94,28.28 C35.5,29.84 35.5,32.38 33.94,33.94 C33.94,33.94 33.94,33.94 33.94,33.94 C32.38,35.5 29.84,35.5 28.28,33.94 C28.28,33.94 -33.94,-28.28 -33.94,-28.28z"></path></g></g></g></svg>
           </button>
@@ -235,41 +243,35 @@
 
         <span class="spacer"></span>
 
-        <div class="live-dm-send" id="live-dm-send">
-          <input id="live-dm-input" class="live-dm-input" type="text" maxlength="20"
-                 placeholder="发个弹幕见证当下…" aria-label="发送弹幕" autocomplete="off" spellcheck="false" />
-          <button type="button" class="live-dm-btn" id="live-dm-btn" aria-label="发送弹幕" title="发送弹幕">发送</button>
-        </div>
-
-        <button type="button" class="icon-btn cc-trigger" id="cc-btn" aria-label="字幕" aria-haspopup="dialog" aria-expanded="false" title="字幕">
+        <button type="button" class="icon-btn cc-trigger" id="cc-btn" aria-label="字幕" aria-haspopup="dialog" aria-expanded="false">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>
         </button>
 
-        <button type="button" class="icon-btn" id="dm-btn" aria-label="弹幕开关" aria-pressed="true" title="关闭弹幕">
+        <button type="button" class="icon-btn" id="dm-btn" aria-label="弹幕开关" aria-pressed="true">
           <svg class="dm-on-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M11.989 4.828c-.47 0-.975.004-1.515.012l-1.71-2.566a1.008 1.008 0 0 0-1.678 1.118l.999 1.5c-.681.018-1.403.04-2.164.068a4.013 4.013 0 0 0-3.83 3.44c-.165 1.15-.245 2.545-.245 4.185 0 1.965.115 3.67.35 5.116a4.012 4.012 0 0 0 3.763 3.363l.906.046c1.205.063 1.808.095 3.607.095a.988.988 0 0 0 0-1.975c-1.758 0-2.339-.03-3.501-.092l-.915-.047a2.037 2.037 0 0 1-1.91-1.708c-.216-1.324-.325-2.924-.325-4.798 0-1.563.076-2.864.225-3.904.14-.977.96-1.713 1.945-1.747 2.444-.087 4.465-.13 6.063-.131 1.598 0 3.62.044 6.064.13.96.034 1.71.81 1.855 1.814.075.524.113 1.962.141 3.065v.002c.01.342.017.65.025.88a.987.987 0 1 0 1.974-.068c-.008-.226-.016-.523-.025-.856v-.027c-.03-1.118-.073-2.663-.16-3.276-.273-1.906-1.783-3.438-3.74-3.507-.9-.032-1.743-.058-2.531-.078l1.05-1.46a1.008 1.008 0 0 0-1.638-1.177l-1.862 2.59c-.38-.004-.744-.007-1.088-.007h-.13Zm.521 4.775h-1.32v4.631h2.222v.847h-2.618v1.078h2.618l.003.678c.36.026.714.163 1.01.407h.11v-1.085h2.694v-1.078h-2.695v-.847H16.8v-4.63h-1.276a8.59 8.59 0 0 0 .748-1.42L15.183 7.8a14.232 14.232 0 0 1-.814 1.804h-1.518l.693-.308a8.862 8.862 0 0 0-.814-1.408l-1.045.352c.297.396.572.847.825 1.364Zm-4.18 3.564.154-1.485h1.98V8.294h-3.2v.98H9.33v1.43H7.472l-.308 3.453h2.277c0 1.166-.044 1.925-.12 2.277-.078.352-.386.528-.936.528-.308 0-.616-.022-.902-.055l.297 1.067.062.005c.285.02.551.04.818.04 1.001-.067 1.562-.419 1.694-1.057.11-.638.176-1.903.176-3.795h-2.2Zm7.458.11v-.858h-1.254v.858h1.254Zm-2.376-.858v.858h-1.199v-.858h1.2Zm-1.199-.946h1.2v-.902h-1.2v.902Zm2.321 0v-.902h1.254v.902h-1.254Z" clip-rule="evenodd"></path><path fill="currentColor" fill-rule="evenodd" d="M22.846 14.627a1 1 0 0 0-1.412.075l-5.091 5.703-2.216-2.275-.097-.086-.008-.005a1 1 0 0 0-1.322 1.493l2.963 3.041.093.083.007.005c.407.315 1 .27 1.354-.124l5.81-6.505.08-.102.005-.008a1 1 0 0 0-.166-1.295Z" clip-rule="evenodd"></path></svg>
           <svg class="dm-off-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="m8.085 4.891-.999-1.499a1.008 1.008 0 0 1 1.679-1.118l1.709 2.566c.54-.008 1.045-.012 1.515-.012h.13c.345 0 .707.003 1.088.007l1.862-2.59a1.008 1.008 0 0 1 1.637 1.177l-1.049 1.46c.788.02 1.631.046 2.53.078 1.958.069 3.468 1.6 3.74 3.507.088.613.13 2.158.16 3.276l.001.027c.01.333.017.63.025.856a.987.987 0 0 1-1.974.069c-.008-.23-.016-.539-.025-.881v-.002c-.028-1.103-.066-2.541-.142-3.065-.143-1.004-.895-1.78-1.854-1.813-2.444-.087-4.466-.13-6.064-.131-1.598 0-3.619.044-6.063.13a2.037 2.037 0 0 0-1.945 1.748c-.15 1.04-.225 2.341-.225 3.904 0 1.874.11 3.474.325 4.798.154.949.95 1.66 1.91 1.708a97.58 97.58 0 0 0 5.416.139.988.988 0 0 1 0 1.975c-2.196 0-3.61-.047-5.513-.141A4.012 4.012 0 0 1 2.197 17.7c-.236-1.446-.351-3.151-.351-5.116 0-1.64.08-3.035.245-4.184A4.013 4.013 0 0 1 5.92 4.96c.761-.027 1.483-.05 2.164-.069Zm4.436 4.707h-1.32v4.63h2.222v.848h-2.618v1.078h2.431a5.01 5.01 0 0 1 3.575-3.115V9.598h-1.276a8.59 8.59 0 0 0 .748-1.42l-1.089-.384a14.232 14.232 0 0 1-.814 1.804h-1.518l.693-.308a8.862 8.862 0 0 0-.814-1.408l-1.045.352c.297.396.572.847.825 1.364Zm-4.18 3.564.154-1.485h1.98V8.289h-3.2v.979h2.067v1.43H7.483l-.308 3.454h2.277c0 1.166-.044 1.925-.12 2.277-.078.352-.386.528-.936.528-.308 0-.616-.022-.902-.055l.297 1.067.062.004c.285.02.551.04.818.04 1.001-.066 1.562-.418 1.694-1.056.11-.638.176-1.903.176-3.795h-2.2Zm7.458.11v-.858h-1.254v.858H15.8Zm-2.376-.858v.858h-1.199v-.858h1.2Zm-1.199-.946h1.2v-.902h-1.2v.902Zm2.321 0v-.902H15.8v.902h-1.254Zm3.517 10.594a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-.002-1.502a2.5 2.5 0 0 1-2.217-3.657l3.326 3.398a2.49 2.49 0 0 1-1.109.259Zm2.5-2.5c0 .42-.103.815-.286 1.162l-3.328-3.401a2.5 2.5 0 0 1 3.614 2.239Z" clip-rule="evenodd"></path></svg>
         </button>
 
-        <button type="button" class="icon-btn" id="dm-settings-btn" aria-label="弹幕设置" aria-haspopup="dialog" aria-expanded="false" title="弹幕设置">
+        <button type="button" class="icon-btn" id="dm-settings-btn" aria-label="弹幕设置" aria-haspopup="dialog" aria-expanded="false">
           <svg class="dm-settings-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="m15.645 4.881 1.06-1.473a.998.998 0 1 0-1.622-1.166L13.22 4.835a110.67 110.67 0 0 0-1.1-.007h-.131c-.47 0-.975.004-1.515.012L8.783 2.3A.998.998 0 0 0 7.12 3.408l.988 1.484c-.688.019-1.418.042-2.188.069a4.013 4.013 0 0 0-3.83 3.44c-.165 1.15-.245 2.545-.245 4.185 0 1.965.115 3.67.35 5.116a4.012 4.012 0 0 0 3.763 3.363c1.903.094 3.317.141 5.513.141a.988.988 0 0 0 0-1.975 97.58 97.58 0 0 1-5.416-.139 2.037 2.037 0 0 1-1.91-1.708c-.216-1.324-.325-2.924-.325-4.798 0-1.563.076-2.864.225-3.904.14-.977.96-1.713 1.945-1.747 2.444-.087 4.465-.13 6.063-.131 1.598 0 3.62.044 6.064.13.96.034 1.71.81 1.855 1.814.075.524.113 1.962.141 3.065v.002c.005.183.01.07.014-.038.004-.096.008-.189.011-.081a.987.987 0 1 0 1.974-.069c-.004-.105-.007-.009-.011.09-.002.056-.004.112-.007.135l-.002.01a.574.574 0 0 1-.005-.091v-.027c-.03-1.118-.073-2.663-.16-3.276-.273-1.906-1.783-3.438-3.74-3.507-.905-.032-1.752-.058-2.543-.079Zm-3.113 4.703h-1.307v4.643h2.2v.04l.651-1.234c.113-.215.281-.389.482-.509v-.11h.235c.137-.049.283-.074.433-.074h1.553V9.584h-1.264a8.5 8.5 0 0 0 .741-1.405l-1.078-.381c-.24.631-.501 1.23-.806 1.786h-1.503l.686-.305c-.228-.501-.5-.959-.806-1.394l-1.034.348c.294.392.566.839.817 1.35Zm-1.7 5.502h2.16l-.564 1.068h-1.595v-1.068Zm-2.498-1.863.152-1.561h1.96V8.289H7.277v.969h2.048v1.435h-1.84l-.306 3.51h2.254c0 1.155-.043 1.906-.12 2.255-.076.348-.38.523-.925.523-.305 0-.61-.022-.893-.055l.294 1.056.061.005c.282.02.546.039.81.039.991-.065 1.547-.414 1.677-1.046.11-.631.175-1.883.175-3.757H8.334Zm5.09-.8v.85h-1.188v-.85h1.187Zm-1.188-.955h1.187v-.893h-1.187v.893Zm2.322.007v-.893h1.241v.893h-1.241Zm.528 2.757a1.26 1.26 0 0 1 1.087-.627l4.003-.009a1.26 1.26 0 0 1 1.094.63l1.721 2.982c.226.39.225.872-.001 1.263l-1.743 3a1.26 1.26 0 0 1-1.086.628l-4.003.009a1.26 1.26 0 0 1-1.094-.63l-1.722-2.982a1.26 1.26 0 0 1 .002-1.263l1.742-3Zm1.967.858a1.26 1.26 0 0 0-1.08.614l-.903 1.513a1.26 1.26 0 0 0-.002 1.289l.885 1.492c.227.384.64.62 1.086.618l2.192-.005a1.26 1.26 0 0 0 1.08-.615l.904-1.518a1.26 1.26 0 0 0 .001-1.288l-.884-1.489a1.26 1.26 0 0 0-1.086-.616l-2.193.005Zm2.517 2.76a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 0 1 2.8 0Z" clip-rule="evenodd"></path></svg>
         </button>
 
-        <button type="button" class="icon-btn text-btn quality-trigger" id="quality-btn" aria-label="播放画质" aria-haspopup="dialog" aria-expanded="false" title="播放画质">画质</button>
+        <button type="button" class="icon-btn text-btn quality-trigger" id="quality-btn" aria-label="播放画质" aria-haspopup="dialog" aria-expanded="false">画质</button>
 
-        <button type="button" class="icon-btn text-btn rate-trigger" id="rate-btn" aria-label="播放倍速" aria-haspopup="dialog" aria-expanded="false" title="播放倍速">1.0x</button>
+        <button type="button" class="icon-btn text-btn rate-trigger" id="rate-btn" aria-label="播放倍速" aria-haspopup="dialog" aria-expanded="false">1.0x</button>
 
-        <button type="button" class="icon-btn play-settings-trigger" id="play-settings-btn" aria-label="播放设置" aria-haspopup="dialog" aria-expanded="false" title="播放设置">
+        <button type="button" class="icon-btn play-settings-trigger" id="play-settings-btn" aria-label="播放设置" aria-haspopup="dialog" aria-expanded="false">
           <svg class="play-settings-icon" xmlns="http://www.w3.org/2000/svg" viewBox="6.5 8.5 75 71" fill="currentColor" aria-hidden="true"><path transform="translate(44 43.88)" d="M0,8.13 C-4.42,8.13 -8,4.55 -8,0.13 C-8,-4.3 -4.42,-7.87 0,-7.87 C4.42,-7.87 8,-4.3 8,0.13 C8,4.55 4.42,8.13 0,8.13z M0,16.13 C8.84,16.13 16,8.97 16,0.13 C16,-8.72 8.84,-15.87 0,-15.87 C-8.84,-15.87 -16,-8.72 -16,0.13 C-16,8.97 -8.84,16.13 0,16.13z M4.54,27.51 C3.06,27.75 1.55,27.87 0,27.87 C-1.55,27.87 -3.06,27.75 -4.54,27.51 C-4.54,27.51 -8.7,32.56 -8.7,32.56 C-9.94,34.07 -12.1,34.46 -13.79,33.48 C-13.79,33.48 -21.78,28.87 -21.78,28.87 C-23.47,27.89 -24.21,25.83 -23.52,24 C-23.52,24 -21.29,18.06 -21.29,18.06 C-23.38,15.62 -25.05,12.81 -26.21,9.76 C-26.21,9.76 -32.66,8.68 -32.66,8.68 C-34.59,8.36 -36,6.69 -36,4.74 C-36,4.74 -36,-4.49 -36,-4.49 C-36,-6.44 -34.59,-8.11 -32.66,-8.43 C-32.66,-8.43 -26.4,-9.48 -26.4,-9.48 C-25.31,-12.56 -23.69,-15.39 -21.66,-17.87 C-21.66,-17.87 -23.96,-24 -23.96,-24 C-24.64,-25.84 -23.9,-27.89 -22.21,-28.87 C-22.21,-28.87 -14.22,-33.48 -14.22,-33.48 C-12.53,-34.46 -10.38,-34.07 -9.13,-32.56 C-9.13,-32.56 -5.1,-27.66 -5.1,-27.66 C-3.45,-27.97 -1.74,-28.13 0,-28.13 C1.74,-28.13 3.45,-27.97 5.1,-27.66 C5.1,-27.66 9.13,-32.56 9.13,-32.56 C10.38,-34.07 12.53,-34.46 14.22,-33.48 C14.22,-33.48 22.21,-28.87 22.21,-28.87 C23.9,-27.89 24.64,-25.84 23.96,-24 C23.96,-24 21.66,-17.87 21.66,-17.87 C23.69,-15.39 25.31,-12.56 26.4,-9.48 C26.4,-9.48 32.66,-8.43 32.66,-8.43 C34.59,-8.11 36,-6.44 36,-4.49 C36,-4.49 36,4.74 36,4.74 C36,6.69 34.59,8.36 32.66,8.68 C32.66,8.68 26.21,9.76 26.21,9.76 C25.05,12.81 23.38,15.62 21.29,18.06 C21.29,18.06 23.52,24 23.52,24 C24.21,25.83 23.47,27.89 21.78,28.87 C21.78,28.87 13.79,33.48 13.79,33.48 C12.1,34.46 9.94,34.07 8.7,32.56 C8.7,32.56 4.54,27.51 4.54,27.51z"/></svg>
         </button>
 
-        <button type="button" class="icon-btn" id="theater-btn" aria-label="剧场模式" aria-pressed="false" title="剧场模式">
+        <button type="button" class="icon-btn" id="theater-btn" aria-label="剧场模式" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="2.4" y="5.2" width="19.2" height="13.6" rx="2.3"></rect>
             <path d="M2.4 15.4h19.2" stroke-width="2.6"></path>
           </svg>
         </button>
 
-        <button type="button" class="icon-btn" id="fullscreen-btn" aria-label="全屏" title="全屏">
+        <button type="button" class="icon-btn" id="fullscreen-btn" aria-label="全屏">
           <svg id="icon-fs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2.5 8.7V4.4a1.9 1.9 0 0 1 1.9-1.9h4.3"/>
             <path d="M21.5 8.7V4.4a1.9 1.9 0 0 0-1.9-1.9h-4.3"/>
@@ -287,7 +289,7 @@
     </div>
 
     <!-- ------------------------------------------------ sidebar collapse toggle -->
-    <button type="button" class="side-toggle" id="side-toggle" aria-label="收起侧边栏" title="收起侧边栏">
+    <button type="button" class="side-toggle" id="side-toggle" aria-label="收起侧边栏">
       <svg class="st-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
       <svg class="st-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
     </button>
@@ -334,7 +336,7 @@
         </div>
         <div class="play-setting">
           <span class="play-setting-name">当前节点</span>
-          <button type="button" class="play-cdn-node" id="play-cdn-node" title="查看 CDN 节点测速">
+          <button type="button" class="play-cdn-node" id="play-cdn-node" aria-label="查看 CDN 节点测速">
             <span class="play-cdn-label" id="play-cdn-node-label">自动选择</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </button>
@@ -434,13 +436,13 @@
           <div class="cc-setting">
             <span class="cc-setting-name">字幕颜色</span>
             <div class="cc-colors" id="cc-colors" role="radiogroup" aria-label="字幕颜色">
-              <button type="button" class="cc-color on" data-color="16777215" style="--swatch:#ffffff" role="radio" aria-checked="true" aria-label="白色" title="白色"></button>
-              <button type="button" class="cc-color" data-color="16007990" style="--swatch:#F44336" role="radio" aria-checked="false" aria-label="红色" title="红色"></button>
-              <button type="button" class="cc-color" data-color="10233776" style="--swatch:#9C27B0" role="radio" aria-checked="false" aria-label="紫色" title="紫色"></button>
-              <button type="button" class="cc-color" data-color="6765239" style="--swatch:#673AB7" role="radio" aria-checked="false" aria-label="深紫色" title="深紫色"></button>
-              <button type="button" class="cc-color" data-color="4149685" style="--swatch:#3F51B5" role="radio" aria-checked="false" aria-label="靛青色" title="靛青色"></button>
-              <button type="button" class="cc-color" data-color="2201331" style="--swatch:#2196F3" role="radio" aria-checked="false" aria-label="蓝色" title="蓝色"></button>
-              <button type="button" class="cc-color" data-color="240116" style="--swatch:#03A9F4" role="radio" aria-checked="false" aria-label="亮蓝色" title="亮蓝色"></button>
+              <button type="button" class="cc-color on" data-color="16777215" style="--swatch:#ffffff" role="radio" aria-checked="true" aria-label="白色"></button>
+              <button type="button" class="cc-color" data-color="16007990" style="--swatch:#F44336" role="radio" aria-checked="false" aria-label="红色"></button>
+              <button type="button" class="cc-color" data-color="10233776" style="--swatch:#9C27B0" role="radio" aria-checked="false" aria-label="紫色"></button>
+              <button type="button" class="cc-color" data-color="6765239" style="--swatch:#673AB7" role="radio" aria-checked="false" aria-label="深紫色"></button>
+              <button type="button" class="cc-color" data-color="4149685" style="--swatch:#3F51B5" role="radio" aria-checked="false" aria-label="靛青色"></button>
+              <button type="button" class="cc-color" data-color="2201331" style="--swatch:#2196F3" role="radio" aria-checked="false" aria-label="蓝色"></button>
+              <button type="button" class="cc-color" data-color="240116" style="--swatch:#03A9F4" role="radio" aria-checked="false" aria-label="亮蓝色"></button>
             </div>
           </div>
           <div class="cc-setting">

@@ -308,6 +308,7 @@ body {
   flex: none;
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 4px 10px;
   border-radius: 99px;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -323,11 +324,20 @@ body {
   pointer-events: none;
 }
 
+/* The live audience chip is just an icon + count; VOD keeps its text label. */
+.viewer-count-icon {
+  display: none;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.stage.is-live .viewer-count-icon { display: block; }
+
 /* Live rooms show the room title along the top edge while the toolbar is up. */
 .stage.is-live .topbar {
   display: flex;
   justify-content: flex-start;
-  padding-right: 250px;
+  padding-right: 22px;
   background: linear-gradient(180deg, rgba(3, 3, 7, 0.58) 0%, rgba(3, 3, 7, 0) 100%);
 }
 .stage.is-live .titles {
@@ -343,7 +353,8 @@ body {
   opacity: 0;
   transform: translateY(-5px);
 }
-.stage.is-live .live-sc-dock { top: 16px; max-height: calc(100% - 32px); }
+/* The audience chip now occupies the top-right corner; keep pinned super chats below it. */
+.stage.is-live .live-sc-dock { top: 52px; max-height: calc(100% - 68px); }
 
 /* Keep the entire live frame visible in the taller stage. Letterbox with the
    player's black background instead of cropping the stream with object-fit: cover. */
@@ -1369,56 +1380,53 @@ body.theater .side-toggle { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
 
-/* Live rooms get an inline danmaku composer in the control bar; VOD keeps the bar
-   clear of it (a video has no live danmaku endpoint). */
+/* Live rooms get an inline danmaku composer in the center of the control bar; VOD keeps
+   the bar clear of it (a video has no live danmaku endpoint). */
 .live-dm-send {
   display: none;
   align-items: center;
-  gap: 6px;
   flex: 0 1 250px;
   min-width: 150px;
   margin-right: 6px;
 }
 
-.stage.is-live .live-dm-send { display: flex; }
+.stage.is-live .live-dm-send {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: 15px;
+  transform: translateX(-50%);
+  width: min(280px, 30vw);
+  margin: 0;
+  z-index: 1;
+}
 
 .live-dm-input {
   flex: 1 1 auto;
   min-width: 0;
   height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(16, 16, 22, 0.62);
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 0;
+  background: transparent;
   color: #fff;
   font-size: 13px;
   outline: none;
+  text-align: center;
 }
 
 .live-dm-input::placeholder { color: rgba(255, 255, 255, 0.55); }
 
 .live-dm-input:focus {
-  border-color: var(--accent);
-  background: rgba(16, 16, 22, 0.86);
+  background: transparent;
+  outline: none;
+  box-shadow: none;
 }
 
-.live-dm-btn {
-  flex: none;
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.live-dm-btn:hover { filter: brightness(1.08); }
-
-.live-dm-btn:active { filter: brightness(0.94); }
-
+/* The global :focus-visible outline (later in this sheet) would otherwise draw a
+   rounded box around the composer. Focus is visible through the caret only. */
+.live-dm-input:focus-visible { outline: none; }
 /* ------------------------------------------------------------------ volume */
 
 .vol {
@@ -1553,6 +1561,10 @@ input[type="range"]::-moz-range-thumb {
   visibility: visible;
   transform: none;
 }
+
+/* Live rooms hide the seek row, so their panels drop down to sit just above the
+   icon row instead of keeping the VOD seek-bar gap. */
+.stage.is-live .popover { bottom: 56px; }
 
 .popover-dm { right: 176px; width: 244px; transition: opacity 150ms var(--ease), transform 150ms var(--ease), visibility 150ms, width 180ms var(--ease); }
 /* Live rooms hide the quality/rate/play-settings buttons, so anchor the

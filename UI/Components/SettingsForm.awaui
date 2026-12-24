@@ -136,7 +136,7 @@
 
     private void SaveTheme(string theme, PointerEvent e)
     {
-        ThemeRevealLayer.SetOrigin(e.Position.X, e.Position.Y);
+        ThemeRevealLayer.SetOrigin(Root, e.Position.X, e.Position.Y);
         Save(Str("theme", theme));
     }
 

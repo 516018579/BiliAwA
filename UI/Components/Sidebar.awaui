@@ -119,7 +119,7 @@
     private void ToggleTheme(PointerEvent e)
     {
         var next = AppState.IsDark ? "light" : "dark";
-        ThemeRevealLayer.SetOrigin(e.Position.X, e.Position.Y);
+        ThemeRevealLayer.SetOrigin(Root, e.Position.X, e.Position.Y);
         _dark.Value = next != "light";
         _ = AppState.UpdateThemeAsync(next);
     }

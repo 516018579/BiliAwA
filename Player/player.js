@@ -142,6 +142,7 @@
   var el = {
     stage: $('stage'), frame: $('frame'), video: $('video'), danmaku: $('danmaku'),
     topbar: $('topbar'), title: $('title'), subtitle: $('subtitle'), viewerCount: $('viewer-count'),
+    viewerCountText: $('viewer-count-text'),
     centerPlay: $('center-play'), idleHint: $('idle-hint'), sideToggle: $('side-toggle'),
     loading: $('loading'), loadingText: $('loading-text'), loadingSpeed: $('loading-speed'),
     boot: $('player-boot'), bootText: $('player-boot-text'), bootSpeed: $('boot-speed'),
@@ -161,7 +162,7 @@
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
     controlTip: $('control-tip'),
     refreshCover: $('live-refresh-cover'),
-    liveDmInput: $('live-dm-input'), liveDmBtn: $('live-dm-btn'),
+    liveDmInput: $('live-dm-input'),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
     qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
@@ -592,7 +593,6 @@
       var awardNum = Math.max(0, Math.floor(num(current.awardNum, 0)));
       setText(nameEl, awardName);
       setText(numEl, '×' + awardNum);
-      if (nameEl) nameEl.title = awardName + ' ×' + awardNum;
       renderConditions();
 
       var art = typeof current.awardImage === 'string' ? current.awardImage : '';
@@ -643,7 +643,6 @@
           var wname = String(w.name == null ? '' : w.name);
           var chip = document.createElement('span');
           chip.className = 'll-winner';
-          chip.title = wname;
           if (typeof w.face === 'string' && w.face) {
             var face = document.createElement('img');
             face.alt = '';
@@ -1523,7 +1522,6 @@
         var ai = document.createElement('span');
         ai.className = 'opt-ai';
         ai.textContent = 'AI';
-        ai.title = 'AI 生成字幕';
         main.appendChild(ai);
       }
       if (loading[track.lan]) {
@@ -1535,7 +1533,6 @@
         var fl = document.createElement('span');
         fl.className = 'opt-note opt-note-fail';
         fl.textContent = '加载失败';
-        fl.title = '点击重试';
         main.appendChild(fl);
       }
       b.appendChild(main);
@@ -1573,7 +1570,7 @@
       var multi = tracks.length > 1;
       el.ccBtn.classList.toggle('cc-on', !!s.enabled && has);
       el.ccBtn.classList.toggle('unavailable', !has);
-      el.ccBtn.title = has ? ('字幕 · ' + (s.enabled ? '已开启' : '已关闭')) : '本视频暂无字幕';
+      el.ccBtn.setAttribute('data-tip', has ? ('字幕 · ' + (s.enabled ? '已开启' : '已关闭')) : '本视频暂无字幕');
       el.ccEnabled.setAttribute('aria-checked', String(!!s.enabled));
       el.ccEnabled.disabled = !has;
       el.ccBilingual.setAttribute('aria-checked', String(!!s.bilingual && multi));
@@ -2479,7 +2476,7 @@
     el.dmBtn.classList.toggle('on', enabled);
     el.dmBtn.classList.toggle('off', !enabled);
     el.dmBtn.setAttribute('aria-pressed', String(enabled));
-    el.dmBtn.title = enabled ? '关闭弹幕' : '开启弹幕';
+    el.dmBtn.setAttribute('data-tip', enabled ? '关闭弹幕' : '开启弹幕');
     el.dmEnabled.setAttribute('aria-checked', String(enabled));
     if (!enabled) Danmaku.clear();
     Bridge.send('danmaku-settings', { settings: cloneDanmaku() });
@@ -2501,7 +2498,7 @@
     document.body.classList.toggle('theater', val);
     el.theaterBtn.classList.toggle('on', val);
     el.theaterBtn.setAttribute('aria-pressed', String(val));
-    el.theaterBtn.title = val ? '退出剧场模式' : '剧场模式';
+    el.theaterBtn.setAttribute('data-tip', val ? '退出剧场模式' : '剧场模式');
     Bridge.send('theater-change', { value: val });
     sendState(true);
     wake();
@@ -2517,7 +2514,7 @@
     state.fullscreen = on;
     el.stage.classList.toggle('fullscreen-on', on);
     el.fullscreenBtn.setAttribute('aria-label', on ? '退出全屏' : '全屏');
-    el.fullscreenBtn.title = on ? '退出全屏' : '全屏';
+    el.fullscreenBtn.setAttribute('data-tip', on ? '退出全屏' : '全屏');
     Bridge.send('fullscreen-change', { value: on });
     sendState(true);
     wake();
@@ -2988,7 +2985,7 @@
     state.playing = playing;
     el.playBtn.dataset.state = playing ? 'pause' : 'play';
     el.playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
-    el.playBtn.title = playing ? '暂停' : '播放';
+    el.playBtn.setAttribute('data-tip', playing ? '暂停' : '播放');
     el.stage.classList.toggle('is-playing', playing);
     showCenterPlay(!playing && state.loaded && !state.error);
     if (state.isLive && !playing && state.loaded) revealLiveChrome(true);
@@ -3096,7 +3093,7 @@
     el.volTip.textContent = pct + '%';
     el.muteBtn.classList.toggle('muted', muted || pct === 0);
     el.muteBtn.setAttribute('aria-label', muted ? '取消静音' : '静音');
-    el.muteBtn.title = muted ? '取消静音' : '静音';
+    el.muteBtn.setAttribute('data-tip', muted ? '取消静音' : '静音');
     el.muteBtn.setAttribute('aria-pressed', String(muted));
   }
 
@@ -3104,7 +3101,7 @@
     if (!el.rateBtn) return;
     var label = rateLabel(state.rate) + 'x';
     el.rateBtn.textContent = label;
-    el.rateBtn.title = '播放倍速 · ' + label;
+    el.rateBtn.setAttribute('data-tip', '播放倍速 · ' + label);
     el.rateBtn.setAttribute('aria-label', '播放倍速 ' + label);
   }
 
@@ -3317,7 +3314,6 @@
           + (nd.key === c.currentKey ? ' current' : '')
           + (res ? (res.ok ? ' ok' : ' fail') : ' pending');
         row.setAttribute('data-key', nd.key);
-        row.title = nd.host ? (nd.label + ' · ' + nd.host) : nd.label;
         var fillPct = (res && res.ok && res.speed > 0 && maxSpeed > 0)
           ? Math.max(0, Math.min(100, res.speed / maxSpeed * 100)) : 0;
         row.style.setProperty('--cdn-fill', fillPct.toFixed(1) + '%');
@@ -3335,7 +3331,6 @@
         var result = document.createElement('span');
         result.className = 'play-cdn-row-result';
         result.textContent = res ? (res.ok ? formatCdnSpeed(res) : (res.error || '不可用')) : '未测速';
-        result.title = result.textContent;
         row.appendChild(result);
         if (nd.key === c.currentKey) {
           var tag = document.createElement('span');
@@ -3572,7 +3567,7 @@
     el.dmBtn.classList.toggle('on', !!d.enabled);
     el.dmBtn.classList.toggle('off', !d.enabled);
     el.dmBtn.setAttribute('aria-pressed', String(!!d.enabled));
-    el.dmBtn.title = d.enabled ? '关闭弹幕' : '开启弹幕';
+    el.dmBtn.setAttribute('data-tip', d.enabled ? '关闭弹幕' : '开启弹幕');
     markDmToggle(el.dmShowScroll, d.showScroll !== false, 'aria-pressed');
     markDmToggle(el.dmShowTop, d.showTop !== false, 'aria-pressed');
     markDmToggle(el.dmShowBottom, d.showBottom !== false, 'aria-pressed');
@@ -3727,7 +3722,7 @@
       var qualityLabel = currentDesc || '画质';
       el.qualityBtn.textContent = qualityLabel;
       el.qualityBtn.classList.toggle('quality-empty', state.isLive && !has);
-      el.qualityBtn.title = currentDesc ? '播放画质 · ' + currentDesc : '播放画质';
+      el.qualityBtn.setAttribute('data-tip', currentDesc ? '播放画质 · ' + currentDesc : '播放画质');
       el.qualityBtn.setAttribute('aria-label', currentDesc ? '播放画质 ' + currentDesc : '播放画质');
     }
   }
@@ -4314,8 +4309,9 @@
   function renderViewerCount() {
     if (!el.viewerCount) return;
     var count = state.loaded ? state.viewerCount : 0;
-    el.viewerCount.textContent = count > 0
-      ? (state.isLive ? count + ' 人在线' : count + '人正在看') : '';
+    var label = count > 0 ? (state.isLive ? String(count) : count + '人正在看') : '';
+    if (el.viewerCountText) el.viewerCountText.textContent = label;
+    else el.viewerCount.textContent = label;
     el.viewerCount.hidden = count <= 0;
   }
 
@@ -4933,7 +4929,7 @@
 
   function showControlTipNow(btn) {
     if (!el.controlTip || !btn) return;
-    var text = btn.getAttribute('title') || btn.getAttribute('aria-label') || '';
+    var text = btn.getAttribute('data-tip') || btn.getAttribute('aria-label') || '';
     if (!text) return;
     el.controlTip.textContent = text;
     el.controlTip.classList.add('show');
@@ -4952,19 +4948,18 @@
     el.controlTip.style.top = Math.max(8, y).toFixed(1) + 'px';
   }
 
-  /* All hover hints appear after resting on the target for one second. */
+  /* Hover/focus hints appear at once; only the fade transition is animated. */
   function showControlTip(btn) {
     if (!el.controlTip || !btn) return;
     if (controlTipTimer) { clearTimeout(controlTipTimer); controlTipTimer = 0; }
-    controlTipTimer = setTimeout(function () {
-      controlTipTimer = 0;
-      showControlTipNow(btn);
-    }, 1000);
+    showControlTipNow(btn);
   }
 
   function bindControlTips() {
     if (!el.controlTip || !el.controls) return;
-    var buttons = el.controls.querySelectorAll('.btn-row button');
+    // Controls that open a hover panel already explain themselves; don't stack a
+    // tooltip on top of the panel trigger.
+    var buttons = el.controls.querySelectorAll('.btn-row button:not([aria-haspopup])');
     Array.prototype.forEach.call(buttons, function (btn) {
       btn.addEventListener('pointerenter', function () { showControlTip(btn); });
       btn.addEventListener('pointerleave', hideControlTip);
@@ -4986,7 +4981,7 @@
     el.sideToggle.classList.toggle('collapsed', collapsed);
     var label = collapsed ? '展开侧边栏' : '收起侧边栏';
     el.sideToggle.setAttribute('aria-label', label);
-    el.sideToggle.setAttribute('title', label);
+    el.sideToggle.setAttribute('data-tip', label);
   }
 
   function bindControls() {
@@ -5024,11 +5019,6 @@
       el.liveDmInput.addEventListener('click', function (e) { e.stopPropagation(); });
       el.liveDmInput.addEventListener('input', function () { wake(); });
     }
-    if (el.liveDmBtn) el.liveDmBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      sendLiveDanmaku();
-      wake();
-    });
     el.centerPlay.addEventListener('click', function () { toggle(); wake(); });
     el.muteBtn.addEventListener('click', function () { setMuted(); wake(); });
 

@@ -162,6 +162,15 @@ public sealed class WindowSizeSettings
     public double Height { get; set; } = 780;
 }
 
+/// <summary>Main window bounds remembered between launches (size in DIPs, position absolute).</summary>
+public sealed class MainWindowSettings
+{
+    public double Width { get; set; } = 1320;
+    public double Height { get; set; } = 905;
+    public double? X { get; set; }
+    public double? Y { get; set; }
+}
+
 /// <summary>Persisted configuration. JSON keys match BiliGo's settings.json exactly.</summary>
 public sealed class SettingsModel
 {
@@ -203,6 +212,7 @@ public sealed class SettingsModel
     // Detached player windows remember their sizes separately per kind.
     public WindowSizeSettings DetachedVideo { get; set; } = new();
     public WindowSizeSettings DetachedLive { get; set; } = new();
+    public MainWindowSettings MainWindow { get; set; } = new();
     public bool DanmakuPopup { get; set; } = true;
 
     internal static SettingsModel Default() => new();
@@ -265,6 +275,16 @@ public sealed class SettingsModel
         s.DetachedLive ??= new WindowSizeSettings();
         NormalizeWindowSize(s.DetachedVideo, d.DetachedVideo.Width, d.DetachedVideo.Height);
         NormalizeWindowSize(s.DetachedLive, d.DetachedLive.Width, d.DetachedLive.Height);
+        s.MainWindow ??= new MainWindowSettings();
+        if (!double.IsFinite(s.MainWindow.Width) || s.MainWindow.Width < 390 || s.MainWindow.Width > 8192)
+            s.MainWindow.Width = d.MainWindow.Width;
+        if (!double.IsFinite(s.MainWindow.Height) || s.MainWindow.Height < 844 || s.MainWindow.Height > 8192)
+            s.MainWindow.Height = d.MainWindow.Height;
+        if (s.MainWindow.X is not double mx || !double.IsFinite(mx) || Math.Abs(mx) > 100000)
+            s.MainWindow.X = null;
+        if (s.MainWindow.Y is not double my || !double.IsFinite(my) || Math.Abs(my) > 100000)
+            s.MainWindow.Y = null;
+        if (s.MainWindow.X is null) s.MainWindow.Y = null;
         s.WebViewCache.MaxSizeMB = s.WebViewCache.MaxSizeMB is 32 or 64 or 128 or 256
             ? s.WebViewCache.MaxSizeMB
             : d.WebViewCache.MaxSizeMB;

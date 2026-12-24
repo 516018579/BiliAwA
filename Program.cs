@@ -186,6 +186,11 @@ public static class ProgramLog
 public sealed class BiliApplication : Application
 {
     private readonly string[] _args;
+    private Window? _mainWindow;
+    private System.Threading.Timer? _placementTimer;
+    private readonly object _placementGate = new();
+    private double _placementWidth, _placementHeight, _placementX, _placementY;
+    private bool _placementDirty, _placementKnown;
 
     public BiliApplication(string[] args)
     {
@@ -205,11 +210,12 @@ public sealed class BiliApplication : Application
         switch (Lifetime)
         {
             case DesktopApplicationLifetime desktop:
-                var window = new Window(new WindowOptions
+                var saved = AppServices.Settings.Current.MainWindow;
+                var options = new WindowOptions
                 {
                     Title = "BiliAwA",
                     Icon = BiliAwA.UI.AppIcon.Shared,
-                    Size = new Size(1320, 905),
+                    Size = new Size((float)saved.Width, (float)saved.Height),
                     MinWidth = 390,
                     MinHeight = 844,
                     Decorations = WindowDecorations.ExtendClientArea,
@@ -217,19 +223,116 @@ public sealed class BiliApplication : Application
                     TransparentBackground = false,
                     TextAntialiasing = TextAntialiasingMode.Auto,
                     ShowInTaskbar = true,
-                })
+                };
+                if (saved.X is double sx && saved.Y is double sy)
+                {
+                    options.StartupLocation = WindowStartupLocation.Manual;
+                    options.Position = new Point((float)sx, (float)sy);
+                }
+                var window = new Window(options)
                 {
                     Content = new WindowRoot { Context = WindowContext.Main },
                 };
                 // A later launch signals this instance; it raises its own window
                 // (restoring it first if it was minimized).
-                window.Opened += _ => SingleInstance.EnableActivation(window.BringToFront);
+                window.Opened += _ =>
+                {
+                    if (window.CurrentScreen is { } screen) window.EnsureOnScreen(screen);
+                    SingleInstance.EnableActivation(window.BringToFront);
+                };
                 desktop.MainWindow = window;
+                AttachMainWindowPlacement(window);
                 break;
             case SingleViewApplicationLifetime singleView:
                 singleView.MainView = new WindowRoot { Context = WindowContext.Main };
                 break;
         }
+    }
+
+    private void AttachMainWindowPlacement(Window window)
+    {
+        _mainWindow = window;
+        window.PositionChanged += _ => CaptureMainWindowPlacement();
+        window.StateChanged += _ => CaptureMainWindowPlacement();
+        window.Deactivated += _ => CaptureMainWindowPlacement();
+        window.Closed += _ =>
+        {
+            CaptureMainWindowPlacement();
+            FlushMainWindowPlacement();
+            _placementTimer?.Dispose();
+            _placementTimer = null;
+            _mainWindow = null;
+        };
+        _placementTimer = new System.Threading.Timer(_ => PollMainWindowPlacement(), null, 500, 500);
+        CaptureMainWindowPlacement();
+    }
+
+    private void PollMainWindowPlacement()
+    {
+        try
+        {
+            var dispatcher = AwAUI.UI.Reactive.CurrentThreadDispatcher ?? AwAUI.UI.Reactive.DefaultDispatcher;
+            if (dispatcher is null || dispatcher.CheckAccess())
+            {
+                CaptureMainWindowPlacement();
+                FlushMainWindowPlacement();
+            }
+            else
+            {
+                dispatcher.Post((Action)(() =>
+                {
+                    CaptureMainWindowPlacement();
+                    FlushMainWindowPlacement();
+                }));
+            }
+        }
+        catch (Exception ex)
+        {
+            ProgramLog.Write("[window] placement poll failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Only normal-state bounds are remembered; maximized/fullscreen is not persisted.</summary>
+    private void CaptureMainWindowPlacement()
+    {
+        if (_mainWindow is not { IsClosed: false } window) return;
+        if (window.WindowState != WindowState.Normal) return;
+        var size = window.ClientSize;
+        if (size.Width < 390 || size.Height < 844) return;
+        var pos = window.Position;
+        lock (_placementGate)
+        {
+            if (_placementKnown
+                && Math.Abs(_placementWidth - size.Width) < 0.5
+                && Math.Abs(_placementHeight - size.Height) < 0.5
+                && Math.Abs(_placementX - pos.X) < 0.5
+                && Math.Abs(_placementY - pos.Y) < 0.5) return;
+            _placementWidth = size.Width;
+            _placementHeight = size.Height;
+            _placementX = pos.X;
+            _placementY = pos.Y;
+            _placementKnown = true;
+            _placementDirty = true;
+        }
+    }
+
+    private void FlushMainWindowPlacement()
+    {
+        string json;
+        lock (_placementGate)
+        {
+            if (!_placementDirty || !_placementKnown) return;
+            _placementDirty = false;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            json = "{\"mainWindow\":{\"width\":"
+                + _placementWidth.ToString("0.###", inv)
+                + ",\"height\":" + _placementHeight.ToString("0.###", inv)
+                + ",\"x\":" + _placementX.ToString("0.###", inv)
+                + ",\"y\":" + _placementY.ToString("0.###", inv)
+                + "}}";
+        }
+        try { AppServices.Settings.Update(json); }
+        catch (Exception ex) { ProgramLog.Write("[window] save placement failed: " + ex.Message); }
     }
 
 }

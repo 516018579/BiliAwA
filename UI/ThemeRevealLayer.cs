@@ -25,6 +25,9 @@ public sealed class ThemeRevealLayer : Component
     }
 
     private static ThemeRevealLayer? s_active;
+    private static readonly Dictionary<UIRoot, ThemeRevealLayer> s_layers = new();
+    private static UIRoot? s_originRoot;
+    private static ThemeRevealLayer? s_pendingLayer;
     private static float s_originX;
     private static float s_originY;
     private static bool s_hasOrigin;
@@ -48,8 +51,9 @@ public sealed class ThemeRevealLayer : Component
     /// Remembers the logical window position of the control that asked for a theme change.
     /// The reveal starts from this point; without one it grows from the window centre.
     /// </summary>
-    public static void SetOrigin(float x, float y)
+    public static void SetOrigin(UIRoot? root, float x, float y)
     {
+        s_originRoot = root;
         s_originX = x;
         s_originY = y;
         s_hasOrigin = true;
@@ -62,7 +66,8 @@ public sealed class ThemeRevealLayer : Component
     /// </summary>
     public static Bitmap? BeforeThemeChange()
     {
-        var layer = s_active;
+        var layer = ResolveLayer();
+        s_pendingLayer = layer;
         if (layer is null) return null;
         var root = layer._root ?? layer.Root;
         if (root is null) return null;
@@ -84,7 +89,8 @@ public sealed class ThemeRevealLayer : Component
     /// <summary>Shows the frozen frame over the newly applied theme and starts the reveal.</summary>
     public static void AfterThemeChange(Bitmap? oldFrame)
     {
-        var layer = s_active;
+        var layer = s_pendingLayer ?? ResolveLayer();
+        s_pendingLayer = null;
         if (layer is null || oldFrame is null)
         {
             oldFrame?.Dispose();
@@ -92,6 +98,13 @@ public sealed class ThemeRevealLayer : Component
             return;
         }
         layer.BeginReveal(oldFrame);
+    }
+
+    /// <summary>The window that asked for the switch owns the reveal, not whichever window mounted last.</summary>
+    private static ThemeRevealLayer? ResolveLayer()
+    {
+        if (s_originRoot is not null && s_layers.TryGetValue(s_originRoot, out var layer)) return layer;
+        return s_active;
     }
 
     protected override Node Build()
@@ -111,12 +124,17 @@ public sealed class ThemeRevealLayer : Component
         base.OnMount();
         _root = Root;
         _clock = _root?.Clock;
+        if (_root is not null) s_layers[_root] = this;
         s_active = this;
         HideSurface();
     }
 
     protected override void OnUnmount()
     {
+        if (_root is not null && s_layers.TryGetValue(_root, out var registered) && ReferenceEquals(registered, this))
+            s_layers.Remove(_root);
+        if (ReferenceEquals(s_originRoot, _root)) s_originRoot = null;
+        if (ReferenceEquals(s_pendingLayer, this)) s_pendingLayer = null;
         if (ReferenceEquals(s_active, this)) s_active = null;
         ++_generation;
         CancelTimer();

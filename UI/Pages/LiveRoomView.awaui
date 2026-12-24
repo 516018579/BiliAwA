@@ -162,6 +162,10 @@ else
         Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
         _qn = RememberedQuality();
         _ = LoadAsync(roomId);
+        // A narrow window collapses the two-column live layout (chat drops below the
+        // player), so in normal mode widen it before the first layout. Theater fills the
+        // whole window and does not need this check.
+        Root?.RequestAfterLayout(EnsureLiveWindowWidth);
     }
 
     protected override void OnUnmount()
@@ -216,7 +220,26 @@ else
             _superChatPending.Clear();
         }
         Invalidate();
+        Root?.RequestAfterLayout(EnsureLiveWindowWidth);
         if (next > 0) _ = LoadAsync(next);
+    }
+
+    private const double LiveTwoColumnMinWidth = 1181;
+    private const double LiveComfortWidth = 1240;
+
+    /// <summary>Keeps the live chat beside the player: widen a too-narrow window when not in theater.</summary>
+    private void EnsureLiveWindowWidth()
+    {
+        if (Ctx.PlayerTheater.Value) return;
+        if (HostWindow is not { } window) return;
+        var size = window.ClientSize;
+        if (size.Width >= LiveTwoColumnMinWidth) return;
+        var maxWidth = window.CurrentScreen?.WorkingArea.Width ?? 0;
+        if (maxWidth > 0 && maxWidth < LiveTwoColumnMinWidth) return;
+        var target = maxWidth > 0 ? Math.Min(LiveComfortWidth, maxWidth) : LiveComfortWidth;
+        if (target <= size.Width + 0.5) return;
+        window.Resize(new Size((float)target, size.Height));
+        Root?.RequestAfterLayout(RefreshPlayerSize);
     }
 
     private void OnLiveMessage(LiveMsg msg)
