@@ -1,4 +1,4 @@
-<div class="comments">
+<div class="comments" @ref="_rootRef">
     <div class="section-head comments-head">
         <text class="t-h2">
             <text>评论</text>
@@ -282,6 +282,9 @@
     private int _replyAnimGen;
     private bool _replyUnmounted;
     private CancellationTokenSource? _replyCts;
+    private readonly Ref<Element> _rootRef = new();
+    private AwAUI.UI.ScrollController? _replyAnchoringCtl;
+    private bool _replyAnchoringWasOn;
 
     protected override void OnMount()
     {
@@ -289,10 +292,12 @@
         _pinUnmounted = false;
         _replyUnmounted = false;
         _replyCts = new CancellationTokenSource();
+        Root?.RequestAfterLayout(DisableReplyScrollAnchoring);
     }
 
     protected override void OnUnmount()
     {
+        RestoreReplyScrollAnchoring();
         _pinUnmounted = true;
         _pinGeneration++;
         _replyUnmounted = true;
@@ -585,8 +590,28 @@ public bool More { get; set; }
     private bool ReplyMoreFor(long rpid)
         => _replyMore.Value.TryGetValue(rpid, out var more) && more;
 
+    // Reply rows render above their toggle. Expanding must push the toggle (and the
+    // rows below) downward; AwAUI's scroll anchoring would otherwise raise the offset
+    // to keep the toggle visually fixed, making the section unfold upward.
+    private void DisableReplyScrollAnchoring()
+    {
+        if (!IsMounted || _replyAnchoringCtl is not null) return;
+        if (_rootRef.Current?.GetScrollContainer() is not { } ctl) return;
+        _replyAnchoringWasOn = ctl.ScrollAnchoring;
+        if (_replyAnchoringWasOn) ctl.ScrollAnchoring = false;
+        _replyAnchoringCtl = ctl;
+    }
+
+    private void RestoreReplyScrollAnchoring()
+    {
+        if (_replyAnchoringCtl is not null) _replyAnchoringCtl.ScrollAnchoring = _replyAnchoringWasOn;
+        _replyAnchoringCtl = null;
+        _replyAnchoringWasOn = false;
+    }
+
     private void ToggleReplies(Comment c, PointerEvent e)
     {
+        DisableReplyScrollAnchoring();
         var rpid = c.Rpid;
         var childrenEl = FindAncestor(e.Target, "cm-children");
         var clip = childrenEl is null ? null : FindDescendant(childrenEl, "cm-replies-clip");

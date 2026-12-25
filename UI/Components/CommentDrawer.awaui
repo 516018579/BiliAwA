@@ -494,7 +494,11 @@
     {
         await Task.Yield();
         _shown.Value = show;
-        if (show) await StartAsync();
+        if (show)
+        {
+            Root?.RequestAfterLayout(DisableBodyScrollAnchoring);
+            await StartAsync();
+        }
     }
 
     private async Task StartAsync()
@@ -563,8 +567,9 @@
 
     private void OnBodyScroll(ScrollEvent e)
     {
-        if (_loading.Value || _busy.Value || !_hasMore.Value || _error.Value.Length > 0) return;
         if (e.Controller is not { } ctl) return;
+        if (ctl.ScrollAnchoring) ctl.ScrollAnchoring = false;
+        if (_loading.Value || _busy.Value || !_hasMore.Value || _error.Value.Length > 0) return;
         if (ctl.MaxOffset.Y - ctl.OffsetY <= AutoLoadMoreDistance) _ = LoadMoreAsync();
     }
 
@@ -592,6 +597,7 @@
 
     private void ToggleChildren(DynamicReply r, PointerEvent e)
     {
+        DisableBodyScrollAnchoring();
         var childrenEl = FindAncestor(e.Target, "cm-children");
         var clip = childrenEl is null ? null : FindDescendant(childrenEl, "cm-replies-clip");
         var oldHeight = clip?.BoundingRect.Height ?? 0;
@@ -607,6 +613,14 @@
         _openRoot.Value = r.Id;
         if (!_kids.Value.ContainsKey(r.Id)) _ = LoadChildrenAsync(r.Id);
         AnimateReplies(clip, oldHeight, true, r.Id);
+    }
+
+    // Replies are inserted above their toggle. Keep the drawer's own viewport from
+    // anchoring to the toggle, so expanding only pushes the content below downward.
+    private void DisableBodyScrollAnchoring()
+    {
+        if (!_shown.Value || _bodyRef.Current is not { } body) return;
+        if (body.ScrollController is { ScrollAnchoring: true } ctl) ctl.ScrollAnchoring = false;
     }
 
     private static Element? FindAncestor(Element? node, string cls)
