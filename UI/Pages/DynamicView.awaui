@@ -340,6 +340,22 @@ else
         _initial.Value = true;
         await LoadMoreAsync();
         await TopUpAsync();
+        // Refreshing replaces the list in place; bring the timeline back to the top so the
+        // new content starts from its first card instead of keeping the old scroll offset.
+        ScrollListToTop();
+    }
+
+    private void ScrollListToTop()
+    {
+        if (!IsMounted) return;
+        ResetListScroll();
+        Root?.RequestAfterLayout(ResetListScroll);
+    }
+
+    private void ResetListScroll()
+    {
+        if (!IsMounted || _listRef.Current?.ScrollController is not { } ctl) return;
+        if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
     }
 
     private async Task TopUpAsync()

@@ -114,6 +114,8 @@
         // Entering the dynamic page from the menu always refreshes the timeline; the page
         // itself stays mounted between routes so returning to it otherwise reuses stale data.
         if (to == "/dynamic") AppState.RequestDynamicRefresh();
+        // The cached home feed is reloaded from the menu once it has been idle long enough.
+        else if (to == "/home") HomeRefresh.RefreshIfStale();
     }
 
     private void ToggleTheme(PointerEvent e)

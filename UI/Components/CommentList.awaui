@@ -122,7 +122,7 @@
                     {
                         <span class="cm-pin"><text>置顶</text></span>
                     }
-                    <span><text>@Fmt.Date(c.Ctime)</text></span>
+                    <span><text>@Fmt.Ago(c.Ctime)</text></span>
                 </div>
                 @if (c.IsPinned)
                 {
