@@ -279,6 +279,8 @@ internal sealed class CdnTestMessage
 [JsonSerializable(typeof(PlayerLoadMessage))]
 [JsonSerializable(typeof(List<DanmakuDto>))]
 [JsonSerializable(typeof(List<SponsorSegmentDto>))]
+[JsonSerializable(typeof(HeatDto))]
+[JsonSerializable(typeof(List<ChapterDto>))]
 [JsonSerializable(typeof(StoryboardDto))]
 [JsonSerializable(typeof(List<SubtitleDto>))]
 [JsonSerializable(typeof(List<CDNResult>))]

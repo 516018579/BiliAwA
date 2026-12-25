@@ -37,7 +37,7 @@
     <AwAUI.UI.Portal>
       <div class="@("ve-coin-layer " + AppState.AccentClass)" role="presentation">
         <div class="ve-coin-backdrop" @onclick="ClosePanel"></div>
-        <div class="ve-tray ve-coin-tray" role="dialog" aria-modal="true" aria-label="投币设置">
+        <div @ref="_coinTrayRef" class="ve-tray ve-coin-tray" role="dialog" aria-modal="true" aria-label="投币设置">
       <div class="ve-tray-head">
         <text class="ve-tray-title">给这个视频投币</text>
         <AwAUI.UI.Button class="btn-el ve-tray-close" title="关闭投币设置" aria-label="关闭投币设置" Disabled="@(_busy.Value.Length > 0)" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
@@ -140,6 +140,7 @@
     private readonly State<int> _folderRev = new(0);
     private readonly Ref<Element> _likeBtnRef = new();
     private readonly Ref<Element> _coinBtnRef = new();
+    private readonly Ref<Element> _coinTrayRef = new();
     private readonly Ref<Element> _favBtnRef = new();
     private readonly Ref<Element> _coinArtRef = new();
     private readonly Ref<Element> _coinRingRef = new();
@@ -539,9 +540,32 @@
         if (!LoggedIn) { AppState.LoginOpen.Value = true; return; }
         if (_coined.Value >= 2) { AppState.Toast("已经为这个视频投满 2 枚硬币"); return; }
         if (_panel.Value == "coin") { _panel.Value = ""; return; }
-        _coinChoice.Value = _coined.Value == 1 ? 1 : 1;
+        // Default to two coins, but never preselect more than the video/account still allows.
+        _coinChoice.Value = _coined.Value == 1 ? 1 : 2;
         _coinAlsoLike.Value = !_liked.Value;
         _panel.Value = "coin";
+        Root?.RequestAfterLayout(PlaceCoinTray);
+    }
+
+    private void PlaceCoinTray()
+    {
+        if (!IsMounted || _panel.Value != "coin") return;
+        if (_coinBtnRef.Current is not { IsAttached: true } anchor || _coinTrayRef.Current is not { IsAttached: true } tray) return;
+        var a = anchor.GetBoundingClientRect();
+        var m = tray.GetBoundingClientRect();
+        double w = m.Width > 1 ? m.Width : 316;
+        double h = m.Height > 1 ? m.Height : 240;
+        double viewW = Root?.ViewportSize.Width ?? 1320;
+        double viewH = Root?.ViewportSize.Height ?? 905;
+        // The portal lives in the window overlay root, so element bounds already use the
+        // same viewport coordinates as this fixed tray. Align its right edge with the coin
+        // button and open just below it, clamping inside the window when space is tight.
+        double left = Math.Min(viewW - w - 12, Math.Max(12, (double)a.X + a.Width - w));
+        double below = (double)(a.Y + a.Height) + 8;
+        double top = Math.Max(12, Math.Min(below, viewH - h - 12));
+        tray.SetStyleOverride("left", left.ToString("0.##", CultureInfo.InvariantCulture) + "px");
+        tray.SetStyleOverride("top", top.ToString("0.##", CultureInfo.InvariantCulture) + "px");
+        tray.SetStyleOverride("visibility", "visible");
     }
 
     private async Task ConfirmCoinAsync()

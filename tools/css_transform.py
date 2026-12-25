@@ -14,6 +14,7 @@ DST = '/Users/kuro/Project/BiliAwA/Styles/app.css'
 ACCENTS = {
     'pink': '#fb7299', 'snow': '#e8ebf2', 'blue': '#7aa2ff', 'mint': '#4fd1a5',
     'orange': '#ff9f45', 'violet': '#a78bfa', 'cherry': '#ff5f7e', 'lime': '#b6e64a',
+    'bili': '#00aeec',
 }
 TAGS = {
     'button': 'btn-el', 'b': 't-b', 'i': 't-i', 'strong': 't-strong', 'em': 't-em',

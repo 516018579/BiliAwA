@@ -33,6 +33,25 @@ public static class PlayerPayload
     public static string DanmakuJson(List<Danmaku>? list) =>
         JsonSerializer.Serialize(ToJsonDanmaku(list), PlayerJsonContext.Default.ListDanmakuDto);
 
+    /// <summary>Serializes the energy curve when it finishes after playback has already started.</summary>
+    public static string HeatJson(HighEnergy heat) =>
+        JsonSerializer.Serialize(new HeatDto
+        {
+            StepSec = heat.StepSec,
+            MaxTime = heat.MaxTime,
+            Values = new List<double>(heat.Values),
+        }, PlayerJsonContext.Default.HeatDto);
+
+    /// <summary>Serializes chapter markers for the seek bar's late update.</summary>
+    public static string ChaptersJson(List<ViewPoint> marks) =>
+        JsonSerializer.Serialize(marks.Select(m => new ChapterDto
+        {
+            From = m.From,
+            To = m.To,
+            Type = m.Type,
+            Content = m.Content,
+        }).ToList(), PlayerJsonContext.Default.ListChapterDto);
+
     /// <summary>Serializes the community skip segments pushed after playback already started.</summary>
     public static string SponsorsJson(List<SponsorSegment>? list) =>
         JsonSerializer.Serialize(

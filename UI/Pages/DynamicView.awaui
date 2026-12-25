@@ -221,6 +221,7 @@ else
     private bool _busy;
     private bool _started;
     private bool _refreshing;
+    private bool _liveRefreshing;
 
     private string EmptyText => _only.Value != null ? "这位 UP 主最近没有发动态" : "关注的人还没有发新动态";
 
@@ -447,6 +448,9 @@ else
         {
             await LoadPortalAsync(false);
             await ResetAsync();
+            // The right-hand live column is part of the dynamic page, so a manual or
+            // idle-triggered refresh must update it along with the timeline and portal.
+            await RefreshLiveAsync(_cts?.Token ?? CancellationToken.None);
         }
         finally
         {
@@ -470,25 +474,37 @@ else
         {
             while (!ct.IsCancellationRequested)
             {
-                try
-                {
-                    var list = await BiliAwA.Core.AppServices.Bili.LiveFollows(ct);
-                    _live.Value = list.Where(f => !f.Stopped).OrderByDescending(f => f.Online).ToList();
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch
-                {
-                    if (_live.Value == null) _live.Value = new List<LiveFollow>();
-                }
+                await RefreshLiveAsync(ct);
                 await Task.Delay(90000, ct);
             }
         }
         catch (OperationCanceledException)
         {
             // page closed
+        }
+    }
+
+    private async Task RefreshLiveAsync(CancellationToken ct)
+    {
+        if (_liveRefreshing) return;
+        _liveRefreshing = true;
+        try
+        {
+            var list = await BiliAwA.Core.AppServices.Bili.LiveFollows(ct);
+            if (!IsMounted || ct.IsCancellationRequested) return;
+            _live.Value = list.Where(f => !f.Stopped).OrderByDescending(f => f.Online).ToList();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // page closed
+        }
+        catch
+        {
+            if (IsMounted && _live.Value == null) _live.Value = new List<LiveFollow>();
+        }
+        finally
+        {
+            _liveRefreshing = false;
         }
     }
 }

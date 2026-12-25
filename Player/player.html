@@ -179,12 +179,6 @@
 
     <!-- ------------------------------------------------ controls -->
     <div class="controls" id="controls">
-        <div class="live-dm-send" id="live-dm-send">
-          <input id="live-dm-input" class="live-dm-input" type="text" maxlength="20"
-                 placeholder="发个弹幕见证当下…" aria-label="发送弹幕" autocomplete="off" spellcheck="false" />
-        </div>
-
-
       <div class="seek-area" id="seek-area" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <canvas class="heat" id="heat" aria-hidden="true"></canvas>
         <div class="chapter-row" id="chapter-row" hidden>
@@ -243,12 +237,25 @@
 
         <span class="spacer"></span>
 
+        <div class="control-center">
+        <!-- Inline danmaku composer: style button, text field, split send button. -->
+        <div class="dm-composer" id="dm-composer">
+          <button type="button" class="dm-send-style" id="dm-send-btn" aria-label="弹幕样式：滚动 · 标准 · 白色" aria-haspopup="dialog" aria-expanded="false" title="弹幕样式">
+            <span class="dm-send-style-glyph" aria-hidden="true">A</span><span class="dm-send-style-dot" aria-hidden="true"></span>
+          </button>
+          <input id="dm-send-input" class="dm-send-input" type="text" maxlength="100" placeholder="发个友善的弹幕见证当下" aria-label="弹幕内容" autocomplete="off" spellcheck="false">
+          <button type="button" class="dm-send-submit" id="dm-send-submit" disabled>发送</button>
+        </div>
+        </div>
+
+        <span class="spacer"></span>
+
         <button type="button" class="icon-btn cc-trigger" id="cc-btn" aria-label="字幕" aria-haspopup="dialog" aria-expanded="false">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>
         </button>
 
         <button type="button" class="icon-btn" id="dm-btn" aria-label="弹幕开关" aria-pressed="true">
-          <svg class="dm-on-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M11.989 4.828c-.47 0-.975.004-1.515.012l-1.71-2.566a1.008 1.008 0 0 0-1.678 1.118l.999 1.5c-.681.018-1.403.04-2.164.068a4.013 4.013 0 0 0-3.83 3.44c-.165 1.15-.245 2.545-.245 4.185 0 1.965.115 3.67.35 5.116a4.012 4.012 0 0 0 3.763 3.363l.906.046c1.205.063 1.808.095 3.607.095a.988.988 0 0 0 0-1.975c-1.758 0-2.339-.03-3.501-.092l-.915-.047a2.037 2.037 0 0 1-1.91-1.708c-.216-1.324-.325-2.924-.325-4.798 0-1.563.076-2.864.225-3.904.14-.977.96-1.713 1.945-1.747 2.444-.087 4.465-.13 6.063-.131 1.598 0 3.62.044 6.064.13.96.034 1.71.81 1.855 1.814.075.524.113 1.962.141 3.065v.002c.01.342.017.65.025.88a.987.987 0 1 0 1.974-.068c-.008-.226-.016-.523-.025-.856v-.027c-.03-1.118-.073-2.663-.16-3.276-.273-1.906-1.783-3.438-3.74-3.507-.9-.032-1.743-.058-2.531-.078l1.05-1.46a1.008 1.008 0 0 0-1.638-1.177l-1.862 2.59c-.38-.004-.744-.007-1.088-.007h-.13Zm.521 4.775h-1.32v4.631h2.222v.847h-2.618v1.078h2.618l.003.678c.36.026.714.163 1.01.407h.11v-1.085h2.694v-1.078h-2.695v-.847H16.8v-4.63h-1.276a8.59 8.59 0 0 0 .748-1.42L15.183 7.8a14.232 14.232 0 0 1-.814 1.804h-1.518l.693-.308a8.862 8.862 0 0 0-.814-1.408l-1.045.352c.297.396.572.847.825 1.364Zm-4.18 3.564.154-1.485h1.98V8.294h-3.2v.98H9.33v1.43H7.472l-.308 3.453h2.277c0 1.166-.044 1.925-.12 2.277-.078.352-.386.528-.936.528-.308 0-.616-.022-.902-.055l.297 1.067.062.005c.285.02.551.04.818.04 1.001-.067 1.562-.419 1.694-1.057.11-.638.176-1.903.176-3.795h-2.2Zm7.458.11v-.858h-1.254v.858h1.254Zm-2.376-.858v.858h-1.199v-.858h1.2Zm-1.199-.946h1.2v-.902h-1.2v.902Zm2.321 0v-.902h1.254v.902h-1.254Z" clip-rule="evenodd"></path><path fill="currentColor" fill-rule="evenodd" d="M22.846 14.627a1 1 0 0 0-1.412.075l-5.091 5.703-2.216-2.275-.097-.086-.008-.005a1 1 0 0 0-1.322 1.493l2.963 3.041.093.083.007.005c.407.315 1 .27 1.354-.124l5.81-6.505.08-.102.005-.008a1 1 0 0 0-.166-1.295Z" clip-rule="evenodd"></path></svg>
+          <svg class="dm-on-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M11.989 4.828c-.47 0-.975.004-1.515.012l-1.71-2.566a1.008 1.008 0 0 0-1.678 1.118l.999 1.5c-.681.018-1.403.04-2.164.068a4.013 4.013 0 0 0-3.83 3.44c-.165 1.15-.245 2.545-.245 4.185 0 1.965.115 3.67.35 5.116a4.012 4.012 0 0 0 3.763 3.363l.906.046c1.205.063 1.808.095 3.607.095a.988.988 0 0 0 0-1.975c-1.758 0-2.339-.03-3.501-.092l-.915-.047a2.037 2.037 0 0 1-1.91-1.708c-.216-1.324-.325-2.924-.325-4.798 0-1.563.076-2.864.225-3.904.14-.977.96-1.713 1.945-1.747 2.444-.087 4.465-.13 6.063-.131 1.598 0 3.62.044 6.064.13.96.034 1.71.81 1.855 1.814.075.524.113 1.962.141 3.065v.002c.01.342.017.65.025.88a.987.987 0 1 0 1.974-.068c-.008-.226-.016-.523-.025-.856v-.027c-.03-1.118-.073-2.663-.16-3.276-.273-1.906-1.783-3.438-3.74-3.507-.9-.032-1.743-.058-2.531-.078l1.05-1.46a1.008 1.008 0 0 0-1.638-1.177l-1.862 2.59c-.38-.004-.744-.007-1.088-.007h-.13Zm.521 4.775h-1.32v4.631h2.222v.847h-2.618v1.078h2.618l.003.678c.36.026.714.163 1.01.407h.11v-1.085h2.694v-1.078h-2.695v-.847H16.8v-4.63h-1.276a8.59 8.59 0 0 0 .748-1.42L15.183 7.8a14.232 14.232 0 0 1-.814 1.804h-1.518l.693-.308a8.862 8.862 0 0 0-.814-1.408l-1.045.352c.297.396.572.847.825 1.364Zm-4.18 3.564.154-1.485h1.98V8.294h-3.2v.98H9.33v1.43H7.472l-.308 3.453h2.277c0 1.166-.044 1.925-.12 2.277-.078.352-.386.528-.936.528-.308 0-.616-.022-.902-.055l.297 1.067.062.005c.285.02.551.04.818.04 1.001-.067 1.562-.419 1.694-1.057.11-.638.176-1.903.176-3.795h-2.2Zm7.458.11v-.858h-1.254v.858h1.254Zm-2.376-.858v.858h-1.199v-.858h1.2Zm-1.199-.946h1.2v-.902h-1.2v.902Zm2.321 0v-.902h1.254v.902h-1.254Z" clip-rule="evenodd"></path><path class="dm-check" fill="currentColor" fill-rule="evenodd" d="M22.846 14.627a1 1 0 0 0-1.412.075l-5.091 5.703-2.216-2.275-.097-.086-.008-.005a1 1 0 0 0-1.322 1.493l2.963 3.041.093.083.007.005c.407.315 1 .27 1.354-.124l5.81-6.505.08-.102.005-.008a1 1 0 0 0-.166-1.295Z" clip-rule="evenodd"></path></svg>
           <svg class="dm-off-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="m8.085 4.891-.999-1.499a1.008 1.008 0 0 1 1.679-1.118l1.709 2.566c.54-.008 1.045-.012 1.515-.012h.13c.345 0 .707.003 1.088.007l1.862-2.59a1.008 1.008 0 0 1 1.637 1.177l-1.049 1.46c.788.02 1.631.046 2.53.078 1.958.069 3.468 1.6 3.74 3.507.088.613.13 2.158.16 3.276l.001.027c.01.333.017.63.025.856a.987.987 0 0 1-1.974.069c-.008-.23-.016-.539-.025-.881v-.002c-.028-1.103-.066-2.541-.142-3.065-.143-1.004-.895-1.78-1.854-1.813-2.444-.087-4.466-.13-6.064-.131-1.598 0-3.619.044-6.063.13a2.037 2.037 0 0 0-1.945 1.748c-.15 1.04-.225 2.341-.225 3.904 0 1.874.11 3.474.325 4.798.154.949.95 1.66 1.91 1.708a97.58 97.58 0 0 0 5.416.139.988.988 0 0 1 0 1.975c-2.196 0-3.61-.047-5.513-.141A4.012 4.012 0 0 1 2.197 17.7c-.236-1.446-.351-3.151-.351-5.116 0-1.64.08-3.035.245-4.184A4.013 4.013 0 0 1 5.92 4.96c.761-.027 1.483-.05 2.164-.069Zm4.436 4.707h-1.32v4.63h2.222v.848h-2.618v1.078h2.431a5.01 5.01 0 0 1 3.575-3.115V9.598h-1.276a8.59 8.59 0 0 0 .748-1.42l-1.089-.384a14.232 14.232 0 0 1-.814 1.804h-1.518l.693-.308a8.862 8.862 0 0 0-.814-1.408l-1.045.352c.297.396.572.847.825 1.364Zm-4.18 3.564.154-1.485h1.98V8.289h-3.2v.979h2.067v1.43H7.483l-.308 3.454h2.277c0 1.166-.044 1.925-.12 2.277-.078.352-.386.528-.936.528-.308 0-.616-.022-.902-.055l.297 1.067.062.004c.285.02.551.04.818.04 1.001-.066 1.562-.418 1.694-1.056.11-.638.176-1.903.176-3.795h-2.2Zm7.458.11v-.858h-1.254v.858H15.8Zm-2.376-.858v.858h-1.199v-.858h1.2Zm-1.199-.946h1.2v-.902h-1.2v.902Zm2.321 0v-.902H15.8v.902h-1.254Zm3.517 10.594a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-.002-1.502a2.5 2.5 0 0 1-2.217-3.657l3.326 3.398a2.49 2.49 0 0 1-1.109.259Zm2.5-2.5c0 .42-.103.815-.286 1.162l-3.328-3.401a2.5 2.5 0 0 1 3.614 2.239Z" clip-rule="evenodd"></path></svg>
         </button>
 
@@ -286,6 +293,11 @@
           </svg>
         </button>
       </div>
+    </div>
+
+    <!-- Quiet VOD position readout shown only while the main toolbar is idle. -->
+    <div class="idle-progress" id="idle-progress" aria-hidden="true">
+      <div class="idle-progress-played" id="idle-progress-played"></div>
     </div>
 
     <!-- ------------------------------------------------ sidebar collapse toggle -->
@@ -484,6 +496,53 @@
           <span id="cc-more-label">更多设置</span>
           <svg class="cc-more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ danmaku composer -->
+    <div class="popover popover-dm-send" id="dm-send-pop" role="dialog" aria-label="弹幕样式" aria-hidden="true">
+      <div class="pop-head">
+        <span>弹幕样式</span>
+      </div>
+      <div class="pop-body dm-send-body">
+        <div class="dm-send-preview" aria-hidden="true"><span id="dm-send-preview" class="is-placeholder">弹幕预览</span></div>
+        <div class="dm-send-line">
+          <span class="dm-send-label">位置</span>
+          <div class="dm-send-choices dm-send-modes" role="group" aria-label="弹幕位置">
+            <button type="button" class="dm-send-mode on" data-dm-mode="1" aria-pressed="true">滚动</button>
+            <button type="button" class="dm-send-mode" data-dm-mode="5" aria-pressed="false">顶部</button>
+            <button type="button" class="dm-send-mode" data-dm-mode="4" aria-pressed="false">底部</button>
+          </div>
+        </div>
+        <div class="dm-send-line">
+          <span class="dm-send-label">字号</span>
+          <div class="dm-send-choices dm-send-sizes" role="group" aria-label="弹幕字号">
+            <button type="button" class="dm-send-size" data-dm-size="18" aria-pressed="false">小</button>
+            <button type="button" class="dm-send-size on" data-dm-size="25" aria-pressed="true">标准</button>
+            <button type="button" class="dm-send-size" data-dm-size="36" aria-pressed="false">大</button>
+            <button type="button" class="dm-send-size" data-dm-size="45" aria-pressed="false">特大</button>
+          </div>
+        </div>
+        <div class="dm-send-line dm-send-line-colors">
+          <span class="dm-send-label">颜色</span>
+          <div class="dm-send-colors" role="group" aria-label="弹幕颜色">
+            <button type="button" class="dm-send-color on" data-dm-color="16777215" style="--swatch:#FFFFFF" aria-label="白色" aria-pressed="true" title="白色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="16646914" style="--swatch:#FE0302" aria-label="红色" aria-pressed="false" title="红色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="16740864" style="--swatch:#FF7200" aria-label="橙色" aria-pressed="false" title="橙色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="16765698" style="--swatch:#FFD302" aria-label="金色" aria-pressed="false" title="金色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="10546688" style="--swatch:#A0EE00" aria-label="青柠" aria-pressed="false" title="青柠"></button>
+            <button type="button" class="dm-send-color" data-dm-color="52480" style="--swatch:#00CD00" aria-label="绿色" aria-pressed="false" title="绿色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="58329" style="--swatch:#00E3D9" aria-label="青色" aria-pressed="false" title="青色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="1681151" style="--swatch:#19A6FF" aria-label="天蓝" aria-pressed="false" title="天蓝"></button>
+            <button type="button" class="dm-send-color" data-dm-color="4351678" style="--swatch:#4266BE" aria-label="蓝色" aria-pressed="false" title="蓝色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="10186239" style="--swatch:#9B6DFF" aria-label="紫色" aria-pressed="false" title="紫色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="16677305" style="--swatch:#FE79B9" aria-label="粉色" aria-pressed="false" title="粉色"></button>
+            <button type="button" class="dm-send-color" data-dm-color="16731790" style="--swatch:#FF4E8E" aria-label="玫红" aria-pressed="false" title="玫红"></button>
+          </div>
+        </div>
+        <div class="dm-send-foot">
+          <span class="dm-send-status" id="dm-send-status" role="status" aria-live="polite">发送后将以当前样式显示在画面中</span>
+        </div>
       </div>
     </div>
 

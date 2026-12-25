@@ -54,6 +54,47 @@ public partial class BiliClient
     // playurl
     // -----------------------------------------------------------------------
 
+    /// <summary>Posts a video danmaku at the current playback position (milliseconds).</summary>
+    public async Task SendVideoDanmakuAsync(long aid, string bvid, long cid, string text, long progressMs,
+        int mode, int fontSize, int color, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "请先登录");
+        text = (text ?? "").Trim();
+        if (text.Length == 0) throw new BiliException(-400, "弹幕不能为空");
+        if (text.Length > 100) throw new BiliException(-400, "弹幕不能超过100个字符");
+        if (cid <= 0 || (aid <= 0 && string.IsNullOrWhiteSpace(bvid)))
+            throw new BiliException(-400, "视频标识无效");
+        ValidateDanmakuStyle(mode, fontSize, color);
+
+        var form = new Dictionary<string, string>
+        {
+            ["type"] = "1",
+            ["oid"] = cid.ToString(),
+            ["msg"] = text,
+            ["progress"] = Math.Max(0, progressMs).ToString(),
+            ["mode"] = mode.ToString(),
+            ["fontsize"] = fontSize.ToString(),
+            ["color"] = color.ToString(),
+            ["pool"] = "0",
+            ["csrf"] = csrf,
+            // Without rnd Bilibili enforces a 90 second cooldown; this is its web client's value.
+            ["rnd"] = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1000).ToString(),
+        };
+        if (aid > 0) form["aid"] = aid.ToString();
+        if (!string.IsNullOrWhiteSpace(bvid)) form["bvid"] = bvid.Trim();
+        await PostFormAsync("https://api.bilibili.com/x/v2/dm/post", form, RefererFor(bvid), ct)
+            .ConfigureAwait(false);
+    }
+
+    private static void ValidateDanmakuStyle(int mode, int fontSize, int color)
+    {
+        if (mode is not (1 or 4 or 5)) throw new BiliException(-400, "不支持的弹幕位置");
+        if (fontSize is not (12 or 16 or 18 or 25 or 36 or 45 or 64))
+            throw new BiliException(-400, "不支持的弹幕字号");
+        if (color is < 0 or > 0xFFFFFF) throw new BiliException(-400, "弹幕颜色无效");
+    }
+
     public async Task<PlayUrlData> PlayUrlAsync(string bvid, long cid, long qn, CancellationToken ct = default)
     {
         if (qn == 0) qn = 80;

@@ -152,6 +152,7 @@
 
     controls: $('controls'), seekArea: $('seek-area'), track: $('track'), heat: $('heat'),
     bufferedFill: $('buffered-fill'), playedFill: $('played-fill'), ticks: $('ticks'), sponsorMarks: $('sponsor-marks'),
+    idleProgressPlayed: $('idle-progress-played'),
     chapterRow: $('chapter-row'), chapterLabels: $('chapter-labels'), chapterBtn: $('chapter-menu-btn'), chapterPop: $('chapter-pop'),
     seekThumb: $('seek-thumb'),
     preview: $('preview'), previewImg: $('preview-img'),
@@ -162,7 +163,12 @@
     volWrap: $('vol-wrap'), muteBtn: $('mute-btn'), volRange: $('vol-range'), volTip: $('vol-tip'),
     controlTip: $('control-tip'),
     refreshCover: $('live-refresh-cover'),
-    liveDmInput: $('live-dm-input'),
+    dmSendBtn: $('dm-send-btn'), dmSendComposer: $('dm-composer'), dmSendPop: $('dm-send-pop'), dmSendInput: $('dm-send-input'),
+    dmSendPreview: $('dm-send-preview'), dmSendStatus: $('dm-send-status'),
+    dmSendSubmit: $('dm-send-submit'),
+    dmSendModes: Array.prototype.slice.call(document.querySelectorAll('#dm-send-pop [data-dm-mode]')),
+    dmSendSizes: Array.prototype.slice.call(document.querySelectorAll('#dm-send-pop [data-dm-size]')),
+    dmSendColors: Array.prototype.slice.call(document.querySelectorAll('#dm-send-pop [data-dm-color]')),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
     qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
@@ -201,6 +207,10 @@
   };
 
   var video = el.video;
+
+  /* Outgoing danmaku style is independent of the display preferences in the settings
+     popover. Keep the chosen style after sending; only the draft clears on success. */
+  var dmSend = { mode: 1, fontSize: 25, color: 0xFFFFFF, requestId: 0, pending: '' };
 
   /* ---- 3a. measured network throughput for the native loading surfaces --- */
   /* DASH publishes only finished requests through its metrics facade. Each request's
@@ -1857,7 +1867,7 @@
 
       // Bilibili's energy graph is a flat, evenly translucent silhouette (not a
       // bright outlined curve over a fading gradient). Its colours are white for
-      // the unplayed area and the theme pink for genuinely watched intervals.
+      // the unplayed area and the app accent for genuinely watched intervals.
       // Keep the whole silhouette at one raised opacity; no stroke, glow or fade.
       paintArea('rgba(255,255,255,0.44)');
       if (watched.length) {
@@ -1872,9 +1882,15 @@
         if (!any) { ctx.restore(); return; }
         ctx.clip();
         // Replace, rather than stack on top of, the white base in watched spans.
-        // This matches the official flat pink overlay and avoids a milky cast.
+        // This keeps the official flat overlay shape without a milky cast and uses
+        // the same live accent as the rest of the player chrome.
         ctx.clearRect(0, 0, W, Hh);
-        paintArea('rgba(251,114,153,0.56)');
+        var accentRgb = '251, 114, 153';
+        try {
+          var resolved = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim();
+          if (/^\d{1,3}(,\s*\d{1,3}){2}$/.test(resolved)) accentRgb = resolved;
+        } catch (err) { /* keep the default accent when computed styles are unavailable */ }
+        paintArea('rgba(' + accentRgb + ',0.56)');
         ctx.restore();
       }
     }
@@ -2011,6 +2027,11 @@
     try { video.pause(); } catch (e) { /* noop */ }
     try { video.removeAttribute('src'); video.load(); } catch (e) { /* noop */ }
     clearStallWatchdog();
+    // A new source starts fresh; only a painted VOD position may reveal this line.
+    el.stage.classList.remove('has-idle-progress');
+    el.idleProgressPlayed.style.width = '0%';
+    lastPct = -1;
+    lastBufPct = -1;
   }
 
   function setupSource() {
@@ -2525,6 +2546,61 @@
 
   /* ---- 9. native messages ----------------------------------------------- */
 
+  // The native view changes video/comments before the new playurl resolves. Detach the
+  // previous stream at once so it cannot keep playing under the new video's information;
+  // the normal load message will replace this neutral boot state when it arrives.
+  function prepareVideoLoad() {
+    hideRefreshCover();
+    teardownMedia();
+    Danmaku.clear();
+    Subtitles.clear();
+    Heat.clear();
+    hideError();
+    hidePreview();
+    closePops();
+    hideCtxMenu();
+    closeToolPanels();
+    try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
+    state.loadToken += 1;
+    state.loaded = false;
+    state.buffering = false;
+    state.switching = false;
+    state.resumeSeekPending = false;
+    state.retryScheduled = false;
+    state.autoPlayPending = false;
+    state.autoStarted = false;
+    state.startedAt = 0;
+    state.isLive = false;
+    state.quietLoad = false;
+    state.url = '';
+    state.audioUrl = null;
+    state.title = '';
+    state.subtitle = '';
+    state.poster = '';
+    state.duration = 0;
+    state.startTime = 0;
+    state.pendingStart = 0;
+    state.chapters = [];
+    state.sponsors = [];
+    state.storyboard = null;
+    state.heat = null;
+    state.danmakuList = [];
+    state.viewerCount = 0;
+    renderViewerCount();
+    el.stage.classList.remove('is-live');
+    el.loading.hidden = true;
+    el.loading.classList.remove('seek-loading');
+    showCenterPlay(false);
+    if (el.title) el.title.textContent = '正在加载视频…';
+    if (el.subtitle) el.subtitle.textContent = '';
+    if (el.boot) {
+      el.bootText.textContent = '正在加载视频…';
+      el.boot.hidden = false;
+    }
+    syncBootSpinner();
+    scheduleLayout();
+  }
+
   function handleLoad(p) {
     if (!p || typeof p !== 'object') return;
 
@@ -2671,6 +2747,7 @@
     Danmaku.resize();
     applyPlaybackPresentation();
     scheduleLayout();
+    syncDmSendKind();
     updateVolumeUI();
     updateTransportUI();
     sendState(true);
@@ -2718,11 +2795,34 @@
       var v = p[k];
       if (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) root.style.setProperty(vars[k], v);
     });
+    if (typeof p.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.accent)) {
+      var r = parseInt(p.accent.slice(1, 3), 16), g = parseInt(p.accent.slice(3, 5), 16), b = parseInt(p.accent.slice(5, 7), 16);
+      var channel = function (v) { return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); };
+      var blend = function (tr, tg, tb, amount) {
+        return '#' + channel(r + (tr - r) * amount) + channel(g + (tg - g) * amount) + channel(b + (tb - b) * amount);
+      };
+      root.style.setProperty('--accent', p.accent);
+      root.style.setProperty('--accent-rgb', r + ', ' + g + ', ' + b);
+      root.style.setProperty('--accent-hi', blend(255, 255, 255, 0.34));
+      root.style.setProperty('--accent-hover', blend(255, 255, 255, 0.18));
+      root.style.setProperty('--accent-active', blend(0, 0, 0, 0.12));
+      root.style.setProperty('--accent-dim', 'rgba(' + r + ', ' + g + ', ' + b + ', 0.18)');
+      root.style.setProperty('--accent-line', 'rgba(' + r + ', ' + g + ', ' + b + ', 0.45)');
+      root.style.setProperty('--accent-ink', 0.2126 * r + 0.7152 * g + 0.0722 * b > 186 ? '#14151b' : '#ffffff');
+      // The energy graph is painted into a canvas, so it cannot resolve CSS variables
+      // itself. Repaint its current watched ranges immediately with the new accent.
+      if (typeof Heat !== 'undefined') Heat.draw();
+    }
+    if (typeof p.dark === 'boolean') {
+      root.dataset.theme = p.dark ? 'dark' : 'light';
+      root.classList.toggle('theme-light', !p.dark);
+    }
   }
 
   function handleCommand(name, value) {
     if (typeof name !== 'string') return;
     switch (name) {
+      case 'prepare-video-load': prepareVideoLoad(); return;
       case 'play': play(); break;
       case 'pause': pause(); break;
       case 'toggle': toggle(); break;
@@ -2756,6 +2856,7 @@
         if (Array.isArray(value)) appendDanmaku(value);
         else if (value && Array.isArray(value.list)) appendDanmaku(value.list);
         break;
+      case 'danmaku-send-result': finishDmSend(value); break;
       case 'live-danmaku':
         if (Array.isArray(value)) Danmaku.pushLive(value);
         else if (value && Array.isArray(value.list)) Danmaku.pushLive(value.list);
@@ -2769,6 +2870,17 @@
       // back hidden controls. The chip lives in the topbar and fades with it.
       case 'viewer-count': setViewerCount(value); return;
       case 'storyboard': setStoryboard(value); break;
+      case 'heat':
+        if (value && typeof value === 'object' && Array.isArray(value.values) && value.values.length) {
+          state.heat = value;
+          // Keep anything already watched while the new video's curve was in flight.
+          Heat.set(value, true);
+        }
+        break;
+      case 'chapters':
+        state.chapters = Array.isArray(value) ? value : [];
+        renderTicks();
+        break;
       case 'subtitles':
         Subtitles.setTracks(Array.isArray(value) ? value : (value && Array.isArray(value.tracks) ? value.tracks : []));
         break;
@@ -2924,10 +3036,13 @@
 
   function paintProgress(t, d) {
     if (state.isLive) return;
+    if (!el.stage.classList.contains('has-idle-progress')) el.stage.classList.add('has-idle-progress');
     var pct = d > 0 ? clamp(t / d, 0, 1) * 100 : 0;
     var segs = chapterSegEls.length > 0;
     if (Math.abs(pct - lastPct) > 0.02) {
       if (!segs) el.playedFill.style.width = pct.toFixed(3) + '%';
+      // Always use the whole-video percentage here, including chaptered videos.
+      el.idleProgressPlayed.style.width = pct.toFixed(3) + '%';
       el.seekThumb.style.left = pct.toFixed(3) + '%';
       el.seekArea.setAttribute('aria-valuenow', String(Math.round(pct)));
       if (segs) paintSegmentFills(t, bufferedEnd(), d);
@@ -4288,7 +4403,7 @@
   var liveIdleTimer = 0;
 
   function anyPopoverOpen() {
-    return [el.qualityPop, el.ratePop, el.dmPop, el.playSettingsPop, el.ccPop, el.chapterPop].some(function (p) {
+    return [el.qualityPop, el.ratePop, el.dmPop, el.dmSendPop, el.playSettingsPop, el.ccPop, el.chapterPop].some(function (p) {
       return !!(p && p.classList.contains('open'));
     });
   }
@@ -4326,6 +4441,7 @@
   function maybeIdle() {
     idleTimer = 0;
     if (!state.loaded || state.isLive || video.paused || state.seeking || anyPopoverOpen()) return;
+    if (dmSendFocused()) { idleTimer = setTimeout(maybeIdle, 1500); return; }
     if (el.controls.matches && el.controls.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 1500); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 900); return; }
     if (el.sideToggle && el.sideToggle.matches(':hover')) { idleTimer = setTimeout(maybeIdle, 1500); return; }
@@ -4336,6 +4452,7 @@
   /* Leaving the picture hides the VOD toolbar at once, even while paused or with the
      pointer resting on the controls (maybeIdle keeps those awake inside the player). */
   function hideVodChrome() {
+    if (dmSendFocused()) { wake(); return; }
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
     hidePreview();
     hideControlTip();
@@ -4347,7 +4464,7 @@
   function revealLiveChrome(show) {
     // A paused live room keeps its toolbar (and the room title) on screen.
     var paused = state.loaded && video.paused && !state.error;
-    var on = state.isLive && (!!show || paused);
+    var on = state.isLive && (!!show || paused || dmSendFocused());
     el.stage.classList.toggle('live-chrome-away', state.isLive && !on);
     if (!on) {
       if (liveIdleTimer) { clearTimeout(liveIdleTimer); liveIdleTimer = 0; }
@@ -4363,10 +4480,7 @@
   function liveMaybeIdle() {
     liveIdleTimer = 0;
     if (!state.isLive || !state.loaded || video.paused || state.seeking || anyPopoverOpen()) return;
-    if (el.liveDmInput && document.activeElement === el.liveDmInput) {
-      liveIdleTimer = setTimeout(liveMaybeIdle, 1200);
-      return;
-    }
+    if (dmSendFocused()) { liveIdleTimer = setTimeout(liveMaybeIdle, 1500); return; }
     if (el.controls.matches && el.controls.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
     if (el.volWrap.matches && el.volWrap.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 900); return; }
     if (el.sideToggle && el.sideToggle.matches(':hover')) { liveIdleTimer = setTimeout(liveMaybeIdle, 1200); return; }
@@ -4432,6 +4546,7 @@
     pop.setAttribute('aria-hidden', 'false');
     btn.setAttribute('aria-expanded', 'true');
     btn.classList.add('on');
+    if (which === 'cc') positionCcPop();
     wake();
   }
 
@@ -4493,7 +4608,195 @@
     setPlayExpanded(false);
     setCdnOpen(false);
     setCcExpanded(false);
+    if (el.dmSendPop) {
+      el.dmSendPop.classList.remove('open');
+      el.dmSendPop.setAttribute('aria-hidden', 'true');
+    }
+    if (el.dmSendBtn) {
+      el.dmSendBtn.setAttribute('aria-expanded', 'false');
+      el.dmSendBtn.classList.remove('on');
+    }
   }
+
+  /* ---- outgoing danmaku composer --------------------------------------- */
+  function dmSendLimit() { return state.isLive ? 20 : 100; }
+  function dmSendIsOpen() { return !!(el.dmSendPop && el.dmSendPop.classList.contains('open')); }
+  function dmSendFocused() { return !!(el.dmSendInput && document.activeElement === el.dmSendInput); }
+
+  function setDmSendStatus(message, error) {
+    if (!el.dmSendStatus) return;
+    el.dmSendStatus.textContent = message;
+    el.dmSendStatus.classList.toggle('error', !!error);
+  }
+
+  function dmSendDraftHint() {
+    var raw = el.dmSendInput ? (el.dmSendInput.value || '') : '';
+    var limit = dmSendLimit();
+    if (raw.length > limit) setDmSendStatus('直播弹幕最多 ' + limit + ' 个字', true);
+    else if (!raw.trim()) setDmSendStatus('发送后将以当前样式显示在画面中', false);
+    else setDmSendStatus('Enter 发送', false);
+  }
+
+  function dmSendHex(color) { return '#' + ('000000' + (color >>> 0).toString(16)).slice(-6); }
+
+  function renderDmSend() {
+    if (!el.dmSendInput) return;
+    var raw = el.dmSendInput.value || '';
+    var text = raw.trim();
+    var limit = dmSendLimit();
+    var over = raw.length > limit;
+    if (el.dmSendPreview) {
+      el.dmSendPreview.textContent = text || '弹幕预览';
+      el.dmSendPreview.classList.toggle('is-placeholder', !text);
+      el.dmSendPreview.style.color = text ? dmSendHex(dmSend.color) : '';
+      el.dmSendPreview.style.fontSize = text ? Math.max(13, Math.min(24, dmSend.fontSize * 0.64)) + 'px' : '';
+      el.dmSendPreview.title = text;
+    }
+    if (el.dmSendSubmit) {
+      el.dmSendSubmit.disabled = !!dmSend.pending || !text || over;
+      el.dmSendSubmit.textContent = dmSend.pending ? '发送中…' : '发送';
+    }
+    if (el.dmSendBtn) {
+      var colorButton = el.dmSendColors.find(function (b) { return Number(b.getAttribute('data-dm-color')) === dmSend.color; });
+      var modeLabel = dmSend.mode === 5 ? '顶部' : (dmSend.mode === 4 ? '底部' : '滚动');
+      var sizeLabel = dmSend.fontSize === 18 ? '小' : (dmSend.fontSize === 36 ? '大' : (dmSend.fontSize === 45 ? '特大' : '标准'));
+      var styleName = (colorButton ? colorButton.getAttribute('aria-label') : '白色') + ' · ' + modeLabel + ' · ' + sizeLabel;
+      el.dmSendBtn.style.setProperty('--dm-style-color', dmSendHex(dmSend.color));
+      el.dmSendBtn.title = '弹幕样式：' + styleName;
+      el.dmSendBtn.setAttribute('aria-label', '弹幕样式：' + styleName);
+    }
+    el.dmSendInput.readOnly = !!dmSend.pending;
+  }
+
+  function syncDmSendOptions() {
+    el.dmSendModes.forEach(function (b) {
+      var on = Number(b.getAttribute('data-dm-mode')) === dmSend.mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    el.dmSendSizes.forEach(function (b) {
+      var on = Number(b.getAttribute('data-dm-size')) === dmSend.fontSize;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    el.dmSendColors.forEach(function (b) {
+      var on = Number(b.getAttribute('data-dm-color')) === dmSend.color;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    renderDmSend();
+  }
+
+  function syncDmSendKind() {
+    if (!el.dmSendInput) return;
+    var limit = dmSendLimit();
+    el.dmSendInput.maxLength = limit;
+    el.dmSendInput.placeholder = state.isLive ? '发个弹幕见证当下' : '发个友善的弹幕见证当下';
+    if (!dmSend.pending) dmSendDraftHint();
+    renderDmSend();
+  }
+
+  function positionDmSendPop() {
+    if (!dmSendIsOpen()) return;
+    var sr = el.stage.getBoundingClientRect();
+    var anchor = (el.dmSendBtn.closest && el.dmSendBtn.closest('.dm-composer')) || el.dmSendBtn;
+    var ar = anchor.getBoundingClientRect();
+    var w = el.dmSendPop.offsetWidth || 332;
+    var right = Math.max(8, Math.min(sr.right - ar.right, Math.max(8, sr.width - w - 8)));
+    el.dmSendPop.style.right = Math.round(right) + 'px';
+    el.dmSendPop.style.bottom = Math.round(Math.max(8, sr.bottom - ar.top + 10)) + 'px';
+    el.dmSendPop.style.maxHeight = Math.max(120, Math.floor(ar.top - sr.top - 12)) + 'px';
+  }
+
+  function positionCcPop() {
+    if (!el.ccPop || !el.ccBtn || !el.ccPop.classList.contains('open')) return;
+    var sr = el.stage.getBoundingClientRect();
+    var ar = el.ccBtn.getBoundingClientRect();
+    var w = el.ccPop.offsetWidth || 252;
+    var centeredRight = sr.right - (ar.left + ar.width / 2 + w / 2);
+    el.ccPop.style.right = Math.round(Math.max(8, Math.min(centeredRight, Math.max(8, sr.width - w - 8)))) + 'px';
+    el.ccPop.style.bottom = Math.round(Math.max(8, sr.bottom - ar.top + 10)) + 'px';
+    el.ccPop.style.maxHeight = Math.max(120, Math.floor(ar.top - sr.top - 12)) + 'px';
+  }
+
+  function toggleDmSendPop() {
+    if (!el.dmSendPop || !el.dmSendBtn || !el.dmSendInput) return;
+    var opening = !dmSendIsOpen();
+    closePops();
+    if (!opening) return;
+    syncDmSendOptions();
+    syncDmSendKind();
+    el.dmSendPop.classList.add('open');
+    el.dmSendPop.setAttribute('aria-hidden', 'false');
+    el.dmSendBtn.setAttribute('aria-expanded', 'true');
+    el.dmSendBtn.classList.add('on');
+    positionDmSendPop();
+    wake();
+  }
+
+  function submitDmSend() {
+    if (!el.dmSendInput || dmSend.pending) return;
+    var text = (el.dmSendInput.value || '').trim();
+    var limit = dmSendLimit();
+    if (!text) { setDmSendStatus('请输入弹幕内容', true); el.dmSendInput.focus(); return; }
+    if (text.length > limit) { dmSendDraftHint(); el.dmSendInput.focus(); return; }
+    var requestId = 'dm-' + (++dmSend.requestId);
+    var sent = Bridge.send('danmaku-send', {
+      requestId: requestId, text: text, mode: dmSend.mode, fontSize: dmSend.fontSize, color: dmSend.color,
+      progressMs: Math.max(0, Math.round((Number(video.currentTime) || 0) * 1000)),
+    });
+    if (!sent) { setDmSendStatus('当前环境无法发送弹幕', true); return; }
+    dmSend.pending = requestId;
+    setDmSendStatus('正在发送…', false);
+    renderDmSend();
+  }
+
+  function finishDmSend(value) {
+    if (!value || typeof value !== 'object' || !dmSend.pending || value.requestId !== dmSend.pending) return;
+    dmSend.pending = '';
+    if (value.ok) {
+      if (el.dmSendInput) el.dmSendInput.value = '';
+      renderDmSend();
+      setDmSendStatus('已发送，可以继续发一条', false);
+    } else {
+      renderDmSend();
+      setDmSendStatus('发送失败，内容已保留', true);
+    }
+    wake();
+  }
+
+  function bindDmSendComposer() {
+    if (!el.dmSendPop || !el.dmSendBtn || !el.dmSendInput) return;
+    el.dmSendBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleDmSendPop(); });
+    // The panel is click-only: it stays open while the pointer travels to the input or swatches.
+    el.dmSendPop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    el.dmSendPop.addEventListener('click', function (e) { e.stopPropagation(); });
+    el.dmSendInput.addEventListener('input', function () {
+      if (!dmSend.pending) dmSendDraftHint();
+      renderDmSend();
+      wake();
+    });
+    el.dmSendInput.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); submitDmSend(); }
+      else if (e.key === 'Escape') { e.preventDefault(); el.dmSendInput.blur(); closePops(); wake(); }
+    });
+    el.dmSendInput.addEventListener('focus', function () { if (state.isLive) armLiveIdle(); else wake(); });
+    el.dmSendInput.addEventListener('blur', function () { if (state.isLive) armLiveIdle(); else wake(); });
+    el.dmSendSubmit.addEventListener('click', function (e) { e.stopPropagation(); submitDmSend(); });
+    el.dmSendModes.forEach(function (b) {
+      b.addEventListener('click', function () { dmSend.mode = Number(b.getAttribute('data-dm-mode')) || 1; syncDmSendOptions(); wake(); });
+    });
+    el.dmSendSizes.forEach(function (b) {
+      b.addEventListener('click', function () { dmSend.fontSize = Number(b.getAttribute('data-dm-size')) || 25; syncDmSendOptions(); wake(); });
+    });
+    el.dmSendColors.forEach(function (b) {
+      b.addEventListener('click', function () { dmSend.color = Number(b.getAttribute('data-dm-color')) || 0; syncDmSendOptions(); wake(); });
+    });
+    renderDmSend();
+  }
+
 
   var layoutRaf = 0;
 
@@ -4502,6 +4805,8 @@
     layoutRaf = requestAnimationFrame(function () {
       layoutRaf = 0;
       applyVideoPresentation();
+      positionDmSendPop();
+      positionCcPop();
       Danmaku.resize();
       Subtitles.layout();
       Heat.draw();
@@ -4999,26 +5304,7 @@
       e.stopPropagation();
       Bridge.send('refresh-live');
     });
-    function sendLiveDanmaku() {
-      if (!el.liveDmInput) return;
-      var text = (el.liveDmInput.value || '').trim();
-      if (!text) return;
-      if (!Bridge.send('live-danmaku', { text: text })) return;
-      el.liveDmInput.value = '';
-      wake();
-    }
-    if (el.liveDmInput) {
-      el.liveDmInput.addEventListener('keydown', function (e) {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          sendLiveDanmaku();
-        }
-      });
-      el.liveDmInput.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-      el.liveDmInput.addEventListener('click', function (e) { e.stopPropagation(); });
-      el.liveDmInput.addEventListener('input', function () { wake(); });
-    }
+    bindDmSendComposer();
     el.centerPlay.addEventListener('click', function () { toggle(); wake(); });
     el.muteBtn.addEventListener('click', function () { setMuted(); wake(); });
 
@@ -5275,13 +5561,14 @@
     });
 
     document.addEventListener('pointerdown', function (e) {
-      if (!anyPopoverOpen()) return;
       var t = e.target;
+      if (dmSendFocused() && !(t && t.closest && t.closest('.dm-composer'))) el.dmSendInput.blur();
+      if (!anyPopoverOpen()) return;
       // The chapter list is a popover too, but its own items must stay clickable: without
       // this exemption its pointerdown closed the list before the click could select a row.
       if (t && t.closest && (t.closest('.popover') || t.closest('#chapter-pop') || t.closest('#chapter-menu-btn')
         || t.closest('#quality-btn') || t.closest('#rate-btn') || t.closest('#dm-settings-btn')
-        || t.closest('#play-settings-btn') || t.closest('#cc-btn'))) return;
+        || t.closest('#play-settings-btn') || t.closest('#cc-btn') || t.closest('#dm-send-btn') || t.closest('.dm-composer'))) return;
       closePops();
       // The press that dismissed a panel over the video must only dismiss it,
       // not fall through as a click-to-pause on the player surface.

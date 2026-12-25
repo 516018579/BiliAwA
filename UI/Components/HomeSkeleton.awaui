@@ -1,45 +1,154 @@
-<div class="home-skeleton">
-  @if (Hero)
-  {
-    <div class="sk hero"></div>
-  }
-  <div class="grid" @ref="_grid">
-    @for (var i = 0; i < Count; i++)
+@* Mirrors HomeRecommend: the same virtual landscape columns, a hero spanning
+   three columns by two rows with side cards filling the rest of the top block,
+   then the ordinary virtual grid underneath. All placeholders use the loaded
+   card geometry, not the generic CSS grid / fixed banner sizes. *@
+@if (Hero)
+{
+  <div class="home-skel-top">
+    <div class="sk home-skel-hero" style="@HeroStyle"></div>
+    @if (SideCols > 0)
     {
-      <div class="sk-card">
-        <div class="sk thumb"></div>
-        <div class="sk line"></div>
-        <div class="sk line short"></div>
+      <div class="home-skel-side" style="@SideStyle">
+        @for (var i = 0; i < SideCount; i++)
+        {
+          <div class="sk-card home-skel-card">
+            <div class="sk home-skel-thumb" style="@ThumbStyle"></div>
+            <div class="sk line title"></div>
+            <div class="sk line short"></div>
+            <div class="sk subrow">
+              <div class="sk face"></div>
+              <div class="sk meta"></div>
+            </div>
+          </div>
+        }
       </div>
     }
   </div>
+}
+<div class="home-skel-grid" @ref="_host">
+  <GridSkeleton Mode="virtual" Count="@BottomCount" />
 </div>
 
 @code {
     public bool Hero { get; set; } = true;
-    public int Count { get; set; } = 8;
-    /// <summary>Raised once the skeleton grid has real layout bounds.</summary>
+    /// <summary>Initial feed item count to represent (including hero and side cards).</summary>
+    public int Count { get; set; } = 24;
+    /// <summary>Raised once the bottom virtual grid has real layout bounds.</summary>
     public Action<Element>? OnGridReady { get; set; }
 
-    private readonly Ref<Element> _grid = new();
+    private const int HeroColumns = 3;
+    private const double ColumnGap = 16;
+    private const double RowGap = 20;
+    private const double LandscapeRatio = 9.6 / 16.0;
+    private const double CardChromeHeight = 78.06;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private readonly State<double> _width = new(0);
+    private readonly Ref<Element> _host = new();
+    private UIRoot? _layoutRoot;
     private bool _left;
+    private bool _notified;
+
+    private double Width
+    {
+        get
+        {
+            if (_width.Value > 1) return _width.Value;
+            var viewport = Root?.ViewportSize.Width ?? 0;
+            return viewport > 126 ? viewport - 126 : 0;
+        }
+    }
+
+    private int Columns
+    {
+        get
+        {
+            var width = Width;
+            return width > 1 ? VirtualCardGrid.LandscapeColumns(width, out _) : 1;
+        }
+    }
+
+    private double ColWidth
+    {
+        get
+        {
+            var width = Width;
+            if (width <= 1) return 0;
+            var cols = Columns;
+            return Math.Max(0, (width - ColumnGap * (cols - 1)) / cols);
+        }
+    }
+
+    private int LeadingCards => Hero ? 5 : 0;
+    private bool Capped => Columns > HeroColumns;
+    private int SideCols => Hero && Capped && Count > LeadingCards ? Columns - HeroColumns : 0;
+    private int SideCount => Math.Min(SideCols * 2, Math.Max(0, Count - LeadingCards));
+    private int BottomCount => Math.Max(0, Count - LeadingCards - SideCount);
+    private double HeroRows => Math.Clamp(Columns / 2.0, 1.0, 2.0);
+    private double CardHeight => ColWidth * LandscapeRatio + CardChromeHeight;
+    private double HeroHeight => HeroRows * CardHeight + Math.Max(0, HeroRows - 1) * RowGap;
+
+    private string HeroStyle
+    {
+        get
+        {
+            var width = Width;
+            var heroWidth = ColWidth * HeroColumns + ColumnGap * (HeroColumns - 1);
+            var size = heroWidth.ToString("0.###", Inv);
+            var flex = Capped
+                ? $"flex:0 0 {size}px;width:{size}px;"
+                : "flex:1 1 0;";
+            return flex + $"height:{HeroHeight.ToString("0.###", Inv)}px;";
+        }
+    }
+
+    private string SideStyle => $"grid-template-columns:repeat({SideCols},minmax(0,1fr));";
+    private string ThumbStyle => $"height:{(ColWidth * LandscapeRatio).ToString("0.###", Inv)}px;";
 
     protected override void OnMount()
     {
         base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
         Root?.RequestAfterLayout(NotifyReady);
     }
 
     protected override void OnUnmount()
     {
         _left = true;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
         base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (root == _layoutRoot && IsMounted) MeasureWidth();
+    }
+
+    private void MeasureWidth()
+    {
+        if (_host.Current is not { IsAttached: true } host || host.BoundingRect.Width <= 1) return;
+        var width = host.BoundingRect.Width;
+        if (Math.Abs(width - _width.Value) > 0.5) _width.Value = width;
     }
 
     private void NotifyReady()
     {
-        if (_left || !IsMounted || _grid.Current is not { } grid) return;
-        if (!grid.IsAttached || !grid.IsRendered) return;
+        if (_left || _notified || !IsMounted || _host.Current is not { IsAttached: true } host) return;
+        Element? grid = null;
+        foreach (var child in host.Children)
+        {
+            if (child.IsAttached && child.IsRendered && child.BoundingRect.Width > 1 && child.BoundingRect.Height > 1)
+            {
+                grid = child;
+                break;
+            }
+        }
+        if (grid is null) return;
+        _notified = true;
+        var width = host.BoundingRect.Width > 1 ? host.BoundingRect.Width : grid.BoundingRect.Width;
+        if (width > 1 && Math.Abs(width - _width.Value) > 0.5) _width.Value = width;
         OnGridReady?.Invoke(grid);
     }
 }

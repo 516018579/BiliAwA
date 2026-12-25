@@ -209,6 +209,7 @@ public static class AppState
                 "#a78bfa" => "violet",
                 "#ff5f7e" => "cherry",
                 "#b6e64a" => "lime",
+                "#00aeec" => "bili",
                 _ => "pink",
             };
         }
@@ -240,6 +241,7 @@ public static class AppState
     private static readonly HashSet<string> NamedAccentHexes = new(StringComparer.OrdinalIgnoreCase)
     {
         "#e8ebf2", "#7aa2ff", "#4fd1a5", "#ff9f45", "#a78bfa", "#ff5f7e", "#b6e64a",
+        "#00aeec",
     };
 
     /// <summary>

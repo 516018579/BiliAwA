@@ -38,6 +38,13 @@ public sealed class PlayerChannel
         LiveLottery = "";
     }
 
+    /// <summary>
+    /// Stops the old stream as soon as another video is opened. Waiting for its replacement
+    /// must not leave the previous video playing under the new title and comments.
+    /// </summary>
+    public void PrepareVideoLoad() =>
+        Host?.Send("{\"type\":\"cmd\",\"name\":\"prepare-video-load\"}");
+
     /// <summary>Hands a settings envelope to the mounted host.</summary>
     public void SetSettings(string json)
     {
@@ -67,6 +74,14 @@ public sealed class PlayerChannel
     /// <summary>Closes any open quality, speed or danmaku panel on the player page.</summary>
     public void DismissPlayerPanels() =>
         Host?.Send("{\"type\":\"cmd\",\"name\":\"dismiss-popovers\"}");
+
+    /// <summary>Returns the result of a danmaku the page posted, so its composer can clear or retry.</summary>
+    public void PushDanmakuSendResult(bool ok, string requestId)
+    {
+        var id = System.Text.Json.JsonSerializer.Serialize(requestId ?? "");
+        Host?.Send("{\"type\":\"cmd\",\"name\":\"danmaku-send-result\",\"value\":{\"ok\":" +
+                   (ok ? "true" : "false") + ",\"requestId\":" + id + "}}");
+    }
 
     /// <summary>Sends player-side CDN speed test results back to the mounted page.</summary>
     public void PushCdnResults(string json) =>
@@ -114,6 +129,20 @@ public sealed class PlayerChannel
     {
         if (storyboardJson is null or "null") return;
         Host?.Send($"{{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":{storyboardJson}}}");
+    }
+
+    /// <summary>Supplies the energy curve when it finishes after playback already started.</summary>
+    public void PushHeat(string heatJson)
+    {
+        if (heatJson is null or "null") return;
+        Host?.Send($"{{\"type\":\"cmd\",\"name\":\"heat\",\"value\":{heatJson}}}");
+    }
+
+    /// <summary>Supplies chapter markers when they finish after playback already started.</summary>
+    public void PushChapters(string chaptersJson)
+    {
+        if (string.IsNullOrEmpty(chaptersJson)) return;
+        Host?.Send($"{{\"type\":\"cmd\",\"name\":\"chapters\",\"value\":{chaptersJson}}}");
     }
 
     /// <summary>Supplies the official subtitle track list when the player API answers after playback began.</summary>

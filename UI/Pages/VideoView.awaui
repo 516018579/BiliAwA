@@ -23,8 +23,8 @@
             </div>
             <div class="vw-side">
                 <div class="vw-tabs">
-                    <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "info")"><text>简介</text></AwAUI.UI.Button>
-                    <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => _sideTab.Value = "comments")">
+                    <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => ShowSideTab("info"))"><text>简介</text></AwAUI.UI.Button>
+                    <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => ShowSideTab("comments"))">
                         <text>评论</text>
                         @if (_detail.Value is { } commentTabInfo)
                         {
@@ -32,14 +32,13 @@
                         }
                     </AwAUI.UI.Button>
                 </div>
-                @* Padding lives on the outer panel while the inner element scrolls, so
-                   the card's inset stays visible instead of letting rows slide under it. *@
+                @* Both tabs stay mounted so switching keeps scroll positions, drafts and expanded
+                   replies. The inset scrollports overlay one another; CSS hides the inactive one
+                   with visibility (not display:none) so its layout and scroll range are retained. *@
                 <div class="vw-panel">
-                <div class="vw-panel-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
-                    @if (_sideTab.Value == "info")
+                <div class="@("vw-panel-scroll" + (_sideTab.Value == "info" ? " is-active" : ""))" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
+                    @if (_detail.Value is { } info)
                     {
-                        @if (_detail.Value is { } info)
-                        {
                             <VideoOwnerCard @key="@info.Owner.Mid" Owner="@info.Owner" Pubdate="@info.Pubdate" ShowFollower="@true" />
                             <ClientVideoHead @key="@("cvh-" + info.Bvid)" Title="@info.Title" Desc="@info.Desc" />
                             <div class="vw-info-meta">
@@ -101,12 +100,11 @@
                             }
                         }
                     }
-                    else
+                </div>
+                <div class="@("vw-panel-scroll" + (_sideTab.Value == "comments" ? " is-active" : ""))" @ref="_commentScrollRef" @onscroll="OnCommentsScroll">
+                    @if (_detail.Value is { } c1)
                     {
-                        @if (_detail.Value is { } c1)
-                        {
-                            <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
-                        }
+                        <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
                     }
                 </div>
                 </div>
@@ -264,6 +262,7 @@ else
     private readonly State<string> _sideTab = new("info");
     private bool _client;
     private readonly Ref<Element> _railScrollRef = new();
+    private readonly Ref<Element> _commentScrollRef = new();
 
     private readonly State<List<Comment>> _comments = new(new List<Comment>());
     private readonly State<string> _commentSort = new("hot");
@@ -345,6 +344,7 @@ else
         // Never let a freshly mounted player pick up the previous page's payload from the
         // window-scoped player queue while this page is still resolving its stream.
         Ctx.Player.ClearPendingLoad();
+        Ctx.Player.PrepareVideoLoad();
         Ctx.Player.SetSidebarCollapsed(_sideCollapsed.Value);
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
@@ -412,22 +412,35 @@ else
         // The rail owns its viewport. Expanding the collection above the related list must
         // push those rows down on screen; AwAUI's scroll anchoring would otherwise raise
         // the rail scroll offset by the inserted height and keep the rows visually fixed.
-        if (_railScrollRef.Current is { } rail) rail.ScrollController.ScrollAnchoring = false;
+        if (_railScrollRef.Current?.ScrollController is { } rail) rail.ScrollAnchoring = false;
+        if (_commentScrollRef.Current?.ScrollController is { } comments) comments.ScrollAnchoring = false;
+    }
+
+    /// <summary>Changes the visible tab without unmounting either tab's content.</summary>
+    private void ShowSideTab(string tab)
+    {
+        if (tab != "comments" && tab != "info") return;
+        if (_sideTab.Value == tab) return;
+        _sideTab.Value = tab;
+        if (tab == "comments") CheckCommentPreload();
     }
 
     private void OnRelatedScroll(ScrollEvent e)
     {
         if (e.Controller is not { } ctl) return;
         if (ctl.ScrollAnchoring) ctl.ScrollAnchoring = false;
-        if (_sideTab.Value == "comments")
-        {
-            MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
-            return;
-        }
         if (_sideTab.Value != "info") return;
         _relatedScrollTick++;
         if (ctl.MaxOffset.Y - ctl.OffsetY > 180) return;
         RequestMoreRelated();
+    }
+
+    private void OnCommentsScroll(ScrollEvent e)
+    {
+        if (e.Controller is not { } ctl) return;
+        if (ctl.ScrollAnchoring) ctl.ScrollAnchoring = false;
+        if (_sideTab.Value != "comments") return;
+        MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
     }
 
     private void MaybeLoadMoreComments(double offset, double maxOffset)
@@ -445,6 +458,7 @@ else
 
     private void OnVideoMainScroll(ScrollEvent e)
     {
+        if (!_client || _sideTab.Value != "comments") return;
         if (e.Controller is not { } ctl) return;
         MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
     }
@@ -620,13 +634,16 @@ else
                 ? SponsorBlock.SponsorSegmentsAsync(bvid, cid, Settings.Assist.SponsorServer, ct)
                 : Task.FromResult(new List<SponsorSegment>());
 
-            var warm = TimeSpan.FromMilliseconds(1200);
-            var danmaku = await Shortly(danmakuTask, warm);
-            var heat = await Shortly(heatTask, warm);
-            var marks = await Shortly(marksTask, warm);
-            var storyboard = await Shortly(storyboardTask, warm);
-            var subtitles = await Shortly(subtitleTask, warm);
-            var sponsors = await Shortly(sponsorTask, warm);
+            // Never put a timer between the stream and the player. These extras start alongside
+            // Play; only results that are already complete go in the first payload, and every
+            // late result is pushed by PushLateAsync. Waiting on them here used to hold a new
+            // video behind up to six warm-up timeouts while the side rail already showed it.
+            var danmaku = Ready(danmakuTask);
+            var heat = Ready(heatTask);
+            var marks = Ready(marksTask);
+            var storyboard = Ready(storyboardTask);
+            var subtitles = Ready(subtitleTask);
+            var sponsors = Ready(sponsorTask);
 
             if (!Current()) return;
             var detail = _detail.Value;
@@ -666,13 +683,13 @@ else
         }
     }
 
-    /// <summary>Waits for a task but gives up after the warm-up window instead of blocking playback.</summary>
-    private static async Task<T?> Shortly<T>(Task<T> task, TimeSpan window) where T : class
+    /// <summary>Reads only an already-finished optional request, without waiting for it.</summary>
+    private static T? Ready<T>(Task<T> task) where T : class
     {
+        if (!task.IsCompletedSuccessfully) return null;
         try
         {
-            var finished = await Task.WhenAny(task, Task.Delay(window)).ConfigureAwait(false);
-            return ReferenceEquals(finished, task) ? await task.ConfigureAwait(false) : null;
+            return task.GetAwaiter().GetResult();
         }
         catch
         {
@@ -723,6 +740,18 @@ else
                     Ctx.Player.PushStoryboard(PlayerPayload.StoryboardJson(storyboard));
             }
 
+            if (heat is null)
+            {
+                heat = await Full(heatTask).ConfigureAwait(false);
+                if (heat is not null && Current()) Ctx.Player.PushHeat(PlayerPayload.HeatJson(heat));
+            }
+
+            if (marks is null)
+            {
+                marks = await Full(marksTask).ConfigureAwait(false);
+                if (marks is not null && Current()) Ctx.Player.PushChapters(PlayerPayload.ChaptersJson(marks));
+            }
+
             if (subtitles is null)
             {
                 subtitles = await Full(subtitleTask).ConfigureAwait(false);
@@ -737,10 +766,6 @@ else
                     Ctx.Player.PushSponsorSegments(PlayerPayload.SponsorsJson(sponsors));
             }
 
-            // The remaining two only affect decorations the payload can rebuild on a reload, so
-            // they are logged rather than pushed.
-            _ = heat ?? await Full(heatTask).ConfigureAwait(false);
-            _ = marks ?? await Full(marksTask).ConfigureAwait(false);
         }
         catch { /* best effort */ }
     }
@@ -867,6 +892,20 @@ else
                         _ = AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{ds.GetRawText()}}}");
                     }
                     break;
+                case "danmaku-send":
+                    {
+                        var dmText = root.TryGetProperty("text", out var dmTextEl) && dmTextEl.ValueKind == JsonValueKind.String
+                            ? dmTextEl.GetString() ?? "" : "";
+                        var dmMode = root.TryGetProperty("mode", out var dmModeEl) && dmModeEl.TryGetInt32(out var m) ? m : 1;
+                        var dmSize = root.TryGetProperty("fontSize", out var dmSizeEl) && dmSizeEl.TryGetInt32(out var f) ? f : 25;
+                        var dmColor = root.TryGetProperty("color", out var dmColorEl) && dmColorEl.TryGetInt32(out var c) ? c : 0xFFFFFF;
+                        var dmProgress = root.TryGetProperty("progressMs", out var dmProgressEl) && dmProgressEl.TryGetInt64(out var p)
+                            ? Math.Max(0, p) : (long)Math.Max(0, Math.Round(_time * 1000));
+                        var dmRequest = root.TryGetProperty("requestId", out var dmReqEl) && dmReqEl.ValueKind == JsonValueKind.String
+                            ? dmReqEl.GetString() ?? "" : "";
+                        _ = SendVideoDanmakuAsync(dmText, dmProgress, dmMode, dmSize, dmColor, dmRequest);
+                    }
+                    break;
                 case "subtitle-settings":
                     if (root.TryGetProperty("settings", out var ss) && ss.ValueKind == JsonValueKind.Object)
                     {
@@ -924,6 +963,33 @@ else
             }
         }
         catch { /* malformed bridge message */ }
+    }
+
+    private async Task SendVideoDanmakuAsync(string text, long progressMs, int mode, int fontSize, int color, string requestId)
+    {
+        var ok = false;
+        try
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) { AppState.Toast("弹幕不能为空"); return; }
+            if (!AppState.Auth.Value.LoggedIn) { AppState.Toast("登录后才能发送弹幕"); return; }
+            if (_cid <= 0 || (_aid <= 0 && string.IsNullOrWhiteSpace(_bvid)))
+            {
+                AppState.Toast("视频信息尚未加载完成");
+                return;
+            }
+            await AppServices.Bili.VideoSendDanmaku(_aid, _bvid, _cid, text, progressMs, mode, fontSize, color);
+            ok = true;
+            if (IsMounted) AppState.Toast("弹幕已发送");
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "弹幕发送失败" : ex.Message);
+        }
+        finally
+        {
+            Ctx.Player.PushDanmakuSendResult(ok, requestId);
+        }
     }
 
     private async Task CopyTextAsync(string text)
@@ -1087,11 +1153,11 @@ else
     /// <summary>After a page lands, preload the next one while the viewport is still within the prefetch distance.</summary>
     private void CheckCommentPreload()
     {
-        if (!IsMounted || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
+        if (!IsMounted || _sideTab.Value != "comments" || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
         Root?.RequestAfterLayout(() =>
         {
-            if (!IsMounted || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
-            if (_railScrollRef.Current?.ScrollController is { } ctl)
+            if (!IsMounted || _sideTab.Value != "comments" || _cts is null || !_commentMore.Value || _commentLoading.Value) return;
+            if (_commentScrollRef.Current?.ScrollController is { } ctl)
                 MaybeLoadMoreComments(ctl.OffsetY, ctl.MaxOffset.Y);
         });
     }

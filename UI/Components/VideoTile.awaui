@@ -7,6 +7,10 @@
         <div class="@SkeletonThumbClass" style="@ThumbHeightStyle"></div>
         <div class="sk line"></div>
         <div class="sk line short"></div>
+        <div class="tile-skeleton-sub">
+          <div class="sk face"></div>
+          <div class="sk meta"></div>
+        </div>
       </div>
     }
     @if (Related)

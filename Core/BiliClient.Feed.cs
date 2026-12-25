@@ -202,6 +202,39 @@ public partial class BiliClient
         return outPage;
     }
 
+    /// <summary>Official PGC charts (anime 1, movie 2, documentary 3, guochuang 4, TV 5).</summary>
+    public async Task<FeedPage> RankPgcAsync(int seasonType, CancellationToken ct = default)
+    {
+        if (seasonType is not (1 or 2 or 3 or 4 or 5 or 7))
+            throw new ArgumentOutOfRangeException(nameof(seasonType));
+        var data = await GetAsync("https://api.bilibili.com/pgc/season/rank/web/list",
+            new Dictionary<string, string> { ["day"] = "3", ["season_type"] = seasonType.ToString() }, RefererMain, ct)
+            .ConfigureAwait(false);
+        var outPage = new FeedPage();
+        foreach (var it in data.Arr("list"))
+        {
+            var e = (JsonElement?)it;
+            var card = new VideoCard
+            {
+                Kind = "bangumi",
+                SeasonId = e.Long("season_id"),
+                Title = e.Str("title"),
+                Cover = J.AbsUrl(e.Str("cover")),
+                Desc = e.Str("desc"),
+                SubTitle = e.Str("desc"),
+                Score = e.Str("rating"),
+                Badge = e.Str("badge"),
+                Stat = new Stat
+                {
+                    View = e.Prop("stat").Long("view"),
+                    Danmaku = e.Prop("stat").Long("danmaku"),
+                },
+            };
+            if (card.Title.Length > 0) outPage.Items.Add(card);
+        }
+        return outPage;
+    }
+
     public Task<FeedPage> BangumiAsync(long page, CancellationToken ct = default)
         => PgcIndexAsync(page, 1, "3", ct);
 

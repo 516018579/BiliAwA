@@ -302,47 +302,204 @@ public partial class BiliClient
         _ => qn.ToString(),
     };
 
+    private const string LiveWebListUrl = "https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList";
+
     public async Task<List<LiveFollow>> LiveFollowsAsync(CancellationToken ct = default)
     {
-        var mids = new List<long>();
-        for (var page = 1; page <= 3; page++)
+        try
         {
-            var res = await FollowingsAsync(page, ct).ConfigureAwait(false);
-            foreach (var f in res.Items) mids.Add(f.Mid);
-            if (!res.HasMore) break;
+            var official = await LiveFollowsViaWebListAsync(ct).ConfigureAwait(false);
+            if (official != null) return official;
+        }
+        catch (BiliException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[bili] live web list failed, falling back to followings: {ex.Message}");
         }
 
-        var result = new List<LiveFollow>();
-        for (var start = 0; start < mids.Count; start += 50)
-        {
-            var end = Math.Min(start + 50, mids.Count);
-            var query = new List<string>();
-            for (var i = start; i < end; i++) query.Add("uids[]=" + mids[i]);
-            var url = "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids?" +
-                      string.Join("&", query);
+        return await LiveFollowsViaFollowingsAsync(ct).ConfigureAwait(false);
+    }
 
-            JsonElement data;
+    /// <summary>
+    /// Official PC followed-live list. hit_ab=false carries real viewer counts, but depending
+    /// on the current A/B it can cap rooms at 10 while data.count still reports the complete
+    /// live count. In that case hit_ab=true supplies the full room set (with zeroed stats), and
+    /// the first response remains the authoritative richer copy.
+    /// </summary>
+    private async Task<List<LiveFollow>?> LiveFollowsViaWebListAsync(CancellationToken ct)
+    {
+        var data = await GetAsync(LiveWebListUrl,
+            new Dictionary<string, string> { ["hit_ab"] = "false" }, RefererLive, ct).ConfigureAwait(false);
+        var rooms = ReadWebListRooms(data);
+        if (rooms == null) return null;
+
+        var expected = data.Long("count");
+        if (expected <= 0 || rooms.Count >= expected)
+            return rooms.OrderByDescending(x => x.Online).ToList();
+
+        var fullData = await GetAsync(LiveWebListUrl,
+            new Dictionary<string, string> { ["hit_ab"] = "true" }, RefererLive, ct).ConfigureAwait(false);
+        var fullRooms = ReadWebListRooms(fullData);
+        if (fullRooms == null) return null;
+
+        var merged = new List<LiveFollow>(rooms);
+        var seenRooms = new HashSet<long>(rooms.Select(x => x.RoomId));
+        var missingOnline = new List<LiveFollow>();
+        foreach (var room in fullRooms)
+        {
+            if (!seenRooms.Add(room.RoomId)) continue;
+            merged.Add(room);
+            if (room.Online <= 0) missingOnline.Add(room);
+        }
+
+        if (missingOnline.Count > 0)
+            await FillLiveFollowDetailsAsync(missingOnline, ct).ConfigureAwait(false);
+
+        // If both official variants still disagree with the reported live count, use the
+        // paginated fallback instead of silently returning a truncated list.
+        if (merged.Count < expected) return null;
+        return merged.OrderByDescending(x => x.Online).ToList();
+    }
+
+    private static List<LiveFollow>? ReadWebListRooms(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        var roomsValue = data.Prop("rooms");
+        var listValue = data.Prop("list");
+        if (roomsValue is not { ValueKind: JsonValueKind.Array } &&
+            listValue is not { ValueKind: JsonValueKind.Array }) return null;
+
+        var rooms = new List<LiveFollow>();
+        var seen = new HashSet<long>();
+        void ReadArray(JsonElement? value)
+        {
+            foreach (var item in value.Items())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var room = ParseWebListRoom(item);
+                if (room != null && seen.Add(room.RoomId)) rooms.Add(room);
+            }
+        }
+        ReadArray(roomsValue);
+        ReadArray(listValue);
+        return rooms;
+    }
+
+    private static LiveFollow? ParseWebListRoom(JsonElement v)
+    {
+        // The endpoint describes itself as the live-room list, but never show a status-2
+        // carousel room as an actual broadcast.
+        if (v.Long("live_status") != 1) return null;
+        var roomId = v.Long("room_id");
+        if (roomId <= 0) roomId = v.Long("roomid");
+        var uid = v.Long("uid");
+        if (roomId <= 0 || uid <= 0) return null;
+
+        return new LiveFollow
+        {
+            Uid = uid,
+            Uname = FirstNonEmpty(v.Str("uname"), v.Str("nickname")),
+            Face = J.AbsUrl(v.Str("face")),
+            RoomId = roomId,
+            Title = FirstNonEmpty(v.Str("title"), v.Str("roomname")),
+            Area = v.Str("area_v2_name"),
+            Parent = v.Str("area_v2_parent_name"),
+            Online = v.Long("online"),
+        };
+    }
+
+    private static string FirstNonEmpty(string preferred, string fallback)
+        => preferred.Length > 0 ? preferred : fallback;
+
+    /// <summary>
+    /// hit_ab=true omits viewer counts. Re-read those rooms from the status endpoint; a failed
+    /// enrichment keeps the complete room list rather than dropping followed creators.
+    /// </summary>
+    private async Task FillLiveFollowDetailsAsync(List<LiveFollow> rooms, CancellationToken ct)
+    {
+        for (var start = 0; start < rooms.Count; start += 50)
+        {
+            var batch = rooms.GetRange(start, Math.Min(50, rooms.Count - start));
+            Dictionary<long, JsonElement> status;
             try
             {
-                data = await GetAsync(url, null, RefererLive, ct).ConfigureAwait(false);
+                status = await GetLiveStatusAsync(batch.Select(x => x.Uid).ToList(), ct).ConfigureAwait(false);
             }
             catch (BiliException ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[bili] live status batch failed: {ex.Message}");
-                break;
+                System.Diagnostics.Debug.WriteLine($"[bili] live room detail fill failed: {ex.Message}");
+                continue;
             }
 
-            if (data.ValueKind != JsonValueKind.Object) continue;
-            foreach (var prop in data.EnumerateObject())
+            foreach (var room in batch)
             {
-                var v = prop.Value;
+                if (!status.TryGetValue(room.Uid, out var v)) continue;
+                if (room.Online <= 0) room.Online = v.Long("online");
+                if (room.Uname.Length == 0) room.Uname = v.Str("uname");
+                if (room.Face.Length == 0) room.Face = J.AbsUrl(v.Str("face"));
+                if (room.Title.Length == 0) room.Title = v.Str("title");
+                if (room.Area.Length == 0) room.Area = v.Str("area_v2_name");
+                if (room.Parent.Length == 0) room.Parent = v.Str("area_v2_parent_name");
+            }
+        }
+    }
+
+    private async Task<Dictionary<long, JsonElement>> GetLiveStatusAsync(IReadOnlyList<long> uids, CancellationToken ct)
+    {
+        var query = new List<string>(uids.Count);
+        foreach (var uid in uids) query.Add("uids[]=" + uid);
+        var url = "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids?" +
+                  string.Join("&", query);
+        var data = await GetAsync(url, null, RefererLive, ct).ConfigureAwait(false);
+        if (data.ValueKind != JsonValueKind.Object)
+            throw new BiliException(0, "直播状态返回数据格式异常");
+
+        var byUid = new Dictionary<long, JsonElement>();
+        foreach (var prop in data.EnumerateObject())
+        {
+            var v = prop.Value;
+            if (v.ValueKind != JsonValueKind.Object) continue;
+            var uid = v.Long("uid");
+            if (uid <= 0) uid = J.ParseLong(prop.Name.StartsWith("uid_", StringComparison.Ordinal) ? prop.Name[4..] : prop.Name);
+            if (uid > 0) byUid[uid] = v;
+        }
+        return byUid;
+    }
+
+    /// <summary>
+    /// Complete fallback: walk every following page and every live-status batch. Failures are
+    /// propagated rather than returning the pages fetched so far.
+    /// </summary>
+    private async Task<List<LiveFollow>> LiveFollowsViaFollowingsAsync(CancellationToken ct)
+    {
+        var mids = new List<long>();
+        var seenMids = new HashSet<long>();
+        for (var page = 1; ; page++)
+        {
+            var res = await FollowingsAsync(page, ct).ConfigureAwait(false);
+            foreach (var f in res.Items)
+                if (f.Mid > 0 && seenMids.Add(f.Mid)) mids.Add(f.Mid);
+            if (!res.HasMore) break;
+            if (res.Items.Count == 0)
+                throw new BiliException(0, "关注列表分页提前结束");
+        }
+
+        var result = new List<LiveFollow>();
+        var seenRooms = new HashSet<long>();
+        for (var start = 0; start < mids.Count; start += 50)
+        {
+            var batch = mids.GetRange(start, Math.Min(50, mids.Count - start));
+            var status = await GetLiveStatusAsync(batch, ct).ConfigureAwait(false);
+            foreach (var v in status.Values)
+            {
                 if (v.Long("live_status") != 1) continue;
+                var roomId = v.Long("room_id");
+                if (roomId <= 0 || !seenRooms.Add(roomId)) continue;
                 result.Add(new LiveFollow
                 {
                     Uid = v.Long("uid"),
                     Uname = v.Str("uname"),
                     Face = J.AbsUrl(v.Str("face")),
-                    RoomId = v.Long("room_id"),
+                    RoomId = roomId,
                     Title = v.Str("title"),
                     Area = v.Str("area_v2_name"),
                     Parent = v.Str("area_v2_parent_name"),
@@ -416,19 +573,23 @@ public partial class BiliClient
         return result;
     }
 
-    public async Task SendDanmakuAsync(long roomId, string text, CancellationToken ct = default)
+    public async Task SendDanmakuAsync(long roomId, string text, int mode, int fontSize, int color,
+        CancellationToken ct = default)
     {
         var csrf = CookieValue("bili_jct");
         if (csrf.Length == 0) throw new BiliException(-101, "请先登录");
-        if (text.Trim().Length == 0) throw new BiliException(-400, "弹幕不能为空");
+        text = (text ?? "").Trim();
+        if (text.Length == 0) throw new BiliException(-400, "弹幕不能为空");
+        if (text.Length > 20) throw new BiliException(-400, "弹幕不能超过20个字符");
+        ValidateDanmakuStyle(mode, fontSize, color);
 
         var form = new Dictionary<string, string>
         {
             ["bubble"] = "0",
             ["msg"] = text,
-            ["color"] = "16777215",
-            ["mode"] = "1",
-            ["fontsize"] = "25",
+            ["color"] = color.ToString(),
+            ["mode"] = mode.ToString(),
+            ["fontsize"] = fontSize.ToString(),
             ["rnd"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
             ["roomid"] = roomId.ToString(),
             ["csrf"] = csrf,

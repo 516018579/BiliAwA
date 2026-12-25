@@ -1,6 +1,6 @@
 @if (Feed.Initial)
 {
-  <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" OnGridReady="OnSkeletonReady" />
+  <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" Count="@_skeletonCount.Value" OnGridReady="OnSkeletonReady" />
 }
 else if (Feed.Error.Length > 0)
 {
@@ -69,6 +69,8 @@ else
     private const int HeroRows = 2;
     private const double GridGap = 16;
     private const double RowGap = 20;
+    // Updated to the first requested batch so the placeholder ends where the real feed does.
+    private readonly State<int> _skeletonCount = new(CardsPerPage * 2);
     private readonly Ref<Element> _topRow = new();
     private readonly Ref<Element> _sideRow = new();
     private double _topWidth;
@@ -174,6 +176,7 @@ else
 
     private int ExtraSideCards()
     {
+        if (Settings.Recommend.HideHero) return 0;
         if (_skeletonGrid is not { IsAttached: true } grid) return 0;
         var width = grid.BoundingRect.Width;
         if (width <= 1) return 0;
@@ -198,6 +201,8 @@ else
     {
         _skeletonGrid = grid;
         _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch, ExtraSideCards());
+        var expected = _lastPages * CardsPerPage;
+        if (_skeletonCount.Value != expected) _skeletonCount.Value = expected;
         // The first render waits for the real skeleton layout, then commits every page
         // needed to cover the window as one batch. Later refreshes reuse the measurement.
         if (_initialRequested || !IsMounted || Feed.Loading || !Feed.Initial) return;

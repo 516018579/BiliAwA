@@ -1,35 +1,42 @@
 <div class="popular-panel">
-  <div class="subbar">
-    @foreach (var (key, label) in SubItems)
+  <div class="popular-top">
+    <div class="subbar">
+      @foreach (var (key, label) in SubItems)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el subbar-item{(_sub.Value == k ? " on" : "")}")" @onclick="@(() => Pick(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+    </div>
+
+    @if (_sub.Value == "weekly")
     {
-      var k = key;
-      <AwAUI.UI.Button class="@($"btn-el subbar-item{(_sub.Value == k ? " on" : "")}")" @onclick="@(() => Pick(k))"><text>@label</text></AwAUI.UI.Button>
+      <div class="week-head">
+        <text class="t-b">@(_current?.Subject ?? "每周必看")</text>
+        <span class="hint">@(_current?.Name ?? "")</span>
+        <span class="week-pick">
+          <Icon Document="@Icons.Get("Zap")" Size="13px" />
+          <Select Value="@_number.Value.ToString()" ValueChanged="@OnPickIssue">
+            <SelectTrigger><SelectValue Placeholder="选择期数">@($"第 {_number.Value} 期")</SelectValue></SelectTrigger>
+            <SelectContent Class="@WeekMenuClass">
+              @foreach (var it in (_issues ?? new List<WeeklyIssue>()).Take(60))
+              {
+                <SelectItem Value="@it.Number.ToString()" TextValue="@it.Subject">
+                  <div class="week-opt">
+                    <div class="week-opt-title" title="@it.Subject">@it.Subject</div>
+                    <div class="week-opt-name" title="@it.Name">@it.Name</div>
+                  </div>
+                </SelectItem>
+              }
+            </SelectContent>
+          </Select>
+        </span>
+      </div>
     }
   </div>
 
-  @if (_sub.Value == "weekly")
-  {
-    <div class="week-head">
-      <span class="week-pick">
-        <Icon Document="@Icons.Get("Zap")" Size="13px" />
-        <Select Value="@_number.Value.ToString()" ValueChanged="@OnPickIssue">
-          <SelectTrigger><SelectValue Placeholder="选择期数" /></SelectTrigger>
-          <SelectContent>
-            @foreach (var it in (_issues ?? new List<WeeklyIssue>()).Take(60))
-            {
-              <SelectItem Value="@it.Number.ToString()">@($"第 {it.Number} 期")</SelectItem>
-            }
-          </SelectContent>
-        </Select>
-      </span>
-      <text class="t-b">@(_current?.Subject ?? "每周必看")</text>
-      <span class="hint">@(_current?.Name ?? "")</span>
-    </div>
-  }
-
   @if (Feed.Initial)
   {
-    <GridSkeleton />
+    <GridSkeleton Mode="virtual" Count="@SkeletonCount" />
   }
   else if (Feed.Error.Length > 0)
   {
@@ -50,24 +57,71 @@
   }
   else if (_sub.Value == "rank")
   {
-    <div class="rank-list">
+    <div class="rank-cats" role="tablist" aria-label="排行榜分类">
+      @foreach (var (rid, label) in RankCategories)
+      {
+        var r = rid;
+        <AwAUI.UI.Button @key="r" class="@($"btn-el rank-cat{(_rankRid.Value == r ? " on" : "")}")" role="tab" aria-selected="@(_rankRid.Value == r ? "true" : "false")" @onclick="@(() => PickRank(r))"><text>@label</text></AwAUI.UI.Button>
+      }
+    </div>
+    <div class="rank-grid" role="list">
       @for (var i = 0; i < Feed.Items.Count; i++)
       {
         var v = Feed.Items[i];
-        var n = i;
-        <div class="@($"rank-row{(n < 3 ? " top" : "")}")" @onclick="@(() => Open(v))">
-          <text class="rank-no">@(n + 1)</text>
-          <img src="@Fmt.Img(v.Cover, 480)" alt="" />
-          <div class="rank-main">
-            <div class="rank-title">@v.Title</div>
-            <div class="rank-sub">
-              <span>@v.Owner.Name</span>
-              <span class="dot"></span>
-              <span>@Fmt.Count(v.Stat.View) 播放</span>
-              <span class="dot"></span>
-              <span>@Fmt.Count(v.Stat.Danmaku) 弹幕</span>
+        var n = i + 1;
+        <div class="rank-card" @key="@($"rank-{i}-{v.Bvid}")" role="listitem" @onclick="@(() => Open(v))">
+          <div class="rank-cover">
+            <img src="@Fmt.Img(v.Cover, 640)" alt="" />
+            <div class="rank-shade"></div>
+            <div class="@RankBadgeClass(n)">
+              <span class="rank-badge-art"><Icon Document="@RankRibbon.Art(n)" Size="40px" /></span>
+              <text class="rank-badge-no">@n</text>
+            </div>
+            <div class="rank-cover-meta">
+              @if (v.Stat.View > 0)
+              {
+                <span class="rank-metric"><Icon Document="@Icons.Get("RailView")" Size="15px" /><text>@Fmt.Count(v.Stat.View)</text></span>
+              }
+              @if (v.Stat.Danmaku > 0)
+              {
+                <span class="rank-metric"><Icon Document="@Icons.Get("RailDanmaku")" Size="15px" /><text>@Fmt.Count(v.Stat.Danmaku)</text></span>
+              }
+              @if (v.Duration > 0)
+              {
+                <span class="rank-duration">@Fmt.Duration(v.Duration)</span>
+              }
             </div>
           </div>
+          <div class="rank-card-title">@v.Title</div>
+          @if (RankTitleClipped(v.Title))
+          {
+            <div class="rank-title-tip" role="tooltip">@v.Title</div>
+          }
+          @if (v.Kind == "bangumi")
+          {
+            <div class="rank-by">
+              @if (!string.IsNullOrEmpty(v.Score))
+              {
+                <span class="rank-score">@v.Score</span>
+              }
+              @if (!string.IsNullOrEmpty(v.SubTitle))
+              {
+                <span class="rank-author" title="@v.SubTitle">@v.SubTitle</span>
+              }
+            </div>
+          }
+          else
+          {
+            <div class="rank-by">
+              <span class="rank-up"><text>UP</text></span>
+              <span class="rank-author" title="@v.Owner.Name">@v.Owner.Name</span>
+              @if (v.Pubdate > 0)
+              {
+                <span class="rank-dot"></span>
+                <span class="rank-time">@Fmt.PubDate(v.Pubdate)</span>
+              }
+            </div>
+          }
         </div>
       }
     </div>
@@ -89,15 +143,35 @@
         ("hot", "综合热门"), ("weekly", "每周必看"), ("precious", "入站必刷"), ("rank", "排行榜"),
     };
 
+    // Negative ids select official PGC charts by season_type; the others are UGC ranking regions.
+    private static readonly (long Rid, string Label)[] RankCategories =
+    {
+        (0, "全站"), (-1, "番剧"), (-4, "国创"), (-3, "纪录片"), (-2, "电影"), (-5, "电视剧"),
+        (1, "动画"), (4, "游戏"), (119, "鬼畜"), (3, "音乐"), (129, "舞蹈"), (181, "影视"),
+        (5, "娱乐"), (36, "知识"), (188, "科技数码"), (211, "美食"), (223, "汽车"),
+        (155, "时尚美妆"), (234, "体育运动"), (217, "动物"),
+    };
+
     private readonly State<string> _sub = new("hot");
     private readonly State<int> _number = new(0);
+    private readonly State<long> _rankRid = new(0);
+    private readonly State<bool> _dark = new(AppState.IsDark);
     private List<WeeklyIssue>? _issues;
+    // Published issues do not change; keep their parsed lists so switching back is instant.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, List<VideoCard>> _weeklyItems = new();
 
     private Pager<VideoCard>? _pager;
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
 
     private WeeklyIssue? _current => _issues?.FirstOrDefault(i => i.Number == _number.Value);
+
+    // Match the first batch's card count so the placeholder occupies the same
+    // grid extent as the real feed: weekly 48 items, precious 24, popular 20.
+    private int SkeletonCount => _sub.Value == "weekly" ? 48 : _sub.Value == "precious" ? 24 : _sub.Value == "rank" ? 30 : 20;
+
+    // Select portals are detached from .shell, so the menu carries its own palette selection.
+    private string WeekMenuClass => _dark.Value ? "week-menu" : "week-menu week-menu-light";
 
     private string EmptyText => _sub.Value switch
     {
@@ -110,14 +184,25 @@
     protected override void OnMount()
     {
         base.OnMount();
-        HomeRefresh.Bumped += Load;
+        _dark.Value = AppState.IsDark;
+        HomeRefresh.Bumped += OnHomeBumped;
+        AppState.SettingsChanged += OnSettingsChanged;
         Load();
     }
 
     protected override void OnUnmount()
     {
-        HomeRefresh.Bumped -= Load;
+        HomeRefresh.Bumped -= OnHomeBumped;
+        AppState.SettingsChanged -= OnSettingsChanged;
         base.OnUnmount();
+    }
+
+    private void OnSettingsChanged() => _dark.Value = AppState.IsDark;
+
+    private void OnHomeBumped()
+    {
+        _weeklyItems.Clear();
+        Load();
     }
 
     private void Pick(string key)
@@ -127,11 +212,26 @@
         Load();
     }
 
+    private void PickRank(long rid)
+    {
+        if (_rankRid.Value == rid) return;
+        _rankRid.Value = rid;
+        Load();
+    }
+
+    private string RankBadgeClass(int rank) => rank <= 3 ? $"rank-badge rank-medal-{rank}" : "rank-badge rank-medal-plain";
+
+    private static bool RankTitleClipped(string title)
+    {
+        var text = title.Trim();
+        return text.Length > 0 && Fmt.Fit(text, 70) != text;
+    }
+
     private void OnPickIssue(string? value)
     {
         if (!int.TryParse(value, out var n) || n == _number.Value) return;
         _number.Value = n;
-        Load();
+        Load(n);
     }
 
     private void OnChanged()
@@ -140,6 +240,9 @@
     }
 
     private void Load()
+        => Load(null);
+
+    private void Load(int? requestedIssue)
     {
         var sub = _sub.Value;
         Feed.Reset(async page =>
@@ -153,9 +256,32 @@
                         _issues = list;
                         if (_number.Value == 0 && list.Count > 0) _number.Value = list[0].Number;
                     }
-                    if (_number.Value == 0) return new PageResult<VideoCard>(new List<VideoCard>(), false);
-                    var wk = await AppServices.Bili.Weekly((int)_number.Value);
-                    return new PageResult<VideoCard>(wk.Items, false);
+                    // State writes made after an await are applied on the UI thread. Read a local issue
+                    // number here instead of the State getter, which still holds the previous value.
+                    var number = requestedIssue ?? _number.Value;
+                    if (number == 0 && _issues is { Count: > 0 }) number = _issues[0].Number;
+                    if (number == 0) return new PageResult<VideoCard>(new List<VideoCard>(), false);
+                    if (!_weeklyItems.TryGetValue(number, out var items))
+                    {
+                        var wk = await AppServices.Bili.Weekly(number);
+                        items = wk.Items;
+                        _weeklyItems[number] = items;
+                    }
+                    // Start image downloads alongside the grid, without making the cards wait for
+                    // the slowest picture. Resolve joins these same tasks when the tiles mount.
+                    var images = new List<string>(items.Count * 2);
+                    foreach (var item in items)
+                    {
+                        var cover = Fmt.Img(item.Cover, 640);
+                        if (cover.Length > 0) images.Add(cover);
+                        if (!string.IsNullOrEmpty(item.Owner.Face))
+                        {
+                            var face = Fmt.Face(item.Owner.Face);
+                            if (face.Length > 0) images.Add(face);
+                        }
+                    }
+                    RemoteImages.Prefetch(images);
+                    return new PageResult<VideoCard>(items, false);
                 case "precious":
                 {
                     var res = await AppServices.Bili.Precious((int)page);
@@ -163,7 +289,11 @@
                 }
                 case "rank":
                 {
-                    var res = await AppServices.Bili.Ranking(0);
+                    var rid = _rankRid.Value;
+                    var res = rid < 0
+                        ? await AppServices.Bili.RankPgc((int)-rid)
+                        : await AppServices.Bili.Ranking(rid);
+                    RemoteImages.Prefetch(res.Items.Where(v => !string.IsNullOrEmpty(v.Cover)).Select(v => Fmt.Img(v.Cover, 640)));
                     return new PageResult<VideoCard>(res.Items, false);
                 }
                 default:
@@ -179,6 +309,11 @@
 
     private void Open(VideoCard v)
     {
+        if (v.Kind == "bangumi" && v.SeasonId > 0)
+        {
+            BiliAwA.UI.SystemLauncher.OpenUrl($"https://www.bilibili.com/bangumi/play/ss{v.SeasonId}", Root);
+            return;
+        }
         if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
     }
 }

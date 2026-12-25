@@ -54,11 +54,12 @@ public static class Program
             e.SetObserved();
         };
 
-        // A page mounts dozens of image tiles at once. With the default pool the HTTP
-        // continuations queue behind decode work and a playurl call can sit for seconds, so
-        // keep a generous floor of worker threads.
+        // A page mounts dozens of image tiles at once. AwAUI resolves images synchronously and
+        // the local image proxy needs pool continuations to finish those requests. With a floor
+        // of 64 a cold weekly grid blocked its own completions and waited on pool injection for
+        // seconds, so leave enough ready workers for the largest poster grids.
         ThreadPool.GetMinThreads(out var workers, out var io);
-        ThreadPool.SetMinThreads(Math.Max(workers, 64), Math.Max(io, 64));
+        ThreadPool.SetMinThreads(Math.Max(workers, 256), Math.Max(io, 64));
 
         AppServices.Initialize();
         // Windows loads the player over the loopback HTTP server instead of a string

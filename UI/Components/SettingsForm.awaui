@@ -59,11 +59,12 @@
         ("padding", "填充内容", "#f3885e"),
     };
 
-    // Swatches are the same eight accents the Go app shipped (lib/theme.ts).
+    // The original eight accents plus Bilibili's official brand blue.
     private static readonly (string Name, string Value)[] Accents =
     {
         ("B站粉", "#fb7299"), ("云白", "#e8ebf2"), ("雾蓝", "#7aa2ff"), ("薄荷", "#4fd1a5"),
         ("暖橙", "#ff9f45"), ("紫罗兰", "#a78bfa"), ("樱桃", "#ff5f7e"), ("青柠", "#b6e64a"),
+        ("B站蓝", "#00aeec"),
     };
 
     private readonly State<SettingsModel> _settings = new(AppState.Settings.Value);

@@ -1165,7 +1165,11 @@ img {
   top: 0; right: 0; bottom: 0; left: 0;
   transform: translateX(-100%);
   background: linear-gradient(90deg, transparent, var(--sk-shine, rgba(255, 255, 255, 0.07)), transparent);
-  animation: shimmer 1.5s infinite;
+  /* Start in the middle of a pass: a fast request can finish within a few
+     frames, so starting off the left edge leaves only static grey bars on
+     screen.  The negative delay puts the highlight inside the tile at once. */
+  animation: shimmer 1.5s linear infinite;
+  animation-delay: -0.75s;
 }
 
 .sk-card .sk.thumb {
@@ -1182,6 +1186,52 @@ img {
 .sk-card .sk.line.short {
   width: 45%;
   margin-top: 8px;
+}
+
+/* Virtual home grids compute the cover height from the column width instead of
+   relying on aspect-ratio. The placeholder mirrors both the cover and the full
+   title/owner chrome so replacing it with a real card changes no bounds. */
+.virtual-grid-skeleton .virtual-sk-card {
+  position: absolute;
+  display: block;
+}
+
+.virtual-sk-card .sk.thumb {
+  width: 100%;
+  flex: none;
+  border-radius: var(--radius-md);
+}
+
+.virtual-sk-card .sk.line {
+  height: 14px;
+  margin: 12px 2px 0;
+  border-radius: 6px;
+}
+
+.virtual-sk-card .sk.line.short {
+  width: 62%;
+  margin-top: 7px;
+}
+
+.virtual-sk-card .sk.subrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+  margin: 13px 2px 0;
+}
+
+.virtual-sk-card .sk.face {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.virtual-sk-card .sk.meta {
+  width: 82px;
+  height: 10px;
+  border-radius: 5px;
 }
 
 /* Home card cover gate: a loading card keeps the skeleton card look until its
@@ -1218,6 +1268,27 @@ img {
 .tile-skeleton .sk.line.short {
   width: 45%;
   margin-top: 8px;
+}
+
+.tile-skeleton-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+  margin: 13px 2px 0;
+}
+
+.tile-skeleton-sub .sk.face {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.tile-skeleton-sub .sk.meta {
+  width: 82px;
+  height: 10px;
+  border-radius: 5px;
 }
 
 /* ---------- empty / error ---------- */
@@ -5489,21 +5560,26 @@ img {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
+  position: relative;
 }
 
-/* Scrolling happens inside the padded panel: the 10px inset is a real mask
-   around the viewport, not spacing that rows scroll through and paint over. */
+/* Both tabs share one padded panel and stay mounted. The inactive scrollport remains
+   laid out underneath with visibility:hidden, preserving its offset and draft state. */
 .vw-panel-scroll {
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 10px;
   min-width: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.vw-panel-scroll.is-active {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 /* Keep each section at its natural height so the rail scrolls instead of
@@ -5760,11 +5836,24 @@ img {
   background: var(--accent-fill);
 }
 
+.popular-top {
+  display: flex;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.popular-top .subbar {
+  margin-bottom: 0;
+}
+
 .week-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 0;
+  margin-left: auto;
   flex-wrap: wrap;
 }
 
@@ -5794,65 +5883,351 @@ img {
   font-size: 14.5px;
 }
 
-.rank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* Weekly issue menu: dark, compact picker with a bold subject and muted schedule. */
+.week-menu {
+  --text: #f4f5f9;
+  --text-3: #a9adba;
+  width: 252px;
+  max-width: calc(100vw - 24px);
+  max-height: 300px;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  background: #1c1d25;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5), 0 3px 10px rgba(0, 0, 0, 0.26);
 }
 
-.rank-row {
-  display: grid;
-  grid-template-columns: 34px 168px minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  padding: 8px 10px;
-  border-radius: 14px;
-  cursor: pointer;
-  transition: background 0.18s var(--ease);
+.week-menu.week-menu-light {
+  --text: #14151b;
+  --text-3: #4f5362;
+  background: #ffffff;
+  border-color: rgba(10, 12, 20, 0.14);
+  color: var(--text);
+  scrollbar-color: rgba(20, 21, 27, 0.24) transparent;
+  box-shadow: 0 18px 48px rgba(20, 24, 40, 0.2), 0 3px 10px rgba(20, 24, 40, 0.08);
 }
 
-.rank-row:hover {
-  background: var(--panel-2);
-}
-
-.rank-row img {
-  width: 168px;
-  height: 94px;
-  object-fit: cover;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-}
-
-.rank-no {
-  font-size: 17px;
-  font-weight: 800;
+.week-menu [role="option"] {
+  min-height: 51px;
+  padding: 7px 34px 7px 10px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  border-radius: 8px;
   color: var(--text-3);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
-.rank-row.top .rank-no {
+.week-menu [role="option"]:hover,
+.week-menu [role="option"][data-highlighted],
+.week-menu [role="option"][data-state="highlighted"] {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.week-menu [role="option"][aria-selected="true"],
+.week-menu [role="option"][data-state="selected"] {
+  background: rgba(255, 255, 255, 0.095);
+}
+
+.week-menu.week-menu-light [role="option"]:hover,
+.week-menu.week-menu-light [role="option"][data-highlighted],
+.week-menu.week-menu-light [role="option"][data-state="highlighted"] {
+  background: rgba(20, 24, 40, 0.055);
+}
+
+.week-menu.week-menu-light [role="option"][aria-selected="true"],
+.week-menu.week-menu-light [role="option"][data-state="selected"] {
+  background: rgba(20, 24, 40, 0.075);
+}
+
+.week-opt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  width: 100%;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.week-opt-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.week-opt-name {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ranking: a text-only category bar above a responsive video poster grid. */
+.rank-cats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 3px;
+  margin: -4px 0 16px -8px;
+}
+
+.rank-cat {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  transition: color 0.16s ease;
+}
+
+.rank-cat:hover {
+  color: var(--text);
+}
+
+.rank-cat.on,
+.rank-cat.on:hover {
   color: var(--accent);
+  font-weight: 600;
 }
 
-.rank-title {
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.45;
+.rank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  gap: 22px 20px;
+  padding-bottom: 24px;
+}
+
+.rank-card {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.rank-cover {
+  position: relative;
+  width: 100%;
+  height: 0;
+  padding-bottom: 56.25%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--panel-3);
+  isolation: isolate;
+}
+
+.rank-cover img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rank-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 48%, rgba(0, 0, 0, 0.18) 67%, rgba(0, 0, 0, 0.7) 100%);
+  pointer-events: none;
+}
+
+.rank-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 40px;
+  height: 34px;
+  color: rgba(255, 255, 255, 0.97);
+  font-family: "BiliAwA Sans", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 1px rgba(70, 45, 10, 0.22);
+  pointer-events: none;
+}
+
+.rank-badge-art {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  display: flex;
+  width: 40px;
+  height: 34px;
+  line-height: 0;
+}
+
+.rank-badge-no {
+  position: relative;
+  z-index: 1;
+  display: block;
+  box-sizing: border-box;
+  width: 40px;
+  height: 34px;
+  padding-right: 8px;
+  text-align: center;
+  line-height: 34px;
+}
+
+.rank-badge.rank-medal-1 {
+  text-shadow: 0 1px 1px rgba(70, 45, 10, 0.22);
+}
+
+.rank-badge.rank-medal-2 {
+  text-shadow: 0 1px 1px rgba(30, 75, 110, 0.2);
+}
+
+.rank-badge.rank-medal-3 {
+  text-shadow: 0 1px 1px rgba(115, 55, 35, 0.18);
+}
+
+.rank-badge.rank-medal-plain {
+  text-shadow: 0 1px 1px rgba(25, 35, 55, 0.2);
+}
+
+.rank-cover-meta {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.rank-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.rank-metric svg {
+  opacity: 0.9;
+}
+
+.rank-duration {
+  margin-left: auto;
+  flex: none;
+}
+
+.rank-card-title {
+  margin-top: 9px;
+  height: 44px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  color: var(--text);
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 22px;
+  word-break: break-word;
 }
 
-.rank-sub {
+.rank-by {
   display: flex;
-  gap: 6px;
   align-items: center;
-  font-size: 14px;
-  color: var(--text-3);
+  gap: 6px;
+  height: 19px;
+  min-width: 0;
   margin-top: 6px;
-  flex-wrap: wrap;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.rank-up {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 21px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-3);
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.1px;
+}
+
+.rank-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-dot {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.rank-time {
+  flex: none;
+  white-space: nowrap;
+}
+
+.rank-score {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.rank-title-tip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 24px;
+  z-index: 12;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #1c1d25;
+  color: #f4f5f9;
+  font-size: 13px;
+  line-height: 19px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.rank-card:hover .rank-title-tip {
+  opacity: 1;
+  visibility: visible;
 }
 
 .cine-topbar {
@@ -7605,23 +7980,73 @@ img {
   border-radius: 16px;
 }
 
-/* The skeleton must occupy exactly what the loaded hero + grid occupy. */
-.home-skeleton .sk.hero {
-  position: relative;
-  overflow: hidden;
-  height: 300px;
-  margin-bottom: 26px;
-  border-radius: var(--radius-lg);
-  background: var(--sk-base, var(--panel-2));
+/* Recommendation skeleton: reproduce the real home-top flex block (hero spanning
+   three columns x two card rows plus side cards) and let GridSkeleton draw the
+   ordinary virtual grid below. A full-width fixed-height banner made loading
+   jump from one wide rectangle + two small rows into the five-column feed. */
+.home-skel-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 20px;
 }
 
-.home-skeleton .sk.hero::after {
-  content: "";
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, var(--sk-shine, rgba(255, 255, 255, 0.07)), transparent);
-  animation: shimmer 1.5s infinite;
+.home-skel-hero {
+  min-width: 0;
+  border-radius: var(--radius-lg);
+}
+
+.home-skel-side {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 20px;
+}
+
+.home-skel-card {
+  position: relative;
+  min-width: 0;
+}
+
+.home-skel-card .home-skel-thumb {
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+
+.home-skel-card .sk.line {
+  height: 14px;
+  margin: 12px 2px 0;
+  border-radius: 6px;
+}
+
+.home-skel-card .sk.line.short {
+  width: 62%;
+  margin-top: 7px;
+}
+
+.home-skel-card .sk.subrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+  margin: 13px 2px 0;
+}
+
+.home-skel-card .sk.face {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.home-skel-card .sk.meta {
+  width: 82px;
+  height: 10px;
+  border-radius: 5px;
 }
 
 /* The dynamic page owns the scroll area: fill whatever height the shell gives. */
@@ -9541,6 +9966,36 @@ div.confirm-delete .btn.danger:hover {
   --accent-w272: rgba(202, 206, 103, 1);
   --accent-w260: rgba(211, 195, 116, 1);
 }
+.accent-bili {
+  --accent: #00aeec;
+  --accent-ink: #ffffff;
+  --accent-a8: rgba(0, 174, 236, 0.08);
+  --accent-a10: rgba(0, 174, 236, 0.1);
+  --accent-a12: rgba(0, 174, 236, 0.12);
+  --accent-a14: rgba(0, 174, 236, 0.14);
+  --accent-a16: rgba(0, 174, 236, 0.16);
+  --accent-a18: rgba(0, 174, 236, 0.18);
+  --accent-a22: rgba(0, 174, 236, 0.22);
+  --accent-a26: rgba(0, 174, 236, 0.26);
+  --accent-a30: rgba(0, 174, 236, 0.3);
+  --accent-a34: rgba(0, 174, 236, 0.34);
+  --accent-a36: rgba(0, 174, 236, 0.36);
+  --accent-a38: rgba(0, 174, 236, 0.38);
+  --accent-a40: rgba(0, 174, 236, 0.4);
+  --accent-a42: rgba(0, 174, 236, 0.42);
+  --accent-a44: rgba(0, 174, 236, 0.44);
+  --accent-a45: rgba(0, 174, 236, 0.45);
+  --accent-a55: rgba(0, 174, 236, 0.55);
+  --accent-a60: rgba(0, 174, 236, 0.6);
+  --accent-a62: rgba(0, 174, 236, 0.62);
+  --accent-a66: rgba(0, 174, 236, 0.66);
+  --accent-a72: rgba(0, 174, 236, 0.72);
+  --accent-a75: rgba(0, 174, 236, 0.75);
+  --accent-w72: rgba(71, 169, 221, 1);
+  --accent-w60: rgba(102, 167, 215, 1);
+  --accent-w272: rgba(71, 165, 220, 1);
+  --accent-w260: rgba(102, 162, 213, 1);
+}
 
 /* ---------------------------------------------------------------------------
    Video engagement toolbar (like / coins / favorite folders)
@@ -9590,12 +10045,15 @@ div.confirm-delete .btn.danger:hover {
 @keyframes ve-spin { to { transform: rotate(360deg); } }
 
 .ve-tray { position: absolute; top: calc(100% + 8px); right: 0; z-index: 45; display: flex; flex-direction: column; gap: 11px; width: min(560px, calc(100vw - 140px)); max-width: 560px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); transform-origin: top right; animation: ve-tray-in .18s ease-out; }
-/* Coin chooser: the same right-edge side flight as the favorite chooser. It lives in
-   the overlay root so the collection cards in the right rail can never cover it. */
-.ve-coin-layer { position: fixed; top: 0; right: 24px; bottom: 0; z-index: 220; display: flex; align-items: center; justify-content: flex-end; width: min(316px, calc(100vw - 48px)); padding: 0; box-sizing: border-box; }
-.ve-coin-backdrop { position: absolute; inset: 0; background: transparent; }
-/* Opaque surfaces: the portal paints above the page and native player, so no underlying card/text may bleed through. */
-.ve-coin-tray { position: relative; top: auto; right: auto; z-index: 1; width: 100%; max-width: none; min-width: 0; max-height: calc(100vh - 48px); gap: 12px; padding: 16px 16px 15px; border-radius: 18px; border: 1px solid var(--line-strong); background: #181923; box-shadow: 0 24px 68px rgba(3, 6, 16, .38), 0 4px 14px rgba(3, 6, 16, .16); transform-origin: right center; animation: ve-fav-pop .2s var(--ease) both; overflow-y: auto; overscroll-behavior: contain; }
+/* Coin chooser: a transparent portal layer so the menu can be placed beside its button
+   without being clipped or painted over by cards in the right rail. The layer itself
+   takes no input, so only the visible tray can cover the page or native player. */
+.ve-coin-layer { position: fixed; inset: 0; z-index: 220; width: auto; padding: 0; box-sizing: border-box; pointer-events: none; }
+.ve-coin-backdrop { position: absolute; inset: 0; background: transparent; pointer-events: auto; }
+/* Visibility stays hidden until PlaceCoinTray has measured the trigger and the tray.
+   Opaque surfaces: the portal paints above the page and native player, so no underlying
+   card/text may bleed through. */
+.ve-coin-tray { position: fixed; top: 0; left: 0; z-index: 1; display: flex; flex-direction: column; visibility: hidden; pointer-events: auto; width: min(316px, calc(100vw - 24px)); max-width: none; min-width: 0; max-height: calc(100vh - 24px); gap: 12px; padding: 16px 16px 15px; border-radius: 18px; border: 1px solid var(--line-strong); background: #181923; box-shadow: 0 24px 68px rgba(3, 6, 16, .38), 0 4px 14px rgba(3, 6, 16, .16); transform-origin: top center; animation: ve-tray-in .2s var(--ease) both; overflow-y: auto; overscroll-behavior: contain; }
 .theme-light .ve-coin-tray { background: #ffffff; border-color: var(--line-strong); box-shadow: 0 28px 80px rgba(20, 24, 40, .24), 0 4px 14px rgba(20, 24, 40, .12); }
 .ve-coin-tray .ve-tray-head { min-height: 0; }
 .ve-coin-tray .ve-tray-close { flex: none; width: 28px; height: 28px; border: 1px solid transparent; }
@@ -9669,7 +10127,7 @@ div.confirm-delete .btn.danger:hover {
 .ve-fav-tray .ve-tray-foot .btn:disabled { opacity: 1; color: var(--text-3); background: rgba(128, 128, 144, .11); border-color: var(--line); box-shadow: none; text-shadow: none; }
 @keyframes ve-fav-pop { from { opacity: 0; transform: translateX(16px) scale(.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
 @media (max-width: 520px) {
-  .ve-fav-layer, .ve-coin-layer { right: 12px; width: min(316px, calc(100vw - 24px)); padding: 0; }
+  .ve-fav-layer { right: 12px; width: min(316px, calc(100vw - 24px)); padding: 0; }
   .ve-fav-tray, .ve-coin-tray { max-height: calc(100vh - 24px); padding: 15px 14px 13px; border-radius: 16px; }
   .ve-fav-tray .ve-folders { max-height: min(620px, calc(100vh - 190px)); }
 }

@@ -949,11 +949,16 @@ else
                 case "refresh-live":
                     _ = RefreshAsync();
                     break;
-                case "live-danmaku":
-                    if (root.TryGetProperty("text", out var dmTextEl) &&
-                        dmTextEl.GetString() is { Length: > 0 } dmText)
+                case "danmaku-send":
                     {
-                        _ = SendLiveDanmakuAsync(dmText);
+                        var dmText = root.TryGetProperty("text", out var dmTextEl) && dmTextEl.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? dmTextEl.GetString() ?? "" : "";
+                        var dmMode = root.TryGetProperty("mode", out var dmModeEl) && dmModeEl.TryGetInt32(out var m) ? m : 1;
+                        var dmSize = root.TryGetProperty("fontSize", out var dmSizeEl) && dmSizeEl.TryGetInt32(out var f) ? f : 25;
+                        var dmColor = root.TryGetProperty("color", out var dmColorEl) && dmColorEl.TryGetInt32(out var c) ? c : 0xFFFFFF;
+                        var dmRequest = root.TryGetProperty("requestId", out var dmReqEl) && dmReqEl.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? dmReqEl.GetString() ?? "" : "";
+                        _ = SendLiveDanmakuAsync(dmText, dmMode, dmSize, dmColor, dmRequest);
                     }
                     break;
                 case "lottery":
@@ -999,25 +1004,27 @@ else
         _dmOpen.Value = false;
     }
 
-    private async Task SendLiveDanmakuAsync(string text)
+    private async Task SendLiveDanmakuAsync(string text, int mode, int fontSize, int color, string requestId)
     {
-        text = text.Trim();
-        if (text.Length == 0) return;
-        if (text.Length > 20) text = text[..20];
-        if (!AppState.Auth.Value.LoggedIn)
-        {
-            AppState.Toast("登录后才能发送弹幕");
-            return;
-        }
-        var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
-        if (roomId <= 0) return;
+        var ok = false;
         try
         {
-            await AppServices.Bili.LiveSendDanmaku(roomId, text);
+            text = (text ?? "").Trim();
+            if (text.Length == 0) { AppState.Toast("弹幕不能为空"); return; }
+            if (!AppState.Auth.Value.LoggedIn) { AppState.Toast("登录后才能发送弹幕"); return; }
+            var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
+            if (roomId <= 0) return;
+            await AppServices.Bili.LiveSendDanmaku(roomId, text, mode, fontSize, color);
+            ok = true;
+            if (IsMounted) AppState.Toast("弹幕已发送");
         }
         catch (Exception ex)
         {
-            AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "弹幕发送失败" : ex.Message);
+            if (IsMounted) AppState.Toast(string.IsNullOrEmpty(ex.Message) ? "弹幕发送失败" : ex.Message);
+        }
+        finally
+        {
+            Ctx.Player.PushDanmakuSendResult(ok, requestId);
         }
     }
 

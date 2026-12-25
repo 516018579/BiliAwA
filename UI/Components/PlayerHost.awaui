@@ -244,7 +244,8 @@ else
     private static string SurfaceMessage()
     {
         var p = SurfacePalette();
-        return $"{{\"type\":\"cmd\",\"name\":\"surface-palette\",\"value\":{{\"tl\":\"{SurfaceHex(p.tl)}\",\"tr\":\"{SurfaceHex(p.tr)}\",\"bottom\":\"{SurfaceHex(p.bottom)}\"}}}}";
+        var dark = AppState.IsDark ? "true" : "false";
+        return $"{{\"type\":\"cmd\",\"name\":\"surface-palette\",\"value\":{{\"tl\":\"{SurfaceHex(p.tl)}\",\"tr\":\"{SurfaceHex(p.tr)}\",\"bottom\":\"{SurfaceHex(p.bottom)}\",\"accent\":\"{AppState.AccentHex}\",\"dark\":{dark}}}}}";
     }
 
     private void WatchClient()

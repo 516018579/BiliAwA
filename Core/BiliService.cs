@@ -170,6 +170,8 @@ public sealed class BiliService
 
     public Task<FeedPage> Ranking(long rid, CancellationToken ct = default) => _bili.RankingAsync(rid, ct);
 
+    public Task<FeedPage> RankPgc(int seasonType, CancellationToken ct = default) => _bili.RankPgcAsync(seasonType, ct);
+
     public Task<FeedPage> Bangumi(long page, CancellationToken ct = default) => _bili.BangumiAsync(page, ct);
 
     public Task<FeedPage> Cinema(long page, CancellationToken ct = default) => _bili.CinemaAsync(page, ct);
@@ -396,6 +398,10 @@ public sealed class BiliService
 
     public Task<List<Danmaku>> Danmaku(long cid, CancellationToken ct = default) => _bili.DanmakuAsync(cid, ct);
 
+    public Task VideoSendDanmaku(long aid, string bvid, long cid, string text, long progressMs,
+        int mode, int fontSize, int color, CancellationToken ct = default)
+        => _bili.SendVideoDanmakuAsync(aid, bvid, cid, text, progressMs, mode, fontSize, color, ct);
+
     public Task<List<ViewPoint>> Viewpoints(string bvid, long cid, CancellationToken ct = default)
         => _bili.ViewpointsAsync(bvid, cid, ct);
 
@@ -552,8 +558,9 @@ public sealed class BiliService
         foreach (var room in rooms) CancelChat(room);
     }
 
-    public Task LiveSendDanmaku(long roomId, string text, CancellationToken ct = default)
-        => _bili.SendDanmakuAsync(roomId, text, ct);
+    public Task LiveSendDanmaku(long roomId, string text, int mode, int fontSize, int color,
+        CancellationToken ct = default)
+        => _bili.SendDanmakuAsync(roomId, text, mode, fontSize, color, ct);
 
     /// <summary>当前房间进行中的天选时刻/天选福袋；没有时返回 null。</summary>
     public Task<LiveLottery?> LiveLotteryCheck(long roomId, CancellationToken ct = default)

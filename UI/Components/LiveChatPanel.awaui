@@ -399,7 +399,7 @@
         _sending.Value = true;
         try
         {
-            await AppServices.Bili.LiveSendDanmaku(_roomId, text);
+            await AppServices.Bili.LiveSendDanmaku(_roomId, text, 1, 25, 0xFFFFFF);
             _draft.Value = "";
             _followTail = true;
             _pinPending = true;

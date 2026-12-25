@@ -16,8 +16,26 @@ public static class RemoteImages
         Timeout = TimeSpan.FromSeconds(12),
     };
 
-    private static readonly ConcurrentDictionary<string, byte[]> Cache = new();
-    private static int _cachedBytes;
+    // Encoded cover images are small (most are well under 100 KB), so the old 160-entry policy
+    // filled up during a normal home visit and then cleared every entry at once. Covers for pages
+    // still open elsewhere were lost with it, and returning to a feed caused a burst of downloads.
+    // Keep recent images with LRU eviction and one-at-a-time eviction rather than wiping the cache.
+    private const int MaxCachedEntries = 512;
+    private const long MaxCachedBytes = 24L * 1024 * 1024;
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.Ordinal);
+    private static readonly LinkedList<string> Lru = new();
+    private static long _cachedBytes;
+
+    // ImageCache may call the resolver more than once for the same URI before the first response
+    // arrives. Coalesce those calls so they share one download instead of racing each other.
+    private static readonly ConcurrentDictionary<string, Lazy<Task<byte[]?>>> Inflight = new(StringComparer.Ordinal);
+
+    private sealed class CacheEntry
+    {
+        public required byte[] Data { get; init; }
+        public required LinkedListNode<string> Node { get; init; }
+    }
 
     private static bool _uaSet;
 
@@ -40,11 +58,22 @@ public static class RemoteImages
         }
     }
 
+    private static byte[]? TryGetCached(string key)
+    {
+        lock (CacheGate)
+        {
+            if (!Cache.TryGetValue(key, out var entry)) return null;
+            Lru.Remove(entry.Node);
+            Lru.AddFirst(entry.Node);
+            return entry.Data;
+        }
+    }
+
     private static Stream Resolve(string key)
     {
         if (string.IsNullOrWhiteSpace(key)) return Stream.Null;
 
-        if (Cache.TryGetValue(key, out var bytes)) return new MemoryStream(bytes, writable: false);
+        if (TryGetCached(key) is { } cached) return new MemoryStream(cached, writable: false);
 
         if (!key.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
@@ -60,14 +89,10 @@ public static class RemoteImages
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, key);
-            request.Headers.Referrer = new Uri("https://www.bilibili.com/");
-            using var response = Http.Send(request, HttpCompletionOption.ResponseContentRead);
-            if (!response.IsSuccessStatusCode) return Stream.Null;
-            var data = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-            if (data.Length == 0) return Stream.Null;
-            Remember(key, data);
-            return new MemoryStream(data, writable: false);
+            // Join the same asynchronous download that Prefetch started. The pool has room for
+            // these waits, while the HTTP continuations no longer have to wait behind them.
+            var data = StartFetch(key).GetAwaiter().GetResult();
+            return data is { Length: > 0 } ? new MemoryStream(data, writable: false) : Stream.Null;
         }
         catch
         {
@@ -75,14 +100,85 @@ public static class RemoteImages
         }
     }
 
+    private static async Task<byte[]?> StartFetch(string key)
+    {
+        var lazy = Inflight.GetOrAdd(key, static k => new Lazy<Task<byte[]?>>(
+            () => FetchCoreAsync(k), LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            return await lazy.Value.ConfigureAwait(false);
+        }
+        finally
+        {
+            // Success is already in Cache; a failure is removed so a later Resolve can retry.
+            if (lazy.Value.IsCompleted)
+                Inflight.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]?>>>(key, lazy));
+        }
+    }
+
+    private static HttpRequestMessage CreateRequest(string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, key);
+        request.Headers.Referrer = new Uri("https://www.bilibili.com/");
+        return request;
+    }
+
+    /// <summary>
+    /// Starts asynchronous downloads for known covers. Do not wait for them before rendering:
+    /// cards can appear as soon as their data arrives and Resolve joins the same in-flight task
+    /// when their image controls mount. Failures are harmless; a later Resolve retries.
+    /// </summary>
+    public static void Prefetch(IEnumerable<string> keys)
+    {
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrWhiteSpace(key) || !key.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
+            if (TryGetCached(key) is null) _ = StartFetch(key);
+        }
+    }
+
+    private static async Task<byte[]?> FetchCoreAsync(string key)
+    {
+        using var timeout = new CancellationTokenSource();
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            using var request = CreateRequest(key);
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            var data = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
+            if (data.Length == 0) return null;
+            Remember(key, data);
+            return data;
+        }
+        catch
+        {
+            // Covers are optional; the synchronous resolver still handles a miss.
+            return null;
+        }
+    }
+
     private static void Remember(string key, byte[] data)
     {
-        // Bounded, FIFO-ish cache: covers are tiny and revisiting a page should not re-download.
-        if (Interlocked.Add(ref _cachedBytes, data.Length) > 24 * 1024 * 1024 || Cache.Count > 160)
+        if (data.LongLength > MaxCachedBytes) return;
+        lock (CacheGate)
         {
-            Cache.Clear();
-            Interlocked.Exchange(ref _cachedBytes, 0);
+            if (Cache.TryGetValue(key, out var existing))
+            {
+                Lru.Remove(existing.Node);
+                Cache.Remove(key);
+                _cachedBytes -= existing.Data.LongLength;
+            }
+            while (Lru.Count > 0 && (Lru.Count >= MaxCachedEntries || _cachedBytes + data.LongLength > MaxCachedBytes))
+            {
+                var oldest = Lru.Last;
+                if (oldest is null) break;
+                Lru.RemoveLast();
+                if (Cache.Remove(oldest.Value, out var removed)) _cachedBytes -= removed.Data.LongLength;
+            }
+            var node = Lru.AddFirst(key);
+            Cache[key] = new CacheEntry { Data = data, Node = node };
+            _cachedBytes += data.LongLength;
         }
-        Cache[key] = data;
     }
 }

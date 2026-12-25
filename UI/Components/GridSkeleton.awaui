@@ -1,39 +1,155 @@
-<div class="@(Poster ? "grid poster-grid" : "grid")" @ref="_grid">
-  @for (var i = 0; i < Count; i++)
-  {
-    <div class="sk-card">
-      <div class="@($"sk {(Poster ? "poster" : "thumb")}")"></div>
-      <div class="sk line"></div>
-      <div class="sk line short"></div>
-    </div>
-  }
-</div>
+@if (VirtualMode)
+{
+  @* Home feeds render their cards in VirtualCardGrid, whose column tiers and cover
+     heights are computed in C#. Using the generic CSS grid here produced a
+     different column count and much shorter rows, so the whole placeholder
+     resized and jumped as soon as the real feed arrived. Mirror that geometry
+     exactly, including the expected first-batch item count. *@
+  <div class="vgrid virtual-grid-skeleton" @ref="_grid" style="@VirtualRootStyle" aria-hidden="true">
+    @for (var i = 0; i < VirtualCellCount; i++)
+    {
+      <div class="sk-card virtual-sk-card" style="@VirtualCellStyle(i)">
+        <div class="sk thumb" style="@VirtualThumbStyle"></div>
+        <div class="sk line title"></div>
+        <div class="sk line short"></div>
+        <div class="sk subrow">
+          <div class="sk face"></div>
+          <div class="sk meta"></div>
+        </div>
+      </div>
+    }
+  </div>
+}
+else
+{
+  <div class="@(Poster ? "grid poster-grid" : "grid")" @ref="_grid">
+    @for (var i = 0; i < Count; i++)
+    {
+      <div class="sk-card">
+        <div class="@($"sk {(Poster ? "poster" : "thumb")}")"></div>
+        <div class="sk line"></div>
+        <div class="sk line short"></div>
+      </div>
+    }
+  </div>
+}
 
 @code {
     public int Count { get; set; } = 12;
     public bool Poster { get; set; }
+    /// <summary>"virtual" mirrors VirtualCardGrid's landscape geometry for the hot/weekly feeds.</summary>
+    public string Mode { get; set; } = "";
+    private bool VirtualMode => Mode == "virtual";
     /// <summary>Raised once the skeleton grid has real layout bounds.</summary>
     public Action<Element>? OnGridReady { get; set; }
 
     private readonly Ref<Element> _grid = new();
+    private readonly State<double> _width = new(0);
+    private UIRoot? _layoutRoot;
     private bool _left;
+    private const double ColumnGap = 16;
+    private const double RowGap = 20;
+    private const double LandscapeRatio = 9.6 / 16.0;
+    // Loaded landscape tiles add the two-line title row and owner row to the cover.
+    private const double CardChromeHeight = 78.06;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private double Width
+    {
+        get
+        {
+            if (_width.Value > 1) return _width.Value;
+            // Before the first layout pass, use the shell's known content inset so
+            // even the first painted frame has the correct column count.
+            var viewport = Root?.ViewportSize.Width ?? 0;
+            return viewport > 126 ? viewport - 126 : 0;
+        }
+    }
+
+    private int VirtualColumns
+    {
+        get
+        {
+            var width = Width;
+            return width > 1 ? VirtualCardGrid.LandscapeColumns(width, out _) : 1;
+        }
+    }
+
+    private double VirtualColumnWidth
+    {
+        get
+        {
+            var width = Width;
+            if (width <= 1) return 0;
+            var cols = VirtualColumns;
+            return Math.Max(0, (width - ColumnGap * (cols - 1)) / cols);
+        }
+    }
+
+    private double VirtualThumbHeight => VirtualColumnWidth * LandscapeRatio;
+    private double VirtualCardHeight => VirtualThumbHeight + CardChromeHeight;
+    private int VirtualRowCount => VirtualMode && VirtualColumnWidth > 0
+        ? Math.Max(1, (Count + VirtualColumns - 1) / VirtualColumns)
+        : 0;
+    private int VirtualCellCount => Math.Min(Count, VirtualRowCount * VirtualColumns);
+    private string VirtualThumbStyle => $"height:{VirtualThumbHeight.ToString("0.###", Inv)}px;";
+
+    private string VirtualRootStyle
+    {
+        get
+        {
+            var rows = VirtualRowCount;
+            var height = rows > 0 ? rows * VirtualCardHeight + (rows - 1) * RowGap : 1;
+            return $"position:relative;min-height:1px;height:{height.ToString("0.###", Inv)}px;";
+        }
+    }
+
+    private string VirtualCellStyle(int index)
+    {
+        var cols = VirtualColumns;
+        var row = index / cols;
+        var lane = index % cols;
+        var top = row * (VirtualCardHeight + RowGap);
+        var left = lane * (VirtualColumnWidth + ColumnGap);
+        return $"top:{top.ToString("0.###", Inv)}px;left:{left.ToString("0.###", Inv)}px;"
+            + $"width:{VirtualColumnWidth.ToString("0.###", Inv)}px;height:{VirtualCardHeight.ToString("0.###", Inv)}px;";
+    }
 
     protected override void OnMount()
     {
         base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
         Root?.RequestAfterLayout(NotifyReady);
     }
 
     protected override void OnUnmount()
     {
         _left = true;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
         base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (!VirtualMode || root != _layoutRoot) return;
+        MeasureWidth();
+    }
+
+    private void MeasureWidth()
+    {
+        if (!VirtualMode || !IsMounted) return;
+        if (_grid.Current is not { IsAttached: true } grid || grid.BoundingRect.Width <= 1) return;
+        var width = grid.BoundingRect.Width;
+        if (Math.Abs(width - _width.Value) > 0.5) _width.Value = width;
     }
 
     private void NotifyReady()
     {
         if (_left || !IsMounted || _grid.Current is not { } grid) return;
         if (!grid.IsAttached || !grid.IsRendered) return;
+        MeasureWidth();
         OnGridReady?.Invoke(grid);
     }
 }
