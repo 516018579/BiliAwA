@@ -138,6 +138,27 @@ public sealed class BiliService
     public Task<List<FavFolder>> CollectedFavFolders(CancellationToken ct = default)
         => _bili.CollectedFavFoldersAsync(ct);
 
+    /// <summary>Edit one of the account's own created favorite folders. title must not be
+    /// blank; isPrivate=true makes it private, null omits privacy so the server keeps it.</summary>
+    public Task EditFavFolder(long mediaId, string title, string intro, bool? isPrivate = null, CancellationToken ct = default)
+        => _bili.EditFavFolderAsync(mediaId, title, intro, isPrivate, ct);
+
+    /// <summary>Delete one of the account's own created favorite folders.</summary>
+    public Task DeleteFavFolder(long mediaId, CancellationToken ct = default)
+        => _bili.DeleteFavFolderAsync(mediaId, ct);
+
+    /// <summary>Unsubscribe from a collected folder or UGC collection described by the list model.
+    /// IsCollection selects the season endpoint; otherwise fav/folder/unfav is used.</summary>
+    public Task UnsubscribeCollectedFavFolder(FavFolder folder, CancellationToken ct = default)
+    {
+        if (folder is null) throw new BiliException(-400, "收藏夹标识无效");
+        return _bili.UnsubscribeCollectedFavFolderAsync(folder.Id, folder.IsCollection, ct);
+    }
+
+    /// <summary>Unsubscribe from a collected folder by id; pass isCollection for type 21 UGC collections.</summary>
+    public Task UnsubscribeCollectedFavFolder(long mediaId, bool isCollection, CancellationToken ct = default)
+        => _bili.UnsubscribeCollectedFavFolderAsync(mediaId, isCollection, ct);
+
     public Task<FeedPage> FavItems(long mediaId, int page, CancellationToken ct = default)
         => _bili.FavItemsAsync(mediaId, page, ct);
 
@@ -146,6 +167,10 @@ public sealed class BiliService
 
     public Task<FeedPage> FollowedPgc(int type, int page, CancellationToken ct = default)
         => _bili.FollowedPgcAsync(type, page, ct);
+
+    /// <summary>Unfollow a followed PGC bangumi or cinema season (CSRF-protected write).</summary>
+    public Task UnfollowPgc(long seasonId, CancellationToken ct = default)
+        => _bili.UnfollowPgcAsync(seasonId, ct);
 
     // -----------------------------------------------------------------------
     // Feeds

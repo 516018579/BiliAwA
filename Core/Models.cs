@@ -47,6 +47,8 @@ public sealed class VideoCard
     public string PlayText { get; set; } = "";
     public string Score { get; set; } = "";
     public string SubTitle { get; set; } = "";
+    /// <summary>Bottom-right overlay on followed PGC cards: total episodes, or a movie release date.</summary>
+    public string FollowLabel { get; set; } = "";
     public string Reason { get; set; } = "";
     public long Rid { get; set; }
     public string Rname { get; set; } = "";
@@ -601,6 +603,10 @@ public sealed class FavFolder
     public long Id { get; set; }
     public string Title { get; set; } = "";
     public long Count { get; set; }
+    /// <summary>Play count of a subscribed collection; 0 for ordinary folders.</summary>
+    public long View { get; set; }
+    /// <summary>Creation time (Unix seconds) of a folder created by the account; 0 when unavailable.</summary>
+    public long Created { get; set; }
     public string Cover { get; set; } = "";
     public string OwnerName { get; set; } = "";
     public string OwnerFace { get; set; } = "";
@@ -608,6 +614,10 @@ public sealed class FavFolder
     public bool IsDefault { get; set; }
     /// <summary>True for a subscribed UGC collection (API type == 21).</summary>
     public bool IsCollection { get; set; }
+    /// <summary>Folder description shown on the favorites page.</summary>
+    public string Intro { get; set; } = "";
+    /// <summary>True when the folder is private (API attr &amp; 1).</summary>
+    public bool IsPrivate { get; set; }
     /// <summary>When the folder list was queried for a video: whether that video is in this folder.</summary>
     public bool Selected { get; set; }
 }

@@ -28,6 +28,8 @@ public static class AppState
     public static State<bool> Unread { get; } = new(false);
     /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>
     public static State<string> DynamicFilter { get; } = new("all");
+    /// <summary>Selected popular-page subsection, kept when the idle page is unloaded.</summary>
+    public static State<string> PopularTab { get; } = new("hot");
     /// <summary>Selected "mine" page tab, shared with the title bar segment control.</summary>
     public static State<string> MineTab { get; } = new("history");
     /// <summary>Mine page lists, shared so the title bar counts stay in sync with the page.</summary>

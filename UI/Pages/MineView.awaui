@@ -1,5 +1,5 @@
 @* Port of /Users/kuro/Project/BiliGo/src/pages/Mine.tsx (我的). *@
-<div class="@("page me-page" + (Tab.Value == "history" ? " me-page-hist" : ""))">
+<div class="@("page me-page" + (Tab.Value == "fav" ? " me-page-fav" : "") + (AppState.Auth.Value.LoggedIn ? " me-page-fill" : ""))">
   @if (!AppState.Auth.Value.LoggedIn)
   {
     <div class="state">
@@ -94,7 +94,7 @@
     @if (Tab.Value == "history")
     {
       <div class="me-section">
-        <div class="hist-scroll" @onscroll="OnHistoryScroll">
+        <div class="hist-scroll" @key="@($"mine-scroll-history-{_histKind.Value}")" @onscroll="OnHistoryScroll">
           @if (_history.Value is null)
           {
             <div class="grid">
@@ -138,6 +138,7 @@
     @if (Tab.Value == "later")
     {
       <div class="me-section">
+        <div class="hist-scroll" @key="@("mine-scroll-later")" @onscroll="OnMineScrolled">
         @if (_later.Value is null)
         {
           <div class="grid">
@@ -167,12 +168,14 @@
         {
           <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的稍后再看视频" : "稍后再看是空的，去视频页点一下吧。")</text>
         }
+        </div>
       </div>
     }
 
     @if (Tab.Value == "fav")
     {
       <div class="me-section">
+        <div class="hist-scroll" @key="@($"mine-scroll-fav-{_favCat.Value}-{_favOpen.Value}-{_folder.Value}")" @onscroll="OnMineScrolled">
         @if (_favCat.Value == "bangumi" || _favCat.Value == "cinema")
         {
           @if (FavFollowList is null)
@@ -195,7 +198,7 @@
               {
                 var v = FavFollowShown[i];
                 <div class="card-cell" @key="@($"cell-{v.Kind}-{v.SeasonId}")">
-                  <VideoTile Card="@v" @key="@($"{v.Kind}-{v.SeasonId}")" />
+                  <VideoTile Card="@v" Variant="followed" Poster="@true" OnDelete="RequestUnfollow" @key="@($"{v.Kind}-{v.SeasonId}")" />
                 </div>
               }
             </div>
@@ -203,6 +206,20 @@
           else
           {
             <text class="t-p hint">@(_q.Value.Length > 0 ? "没有匹配的内容" : FavIsCinema ? "还没有追剧。" : "还没有追番。")</text>
+          }
+          @if (FavFollowList is not null && (FollowFeed.LoadingMore.Value || FollowFeed.Error.Value.Length > 0))
+          {
+            <div class="hist-tail">
+              @if (FollowFeed.LoadingMore.Value)
+              {
+                <span class="spin-dot"></span>
+                <text class="t-p hint">正在加载更多…</text>
+              }
+              else
+              {
+                <AwAUI.UI.Button class="btn-el btn small" title="@FollowFeed.Error.Value" @onclick="@(() => _ = LoadMoreFollowAsync(FavIsCinema))"><text>加载失败，点击重试</text></AwAUI.UI.Button>
+              }
+            </div>
           }
         }
         else if (_favCat.Value == "created" || _favCat.Value == "subscribed")
@@ -236,7 +253,14 @@
                 {
                   var v = ShownFavs[i];
                   <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Aid}")">
-                    <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" />
+                    @if (_favCat.Value == "created")
+                    {
+                      <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" OnChooseFolder="BeginChooseFavorites" OnUnfavorite="UnfavoriteFromFavorites" />
+                    }
+                    else
+                    {
+                      <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" />
+                    }
                   </div>
                 }
               </div>
@@ -244,6 +268,20 @@
             else
             {
               <text class="t-p hint">@(_q.Value.Length > 0 ? "这个收藏夹里没有匹配的内容" : "这个收藏夹还是空的。")</text>
+            }
+            @if (_favItems.Value is not null && (_favFeed.LoadingMore.Value || _favFeed.Error.Value.Length > 0))
+            {
+              <div class="hist-tail">
+                @if (_favFeed.LoadingMore.Value)
+                {
+                  <span class="spin-dot"></span>
+                  <text class="t-p hint">正在加载更多…</text>
+                }
+                else
+                {
+                  <AwAUI.UI.Button class="btn-el btn small" title="@_favFeed.Error.Value" @onclick="@(() => _ = LoadMoreFavAsync())"><text>加载失败，点击重试</text></AwAUI.UI.Button>
+                }
+              </div>
             }
           }
           else if (_favCat.Value == "created")
@@ -258,32 +296,51 @@
                 @foreach (var f in ShownCreatedFolders)
                 {
                   <div class="card-cell" @key="@($"folder-{f.Id}")">
-                    <AwAUI.UI.Button class="btn-el card fav-folder-card" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
-                      <div class="thumb">
-                        @if (f.Cover.Length > 0)
-                        {
-                          <img src="@Fmt.Img(f.Cover, 640)" alt="" />
-                        }
-                        else
-                        {
-                          <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
-                        }
-                        <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                    <div class="btn-el card fav-folder-card fav-own-folder-card" role="button" tabindex="0" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
+                      <div class="fav-folder-cover">
+                        <div class="fav-folder-sheet fav-sheet-back" aria-hidden="true"></div>
+                        <div class="fav-folder-sheet fav-sheet-mid" aria-hidden="true"></div>
+                        <div class="thumb">
+                          @if (f.Cover.Length > 0)
+                          {
+                            <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                          }
+                          else
+                          {
+                            <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
+                          }
+                          <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                        </div>
                       </div>
-                      <div class="title">@FolderTitle(f)</div>
-                      <div class="sub">
-                        @if (f.OwnerFace.Length > 0)
+                      <div class="title-row fav-folder-title-row">
+                        @if (f.IsPrivate)
                         {
-                          <img src="@Fmt.Face(f.OwnerFace)" class="card-face" width="16" height="16" alt="" />
+                          <span class="fav-folder-private" role="img" title="私密收藏夹" aria-label="私密收藏夹"><Icon Document="@Icons.Get("Lock")" Size="14px" /></span>
                         }
-                        @if (f.OwnerName.Length > 0)
+                        <div class="title" title="@FolderTitle(f)">@FolderTitle(f)</div>
+                      <AwAUI.UI.Button class="btn-el fav-folder-more" title="收藏夹操作" aria-label="收藏夹操作" aria-haspopup="menu" aria-expanded="@(FolderMenuId == f.Id ? "true" : "false")" @onclick="@((PointerEvent e) => ToggleFolderMenu(e, f))">
+                        <Icon Document="@Icons.Get("MoreVertical")" Size="15px" />
+                      </AwAUI.UI.Button>
+                      @if (FolderMenuId == f.Id)
+                      {
+                        <div class="tile-menu fav-folder-menu" role="menu" @onclick="Stop">
+                          <AwAUI.UI.Button class="btn-el tile-action" role="menuitem" @onclick="@((PointerEvent e) => { e.StopPropagation(); BeginEditFolder(f); })">
+                            <Icon Document="@Icons.Get("Pencil")" Size="14px" /><text>编辑信息</text>
+                          </AwAUI.UI.Button>
+                          <AwAUI.UI.Button class="btn-el tile-action fav-folder-menu-danger" role="menuitem" @onclick="@((PointerEvent e) => { e.StopPropagation(); RequestDeleteFolder(f); })">
+                            <Icon Document="@Icons.Get("Trash2")" Size="14px" /><text>删除收藏夹</text>
+                          </AwAUI.UI.Button>
+                        </div>
+                      }
+                    </div>
+                      <div class="sub">
+                        @if (f.Created > 0)
                         {
-                          <span class="up" title="@f.OwnerName">@f.OwnerName</span>
-                          <span class="dot"></span>
+                          <span class="fav-folder-created" title="@($"创建于 {Fmt.Date(f.Created)}")">创建于 @Fmt.Date(f.Created)</span>
                         }
                         <span class="fav-folder-count">@f.Count 个内容</span>
                       </div>
-                    </AwAUI.UI.Button>
+                  </div>
                   </div>
                 }
               </div>
@@ -305,19 +362,37 @@
                 @foreach (var f in ShownCollectedFolders)
                 {
                   <div class="card-cell" @key="@($"folder-{f.Id}")">
-                    <AwAUI.UI.Button class="btn-el card fav-folder-card" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
-                      <div class="thumb">
-                        @if (f.Cover.Length > 0)
-                        {
-                          <img src="@Fmt.Img(f.Cover, 640)" alt="" />
-                        }
-                        else
-                        {
-                          <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
-                        }
-                        <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                    <div class="btn-el card fav-folder-card fav-collected-card" role="button" tabindex="0" title="@(FolderTitle(f) + " · " + f.Count + " 个内容")" @key="f.Id" @onclick="@(() => OpenFavFolder(f))">
+                      <div class="fav-folder-cover">
+                        <div class="fav-folder-sheet fav-sheet-back" aria-hidden="true"></div>
+                        <div class="fav-folder-sheet fav-sheet-mid" aria-hidden="true"></div>
+                        <div class="thumb">
+                          @if (f.Cover.Length > 0)
+                          {
+                            <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                          }
+                          else
+                          {
+                            <span class="fav-folder-placeholder"><Icon Document="@Icons.Get(f.IsCollection ? "Clapperboard" : "Star")" Size="30px" /></span>
+                          }
+                          <span class="badge-kind">@(f.IsCollection ? "合集" : "收藏夹")</span>
+                          @if (f.View > 0)
+                          {
+                            <div class="tile-stats" title="@($"播放量 {Fmt.Count(f.View)}")">
+                              <span>
+                                <Icon Document="@Icons.Get("RailView")" Size="18px" />
+                                <text>@Fmt.Count(f.View)</text>
+                              </span>
+                            </div>
+                          }
+                        </div>
                       </div>
-                      <div class="title">@FolderTitle(f)</div>
+                      <div class="title-row fav-folder-title-row">
+                        <div class="title" title="@FolderTitle(f)">@FolderTitle(f)</div>
+                        <AwAUI.UI.Button class="btn-el fav-folder-unsubscribe" title="@(IsFolderBusy(f.Id) ? "正在取消订阅…" : $"取消订阅：{FolderTitle(f)}")" aria-label="@($"取消订阅：{FolderTitle(f)}")" Disabled="@IsFolderBusy(f.Id)" @onclick="@((PointerEvent e) => { e.StopPropagation(); RequestUnsubscribeFolder(f); })">
+                          <Icon Document="@Icons.Get("Trash2")" Size="15px" />
+                        </AwAUI.UI.Button>
+                      </div>
                       <div class="sub">
                         @if (f.OwnerFace.Length > 0)
                         {
@@ -330,7 +405,7 @@
                         }
                         <span class="fav-folder-count">@f.Count 个内容</span>
                       </div>
-                    </AwAUI.UI.Button>
+                    </div>
                   </div>
                 }
               </div>
@@ -380,7 +455,7 @@
               {
                 var v = ShownFavs[i];
                 <div class="card-cell" @key="@($"cell-{v.Bvid}-{v.Aid}")">
-                  <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" />
+                  <VideoTile Card="@v" @key="v.Bvid + '-' + v.Aid" OnChooseFolder="BeginChooseFavorites" OnUnfavorite="UnfavoriteFromFavorites" />
                 </div>
               }
             </div>
@@ -389,7 +464,22 @@
           {
             <text class="t-p hint">@(_q.Value.Length > 0 ? "这个收藏夹里没有匹配的内容" : "这个收藏夹还是空的。")</text>
           }
+          @if (_favItems.Value is not null && (_favFeed.LoadingMore.Value || _favFeed.Error.Value.Length > 0))
+          {
+            <div class="hist-tail">
+              @if (_favFeed.LoadingMore.Value)
+              {
+                <span class="spin-dot"></span>
+                <text class="t-p hint">正在加载更多…</text>
+              }
+              else
+              {
+                <AwAUI.UI.Button class="btn-el btn small" title="@_favFeed.Error.Value" @onclick="@(() => _ = LoadMoreFavAsync())"><text>加载失败，点击重试</text></AwAUI.UI.Button>
+              }
+            </div>
+          }
         }
+        </div>
       </div>
     }
 
@@ -410,6 +500,118 @@
           <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_deletingHistory.Value" @onclick="@(() => _ = ConfirmDeleteHistoryAsync())">
             <Icon Document="@Icons.Get("Trash2")" Size="14px" />
             <text>@(_deletingHistory.Value ? "删除中…" : "确认删除")</text>
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+  @if (_favPickerCard.Value is { } favPick)
+  {
+    <div class="modal-veil" @onclick="CloseFavPicker">
+      <div class="modal fav-picker" role="dialog" aria-modal="true" aria-label="选择收藏夹" @onclick="Stop">
+        <div class="modal-head">
+          <text class="t-h2">选择收藏夹</text>
+          <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" aria-label="关闭" Disabled="@(_favPickerSaving.Value)" @onclick="CloseFavPicker">
+            <Icon Document="@Icons.Get("X")" Size="15px" />
+          </AwAUI.UI.Button>
+        </div>
+        <text class="sub fav-picker-target">@favPick.Title</text>
+        @if (_favPickerLoading.Value)
+        {
+          <div class="fav-picker-state"><span class="ve-spin" aria-hidden="true"></span><text>正在加载收藏夹…</text></div>
+        }
+        else if (_favPickerFolders.Count == 0)
+        {
+          <div class="fav-picker-state"><text>没有可用的收藏夹。</text></div>
+        }
+        else
+        {
+          <div class="fav-picker-list" role="group" aria-label="选择收藏夹" aria-multiselectable="true">
+            @foreach (var f in _favPickerFolders)
+            {
+              <AwAUI.UI.Button class="@(IsFavFolderSelected(f.Id) ? "btn-el fav-picker-folder on" : "btn-el fav-picker-folder")" aria-pressed="@(IsFavFolderSelected(f.Id) ? "true" : "false")" title="@(FolderTitle(f) + " · " + Math.Max(0, f.Count + FavFolderDelta(f)) + " 个视频")" Disabled="@(_favPickerSaving.Value)" @onclick="@(() => ToggleFavFolder(f.Id))">
+                <span class="ve-checkbox" aria-hidden="true">@if (IsFavFolderSelected(f.Id)) { <Icon Document="@Icons.Get("Check")" Size="12px" /> }</span>
+                <span class="fav-picker-folder-name">@FolderTitle(f)</span>
+                <span class="fav-picker-folder-count">@Fmt.Count(Math.Max(0, f.Count + FavFolderDelta(f)))</span>
+              </AwAUI.UI.Button>
+            }
+          </div>
+          <div class="fav-picker-actions">
+            <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@(_favPickerSaving.Value)" @onclick="CloseFavPicker"><text>取消</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="btn-el btn primary small" Disabled="@(_favPickerSaving.Value || !HasFavFolderChanges())" @onclick="@(() => _ = ConfirmFavFoldersAsync())">
+              @if (_favPickerSaving.Value) { <span class="ve-spin" aria-hidden="true"></span><text>保存中…</text> } else { <text>保存</text> }
+            </AwAUI.UI.Button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+  @if (_editFolder.Value is { } editTarget)
+  {
+    <div class="modal-veil" @onclick="CloseEditFolder">
+      <div class="modal fav-folder-dialog" role="dialog" aria-modal="true" aria-label="编辑收藏夹信息" @onclick="Stop">
+        <div class="modal-head">
+          <text class="t-h2">编辑收藏夹信息</text>
+          <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" aria-label="关闭" Disabled="@_editSaving.Value" @onclick="CloseEditFolder"><Icon Document="@Icons.Get("X")" Size="15px" /></AwAUI.UI.Button>
+        </div>
+        <text class="sub">修改收藏夹名称、简介和可见范围。</text>
+        <div class="fav-field">
+          <text class="fav-field-label">名称</text>
+          <input class="text-input" value="@_editTitle.Value" placeholder="输入收藏夹名称" maxlength="50" @oninput="@(e => _editTitle.Value = e.Value ?? "")" />
+        </div>
+        <div class="fav-field">
+          <text class="fav-field-label">简介</text>
+          <textarea class="textarea fav-intro-input" rows="3" maxlength="250" value="@_editIntro.Value" placeholder="介绍一下这个收藏夹（选填）" @oninput="@(e => _editIntro.Value = e.Value ?? "")"></textarea>
+        </div>
+        <div class="fav-field">
+          <text class="fav-field-label">可见范围</text>
+          <div class="fav-privacy-row" role="group" aria-label="收藏夹可见范围">
+            <AwAUI.UI.Button class="@("btn-el fav-privacy-btn" + (!_editPrivate.Value ? " on" : ""))" aria-pressed="@(!_editPrivate.Value ? "true" : "false")" Disabled="@_editSaving.Value" @onclick="@(() => _editPrivate.Value = false)"><Icon Document="@Icons.Get("Users")" Size="14px" /><text>公开</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el fav-privacy-btn" + (_editPrivate.Value ? " on" : ""))" aria-pressed="@(_editPrivate.Value ? "true" : "false")" Disabled="@_editSaving.Value" @onclick="@(() => _editPrivate.Value = true)"><Icon Document="@Icons.Get("X")" Size="14px" /><text>仅自己可见</text></AwAUI.UI.Button>
+          </div>
+        </div>
+        @if (_editError.Value.Length > 0)
+        {
+          <text class="fav-field-error" role="alert">@_editError.Value</text>
+        }
+        <div class="fav-picker-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@_editSaving.Value" @onclick="CloseEditFolder"><text>取消</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn primary small" Disabled="@(_editSaving.Value || string.IsNullOrWhiteSpace(_editTitle.Value))" @onclick="@(() => _ = SaveFolderEditAsync())">
+            @if (_editSaving.Value) { <span class="ve-spin" aria-hidden="true"></span><text>保存中…</text> } else { <text>保存</text> }
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+  @if (_confirmFolder.Value is { } pendingFolder)
+  {
+    <div class="modal-veil" @onclick="CancelFolderAction">
+      <div class="modal confirm-delete" role="dialog" aria-modal="true" aria-label="@(_folderActionDelete.Value ? "删除收藏夹" : "取消订阅")" @onclick="Stop">
+        <text class="t-h2">@(_folderActionDelete.Value ? "删除收藏夹？" : "取消订阅？")</text>
+        <text class="confirm-target" title="@FolderTitle(pendingFolder)">@FolderTitle(pendingFolder)</text>
+        <text class="sub">@(_folderActionDelete.Value ? "删除后，收藏夹及其中的全部内容将无法恢复。" : "取消订阅后，将不再显示在「我的收藏与订阅」中。")</text>
+        <div class="confirm-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@IsFolderBusy(pendingFolder.Id)" @onclick="CancelFolderAction"><text>取消</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn danger" Disabled="@IsFolderBusy(pendingFolder.Id)" @onclick="@(() => _ = ConfirmFolderActionAsync())">
+            <Icon Document="@Icons.Get("Trash2")" Size="14px" />
+            <text>@(IsFolderBusy(pendingFolder.Id) ? "处理中…" : (_folderActionDelete.Value ? "确认删除" : "确认取消订阅"))</text>
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+  @if (_confirmUnfollow.Value is { } pendingFollow)
+  {
+    <div class="modal-veil" @onclick="CancelUnfollow">
+      <div class="modal confirm-delete" role="dialog" aria-modal="true" aria-label="@(pendingFollow.Kind == "cinema" ? "取消追剧" : "取消追番")" @onclick="Stop">
+        <text class="t-h2">@(pendingFollow.Kind == "cinema" ? "取消追剧？" : "取消追番？")</text>
+        <text class="confirm-target" title="@pendingFollow.Title">@pendingFollow.Title</text>
+        <text class="sub">取消后，这部@(pendingFollow.Kind == "cinema" ? "剧" : "番剧")将从列表移除，之后仍可重新关注。</text>
+        <div class="confirm-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_unfollowing.Value" @onclick="CancelUnfollow"><text>保留</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_unfollowing.Value" @onclick="@(() => _ = ConfirmUnfollowAsync())">
+            <Icon Document="@Icons.Get("Trash2")" Size="14px" />
+            <text>@(_unfollowing.Value ? "取消中…" : (pendingFollow.Kind == "cinema" ? "确认取消追剧" : "确认取消追番"))</text>
           </AwAUI.UI.Button>
         </div>
       </div>
@@ -443,6 +645,16 @@
 
     private readonly int[] _sk8 = { 0, 1, 2, 3, 4, 5, 6, 7 };
 
+    // Client-side paging state for one Mine feed (favorite items or a followed PGC list).
+    private sealed class MineFeed
+    {
+        public readonly State<bool> LoadingMore = new(false);
+        public readonly State<string> Error = new("");
+        public int Generation;
+        public int Page;
+        public bool HasMore;
+    }
+
     private static State<string> Tab => AppState.MineTab;
     private readonly State<string> _q = new("");
     private readonly State<string> _histKind = new("all");
@@ -450,6 +662,10 @@
     private static State<List<VideoCard>?> _later => AppState.MineLater;
     private static State<List<FavFolder>?> _folders => AppState.MineFolders;
     private readonly State<List<VideoCard>?> _favItems = new((List<VideoCard>?)null);
+    private readonly MineFeed _favFeed = new();
+    private readonly MineFeed _bangumiFeed = new();
+    private readonly MineFeed _cinemaFeed = new();
+    private bool _favIsCollection;
     private readonly State<long> _folder = new(0);
     private readonly State<string> _favCat = new("default");
     private readonly State<bool> _favOpen = new(false);
@@ -462,9 +678,30 @@
     private readonly State<bool> _deleteLater = new(false);
     private readonly State<bool> _loadingHistory = new(false);
     private readonly State<bool> _spin = new(false);
+    private readonly State<VideoCard?> _favPickerCard = new((VideoCard?)null);
+    private readonly State<bool> _favPickerLoading = new(false);
+    private readonly State<bool> _favPickerSaving = new(false);
+    private readonly State<int> _favPickerRev = new(0);
+    private List<FavFolder> _favPickerFolders = new();
+    private readonly Dictionary<long, bool> _favPickerDesired = new();
+    private readonly HashSet<string> _favMutating = new();
+    private int _favPickerVersion;
+    private readonly State<long> _folderMenuId = new(0);
+    private long FolderMenuId => _folderMenuId.Value;
+    private readonly State<FavFolder?> _editFolder = new((FavFolder?)null);
+    private readonly State<string> _editTitle = new("");
+    private readonly State<string> _editIntro = new("");
+    private readonly State<bool> _editPrivate = new(false);
+    private readonly State<bool> _editSaving = new(false);
+    private readonly State<string> _editError = new("");
+    private readonly State<FavFolder?> _confirmFolder = new((FavFolder?)null);
+    private readonly State<bool> _folderActionDelete = new(true);
+    private readonly State<VideoCard?> _confirmUnfollow = new((VideoCard?)null);
+    private readonly State<bool> _unfollowing = new(false);
 
     private CancellationTokenSource? _cts;
     private bool _loaded;
+    private const double LoadMoreDistance = 420;
     private string _historyCursor = "";
     private bool _historyHasMore = true;
     private int _historyGeneration;
@@ -478,6 +715,8 @@
         : "删除后将从云端观看历史中移除，且无法恢复。";
 
     private CancellationToken Token => _cts?.Token ?? CancellationToken.None;
+
+    private MineFeed FollowFeed => FavIsCinema ? _cinemaFeed : _bangumiFeed;
 
     private User? Me => AppState.Auth.Value.User;
 
@@ -529,6 +768,10 @@
             _collected.Value = null;
             _followBangumi.Value = null;
             _followCinema.Value = null;
+            ResetFeed(_favFeed);
+            ResetFeed(_bangumiFeed);
+            ResetFeed(_cinemaFeed);
+            _favIsCollection = false;
             _pendingDelete.Value = null;
             _deletingHistory.Value = false;
             _loadingHistory.Value = false;
@@ -679,17 +922,40 @@
         }
     }
 
+    private static void ResetFeed(MineFeed feed)
+    {
+        feed.Generation++;
+        feed.Page = 0;
+        feed.HasMore = false;
+        feed.LoadingMore.Value = false;
+        feed.Error.Value = "";
+    }
+
+    private static string FavItemKey(VideoCard v) => v.Aid > 0 ? "a" + v.Aid : (v.Bvid.Length > 0 ? "b" + v.Bvid : v.Title + "-" + v.Cover);
+
+    private static string FollowKey(VideoCard v) => v.SeasonId > 0 ? "s" + v.SeasonId : (v.Bvid.Length > 0 ? "b" + v.Bvid : v.Title + "-" + v.Cover);
+
     private async Task LoadFavItemsAsync(long id, bool collection = false)
     {
         if (id <= 0) return;
         _folder.Value = id;
+        _favIsCollection = collection;
         _favItems.Value = null;
+        var feed = _favFeed;
+        feed.Generation++;
+        feed.Page = 0;
+        feed.HasMore = false;
+        feed.LoadingMore.Value = false;
+        feed.Error.Value = "";
+        var generation = feed.Generation;
         try
         {
             var page = collection
                 ? await Bili.FavSeasonItems(id, 1, Token)
                 : await Bili.FavItems(id, 1, Token);
-            if (_folder.Value != id) return;
+            if (generation != feed.Generation || _folder.Value != id) return;
+            feed.Page = 1;
+            feed.HasMore = page.HasMore && page.Items.Count > 0;
             _favItems.Value = page.Items;
         }
         catch (OperationCanceledException)
@@ -698,8 +964,58 @@
         }
         catch (Exception ex)
         {
-            if (_folder.Value == id) _favItems.Value = new List<VideoCard>();
+            if (generation != feed.Generation || _folder.Value != id) return;
+            _favItems.Value = new List<VideoCard>();
             AppState.Toast("收藏内容加载失败：" + ex.Message);
+        }
+    }
+
+    // Called when the main page scroll nears the bottom or the first page did not fill the viewport.
+    private async Task LoadMoreFavAsync()
+    {
+        var feed = _favFeed;
+        if (feed.LoadingMore.Value || !feed.HasMore || _favItems.Value is null) return;
+        var id = _folder.Value;
+        if (id <= 0) return;
+        var next = feed.Page + 1;
+        var generation = feed.Generation;
+        var collection = _favIsCollection;
+        feed.LoadingMore.Value = true;
+        feed.Error.Value = "";
+        try
+        {
+            var page = collection
+                ? await Bili.FavSeasonItems(id, next, Token)
+                : await Bili.FavItems(id, next, Token);
+            if (generation != feed.Generation || _folder.Value != id || _favItems.Value is null) return;
+            var current = _favItems.Value;
+            var seen = new HashSet<string>();
+            foreach (var v in current) seen.Add(FavItemKey(v));
+            var merged = new List<VideoCard>(current.Count + page.Items.Count);
+            merged.AddRange(current);
+            var added = 0;
+            foreach (var v in page.Items)
+            {
+                if (!seen.Add(FavItemKey(v))) continue;
+                merged.Add(v);
+                added++;
+            }
+            feed.Page = next;
+            feed.HasMore = page.HasMore && added > 0;
+            _favItems.Value = merged;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (generation == feed.Generation && _folder.Value == id && _favItems.Value is not null)
+                feed.Error.Value = ex.Message.Length > 0 ? ex.Message : "加载失败";
+        }
+        finally
+        {
+            if (generation == feed.Generation) feed.LoadingMore.Value = false;
         }
     }
 
@@ -744,9 +1060,19 @@
     {
         var target = cinema ? _followCinema : _followBangumi;
         if (target.Value is not null) return;
+        var feed = cinema ? _cinemaFeed : _bangumiFeed;
+        feed.Generation++;
+        feed.Page = 0;
+        feed.HasMore = false;
+        feed.LoadingMore.Value = false;
+        feed.Error.Value = "";
+        var generation = feed.Generation;
         try
         {
             var page = await Bili.FollowedPgc(cinema ? 2 : 1, 1, Token);
+            if (generation != feed.Generation) return;
+            feed.Page = 1;
+            feed.HasMore = page.HasMore && page.Items.Count > 0;
             target.Value = page.Items;
         }
         catch (OperationCanceledException)
@@ -755,9 +1081,82 @@
         }
         catch (Exception ex)
         {
+            if (generation != feed.Generation) return;
             target.Value = new List<VideoCard>();
             AppState.Toast((cinema ? "追剧" : "追番") + "加载失败：" + ex.Message);
         }
+    }
+
+    private async Task LoadMoreFollowAsync(bool cinema)
+    {
+        var feed = cinema ? _cinemaFeed : _bangumiFeed;
+        var target = cinema ? _followCinema : _followBangumi;
+        if (feed.LoadingMore.Value || !feed.HasMore || target.Value is null) return;
+        var next = feed.Page + 1;
+        var generation = feed.Generation;
+        feed.LoadingMore.Value = true;
+        feed.Error.Value = "";
+        try
+        {
+            var page = await Bili.FollowedPgc(cinema ? 2 : 1, next, Token);
+            if (generation != feed.Generation || target.Value is null) return;
+            var current = target.Value;
+            var seen = new HashSet<string>();
+            foreach (var v in current) seen.Add(FollowKey(v));
+            var merged = new List<VideoCard>(current.Count + page.Items.Count);
+            merged.AddRange(current);
+            var added = 0;
+            foreach (var v in page.Items)
+            {
+                if (!seen.Add(FollowKey(v))) continue;
+                merged.Add(v);
+                added++;
+            }
+            feed.Page = next;
+            feed.HasMore = page.HasMore && added > 0;
+            target.Value = merged;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (generation == feed.Generation && target.Value is not null)
+                feed.Error.Value = ex.Message.Length > 0 ? ex.Message : "加载失败";
+        }
+        finally
+        {
+            if (generation == feed.Generation) feed.LoadingMore.Value = false;
+        }
+    }
+
+    // True when the active favorite/follow feed has another server page available. Query filtering
+    // is applied only to what is already fetched; infinite scroll appends raw items regardless of q.
+    private bool ActiveFeedCanMore()
+    {
+        if (!IsMounted || Tab.Value != "fav") return false;
+        if (_favCat.Value is "bangumi" or "cinema")
+        {
+            var feed = FavIsCinema ? _cinemaFeed : _bangumiFeed;
+            return FavFollowList is not null && feed.HasMore && !feed.LoadingMore.Value && feed.Error.Value.Length == 0;
+        }
+        // The items view is only visible for the default folder or an opened created/collected folder.
+        if (_favCat.Value != "default" && !(_favOpen.Value && _favCat.Value is "created" or "subscribed")) return false;
+        return _favItems.Value is not null && _favFeed.HasMore && !_favFeed.LoadingMore.Value && _favFeed.Error.Value.Length == 0;
+    }
+
+    private void LoadMoreActiveFeed()
+    {
+        if (_favCat.Value is "bangumi" or "cinema") _ = LoadMoreFollowAsync(FavIsCinema);
+        else _ = LoadMoreFavAsync();
+    }
+
+    // Favorites and follows scroll inside the same bounded list viewport as history.
+    private void OnMineScrolled(ScrollEvent e)
+    {
+        if (!ActiveFeedCanMore() || e.Controller is not { } ctl) return;
+        if (ctl.MaxOffset.Y - ctl.OffsetY <= LoadMoreDistance) LoadMoreActiveFeed();
     }
 
     private void SelectFavCat(string cat)
@@ -780,6 +1179,189 @@
     }
 
     private void CloseFavFolder() => _favOpen.Value = false;
+
+    private void ToggleFolderMenu(PointerEvent e, FavFolder f)
+    {
+        e.StopPropagation();
+        _folderMenuId.Value = _folderMenuId.Value == f.Id ? 0 : f.Id;
+    }
+
+    private void BeginEditFolder(FavFolder f)
+    {
+        _folderMenuId.Value = 0;
+        _editFolder.Value = f;
+        _editTitle.Value = FolderTitle(f);
+        _editIntro.Value = f.Intro ?? "";
+        _editPrivate.Value = f.IsPrivate;
+        _editError.Value = "";
+        _editSaving.Value = false;
+    }
+
+    private void CloseEditFolder()
+    {
+        if (_editSaving.Value) return;
+        _editFolder.Value = null;
+        _editError.Value = "";
+    }
+
+    private async Task SaveFolderEditAsync()
+    {
+        var target = _editFolder.Value;
+        if (target is null || _editSaving.Value) return;
+        var title = (_editTitle.Value ?? "").Trim();
+        if (title.Length == 0)
+        {
+            _editError.Value = "收藏夹名称不能为空";
+            return;
+        }
+        _editSaving.Value = true;
+        _editError.Value = "";
+        try
+        {
+            var intro = (_editIntro.Value ?? "").Trim();
+            var privacy = _editPrivate.Value;
+            await Bili.EditFavFolder(target.Id, title, intro, privacy, Token);
+            if (!IsMounted) return;
+            target.Title = title;
+            target.Intro = intro;
+            target.IsPrivate = privacy;
+            if (_folders.Value is { } folders) _folders.Value = folders.ToList();
+            if (_folder.Value == target.Id) _favTitle.Value = title;
+            _editFolder.Value = null;
+            AppState.Toast("收藏夹信息已更新");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _editError.Value = "保存失败：" + ex.Message;
+        }
+        finally
+        {
+            _editSaving.Value = false;
+        }
+    }
+
+    private string FolderBusyKey(long id) => "mine-folder-" + id;
+
+    private bool IsFolderBusy(long id) => _favMutating.Contains(FolderBusyKey(id));
+
+    private void RequestDeleteFolder(FavFolder f)
+    {
+        _folderMenuId.Value = 0;
+        _folderActionDelete.Value = true;
+        _confirmFolder.Value = f;
+    }
+
+    private void RequestUnsubscribeFolder(FavFolder f)
+    {
+        _folderActionDelete.Value = false;
+        _confirmFolder.Value = f;
+    }
+
+    private void CancelFolderAction()
+    {
+        var pending = _confirmFolder.Value;
+        if (pending is not null && IsFolderBusy(pending.Id)) return;
+        _confirmFolder.Value = null;
+    }
+
+    private async Task ConfirmFolderActionAsync()
+    {
+        var target = _confirmFolder.Value;
+        if (target is null) return;
+        var key = FolderBusyKey(target.Id);
+        if (!_favMutating.Add(key)) return;
+        var delete = _folderActionDelete.Value;
+        try
+        {
+            if (delete) await Bili.DeleteFavFolder(target.Id, Token);
+            else await Bili.UnsubscribeCollectedFavFolder(target, Token);
+            if (!IsMounted) return;
+            if (delete)
+            {
+                if (_folders.Value is { } folders)
+                {
+                    _folders.Value = folders.Where(x => x.Id != target.Id).ToList();
+                }
+                if (_folder.Value == target.Id)
+                {
+                    _folder.Value = 0;
+                    _favItems.Value = new List<VideoCard>();
+                    _favOpen.Value = false;
+                }
+                AppState.Toast("收藏夹已删除");
+            }
+            else
+            {
+                if (_collected.Value is { } collected)
+                {
+                    _collected.Value = collected.Where(x => x.Id != target.Id).ToList();
+                }
+                AppState.Toast("已取消订阅");
+            }
+            _confirmFolder.Value = null;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) AppState.Toast((delete ? "删除收藏夹失败：" : "取消订阅失败：") + ex.Message);
+        }
+        finally
+        {
+            _favMutating.Remove(key);
+        }
+    }
+
+    private void RequestUnfollow(VideoCard card)
+    {
+        if (card.SeasonId <= 0) return;
+        _confirmUnfollow.Value = card;
+    }
+
+    private void CancelUnfollow()
+    {
+        if (_unfollowing.Value) return;
+        _confirmUnfollow.Value = null;
+    }
+
+    private async Task ConfirmUnfollowAsync()
+    {
+        var target = _confirmUnfollow.Value;
+        if (target is null || target.SeasonId <= 0 || _unfollowing.Value) return;
+        _unfollowing.Value = true;
+        var cinema = target.Kind == "cinema";
+        try
+        {
+            await Bili.UnfollowPgc(target.SeasonId, Token);
+            if (!IsMounted) return;
+            var source = cinema ? _followCinema : _followBangumi;
+            if (source.Value is { } list)
+            {
+                source.Value = list.Where(x => !ReferenceEquals(x, target) && x.SeasonId != target.SeasonId).ToList();
+            }
+            _confirmUnfollow.Value = null;
+            AppState.Toast(cinema ? "已取消追剧" : "已取消追番");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) AppState.Toast((cinema ? "取消追剧失败：" : "取消追番失败：") + ex.Message);
+        }
+        finally
+        {
+            _unfollowing.Value = false;
+        }
+    }
+
 
     private static string FolderTitle(FavFolder f) =>
         string.IsNullOrWhiteSpace(f.Title) ? (f.IsCollection ? "收藏合集" : "未命名收藏夹") : f.Title;
@@ -865,6 +1447,159 @@
     }
 
     private void Stop(PointerEvent e) => e.StopPropagation();
+    private void BeginChooseFavorites(VideoCard card)
+    {
+        if (card.Aid <= 0 || Token.IsCancellationRequested) return;
+        var version = ++_favPickerVersion;
+        _favPickerCard.Value = card;
+        _favPickerFolders = new();
+        _favPickerDesired.Clear();
+        _favPickerRev.Value++;
+        _favPickerSaving.Value = false;
+        _favPickerLoading.Value = true;
+        _ = LoadFavPickerAsync(card, version);
+    }
+
+    private async Task LoadFavPickerAsync(VideoCard card, int version)
+    {
+        try
+        {
+            var rows = await Bili.FavoriteFolders(card.Aid, card.Bvid, Token);
+            if (!IsMounted || Token.IsCancellationRequested || version != _favPickerVersion) return;
+            _favPickerFolders = rows;
+            _favPickerDesired.Clear();
+            foreach (var f in rows) _favPickerDesired[f.Id] = f.Selected;
+            _favPickerRev.Value++;
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (version != _favPickerVersion) return;
+            _favPickerCard.Value = null;
+            AppState.Toast("收藏夹加载失败：" + ex.Message);
+        }
+        finally
+        {
+            if (version == _favPickerVersion) _favPickerLoading.Value = false;
+        }
+    }
+
+    private void CloseFavPicker()
+    {
+        if (_favPickerSaving.Value) return;
+        _favPickerVersion++;
+        _favPickerLoading.Value = false;
+        _favPickerCard.Value = null;
+    }
+
+    private bool IsFavFolderSelected(long id)
+    {
+        _ = _favPickerRev.Value;
+        return _favPickerDesired.TryGetValue(id, out var selected) && selected;
+    }
+
+    private void ToggleFavFolder(long id)
+    {
+        if (_favPickerSaving.Value || _favPickerLoading.Value) return;
+        _favPickerDesired[id] = !IsFavFolderSelected(id);
+        _favPickerRev.Value++;
+    }
+
+    private long FavFolderDelta(FavFolder folder)
+    {
+        _ = _favPickerRev.Value;
+        return _favPickerDesired.TryGetValue(folder.Id, out var want) && want != folder.Selected ? (want ? 1 : -1) : 0;
+    }
+
+    private bool HasFavFolderChanges() => _favPickerFolders.Any(f => IsFavFolderSelected(f.Id) != f.Selected);
+
+    private async Task ConfirmFavFoldersAsync()
+    {
+        var card = _favPickerCard.Value;
+        if (card is null || card.Aid <= 0 || _favPickerLoading.Value || _favPickerSaving.Value || !HasFavFolderChanges()) return;
+        var add = _favPickerFolders.Where(f => IsFavFolderSelected(f.Id) && !f.Selected).Select(f => f.Id).ToList();
+        var del = _favPickerFolders.Where(f => !IsFavFolderSelected(f.Id) && f.Selected).Select(f => f.Id).ToList();
+        var version = _favPickerVersion;
+        _favPickerSaving.Value = true;
+        try
+        {
+            await Bili.SetFavoriteFolders(card.Aid, card.Bvid, add, del, Token);
+            if (!IsMounted || Token.IsCancellationRequested || version != _favPickerVersion) return;
+            foreach (var f in _favPickerFolders) f.Selected = IsFavFolderSelected(f.Id);
+            UpdateFavoriteFolderCounts(add, del);
+            var keep = _folder.Value > 0 && _favPickerDesired.TryGetValue(_folder.Value, out var selectedHere) && selectedHere;
+            if (!keep) RemoveFavoriteCard(card);
+            var stillFavorited = _favPickerDesired.Values.Any(v => v);
+            _favPickerCard.Value = null;
+            AppState.Toast(stillFavorited ? "收藏夹已更新" : "已取消收藏");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("保存收藏夹失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("保存收藏夹失败，请检查网络后重试"); }
+        finally
+        {
+            if (version == _favPickerVersion) _favPickerSaving.Value = false;
+        }
+    }
+
+    private void UnfavoriteFromFavorites(VideoCard card) => _ = UnfavoriteAsync(card);
+
+    private async Task UnfavoriteAsync(VideoCard card)
+    {
+        if (card.Aid <= 0 || Token.IsCancellationRequested) return;
+        var key = card.Aid.ToString();
+        if (!_favMutating.Add(key)) return;
+        try
+        {
+            var rows = await Bili.FavoriteFolders(card.Aid, card.Bvid, Token);
+            if (!IsMounted || Token.IsCancellationRequested) return;
+            var remove = rows.Where(f => f.Selected).Select(f => f.Id).ToList();
+            if (remove.Count > 0) await Bili.SetFavoriteFolders(card.Aid, card.Bvid, Array.Empty<long>(), remove, Token);
+            if (!IsMounted || Token.IsCancellationRequested) return;
+            UpdateFavoriteFolderCounts(Array.Empty<long>(), remove);
+            RemoveFavoriteCard(card);
+            AppState.Toast("已取消收藏");
+        }
+        catch (OperationCanceledException)
+        {
+            // logged out / page torn down
+        }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast("取消收藏失败：" + ex.Message); }
+        catch { if (IsMounted) AppState.Toast("取消收藏失败，请检查网络后重试"); }
+        finally { _favMutating.Remove(key); }
+    }
+
+    private void UpdateFavoriteFolderCounts(IEnumerable<long> added, IEnumerable<long> removed)
+    {
+        var folders = _folders.Value;
+        if (folders is null) return;
+        foreach (var id in added)
+        {
+            var folder = folders.FirstOrDefault(f => f.Id == id);
+            if (folder is not null) folder.Count += 1;
+        }
+        foreach (var id in removed)
+        {
+            var folder = folders.FirstOrDefault(f => f.Id == id);
+            if (folder is not null) folder.Count = Math.Max(0, folder.Count - 1);
+        }
+        _folders.Value = new List<FavFolder>(folders);
+    }
+
+    private void RemoveFavoriteCard(VideoCard card)
+    {
+        var list = _favItems.Value;
+        if (list is null) return;
+        var next = list.Where(v => !ReferenceEquals(v, card) && !(card.Aid > 0 && v.Aid == card.Aid)).ToList();
+        if (next.Count != list.Count) _favItems.Value = next;
+    }
+
 
     private async Task ConfirmDeleteHistoryAsync()
     {

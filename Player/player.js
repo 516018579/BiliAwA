@@ -4899,7 +4899,12 @@
 
   function snapshotState() {
     return {
-      playing: !video.paused && !video.ended && video.readyState > 2,
+      // Match the transport control's state: play() clears paused immediately, while
+      // readyState can still be below HAVE_FUTURE_DATA during startup/buffering.
+      // Requiring readyState > 2 here swallowed the initial "playing" report (the
+      // play event fires before enough data arrives, and readyState recovery did not
+      // resend state), leaving the collection panel stuck on "已暂停".
+      playing: !video.paused && !video.ended,
       time: round3(video.currentTime || 0),
       duration: round3(mediaDuration()),
       buffered: round3(bufferedEnd()),

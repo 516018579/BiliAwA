@@ -36,7 +36,7 @@ public static class Fmt
 
     public static string Duration(double seconds) => Duration((long)Math.Round(seconds));
 
-    /// <summary>今天 / 昨天 / N 天前 / 月-日 / 年-月-日, matching BiliGo's fmtWatchDate.</summary>
+    /// <summary>今天 / 昨天 / N 天前 / YYYY-MM-DD, matching BiliGo's fmtWatchDate with ISO dates.</summary>
     public static string WatchDate(long unix)
     {
         if (unix <= 0) return "";
@@ -46,18 +46,14 @@ public static class Fmt
         if (days <= 0) return "今天";
         if (days == 1) return "昨天";
         if (days < 7) return days + " 天前";
-        return d.Year == today.Year
-            ? $"{d.Month}-{d.Day:00}"
-            : $"{d.Year}-{d.Month}-{d.Day:00}";
+        return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     public static string DateTime(long unix)
     {
         if (unix <= 0) return "";
         var d = System.DateTimeOffset.FromUnixTimeSeconds(unix).ToLocalTime();
-        return d.Year == System.DateTimeOffset.Now.Year
-            ? d.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
-            : d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        return d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
     /// <summary>Full publish timestamp formatted like the reference meta row: yyyy-MM-dd HH:mm:ss.</summary>
@@ -81,9 +77,7 @@ public static class Fmt
         var days = (int)System.Math.Round((now.Date - d.Date).TotalDays);
         if (days == 1) return "昨天";
         if (days < 7) return $"{days} 天前";
-        return d.Year == now.Year
-            ? $"{d.Month}-{d.Day:00}"
-            : $"{d.Year}-{d.Month}-{d.Day:00}";
+        return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     /// <summary>Relative time (BiliGo timeAgo).</summary>
@@ -100,7 +94,7 @@ public static class Fmt
     }
 
     public static string Date(long unix) =>
-        unix <= 0 ? "" : System.DateTimeOffset.FromUnixTimeSeconds(unix).ToLocalTime().ToString("yyyy年M月d日");
+        unix <= 0 ? "" : System.DateTimeOffset.FromUnixTimeSeconds(unix).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Truncates free text so single-line labels cannot overflow their column.</summary>
     public static string Cap(string? text, int max)
@@ -135,6 +129,17 @@ public static class Fmt
         if (!url.Contains("/bfs/", StringComparison.Ordinal)) return url;
         var stripped = Regex.Replace(url, @"@[^/]*$", "");
         return BiliAwA.Core.AppServices.Media.Image(stripped + $"@{Math.Max(64, width)}w_{Math.Max(64, (int)(width * 0.6))}h_1c.webp");
+    }
+
+    /// <summary>Portrait poster thumbnail: a width-only resize keeps the source 3:4 framing;
+    /// the landscape crop used by <see cref="Img"/> cuts off most of a poster cover.</summary>
+    public static string PosterImg(string? src, int width = 480)
+    {
+        if (string.IsNullOrWhiteSpace(src)) return "";
+        var url = src.StartsWith("//", StringComparison.Ordinal) ? "https:" + src : src;
+        if (!url.Contains("/bfs/", StringComparison.Ordinal)) return url;
+        var stripped = Regex.Replace(url, @"@[^/]*$", "");
+        return BiliAwA.Core.AppServices.Media.Image(stripped + $"@{Math.Max(64, width)}w.webp");
     }
 
     /// <summary>Loads the original picture (without the thumbnail crop suffix) for the comment viewer.</summary>

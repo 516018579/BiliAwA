@@ -42,10 +42,20 @@
         </div>
         @if (UpName.Length > 0)
         {
-          <div class="rl-up">
-            <span class="rl-up-badge">UP</span>
-            <span class="rl-up-name">@UpName</span>
-          </div>
+          @if (Card.Owner.Mid > 0 && Card.Owner.Name.Length > 0)
+          {
+            <AwAUI.UI.Button class="btn-el rl-up rl-up-link" title="@($"进入 {Card.Owner.Name} 的个人空间")" @onclick="@((PointerEvent e) => { e.StopPropagation(); OpenOwner(); })">
+              <span class="rl-up-badge">UP</span>
+              <span class="rl-up-name">@UpName</span>
+            </AwAUI.UI.Button>
+          }
+          else
+          {
+            <div class="rl-up">
+              <span class="rl-up-badge">UP</span>
+              <span class="rl-up-name">@UpName</span>
+            </div>
+          }
         }
         @if (K != "live" && (Card.Stat.View > 0 || Card.Stat.Danmaku > 0))
         {
@@ -90,7 +100,7 @@
         <div @ref="_thumbRef" class="thumb" style="@ThumbBoxStyle">
           @if (CoverActive)
           {
-            <img @ref="_coverRef" src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
+            <img @ref="_coverRef" src="@CoverSrc" alt="" loading="lazy" />
           }
           @if (Card.Duration > 0 && !History)
           {
@@ -104,7 +114,7 @@
           {
             <span class="@(Card.LiveStatus == 1 ? "badge-live-state on" : "badge-live-state off")" title="@(Card.LiveStatus == 1 ? "正在直播" : "未开播")">@(Card.LiveStatus == 1 ? "直播中" : "已结束")</span>
           }
-          @if (K is "video" or "bangumi" or "cinema")
+          @if (!Followed && K is "video" or "bangumi" or "cinema")
           {
             <AwAUI.UI.Button class="btn-el tile-later" title="稍后再看" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = AddLater(); })">
               <Icon Document="@Icons.Get(_later.Value ? "Check" : "Clock")" Size="14px" />
@@ -132,18 +142,22 @@
               @if (Card.Stat.View > 0)
               {
                 <span>
-                  <Icon Document="@Icons.Get("Eye")" Size="11px" />
+                  <Icon Document="@Icons.Get("RailView")" Size="18px" />
                   <text>@Fmt.Count(Card.Stat.View)</text>
                 </span>
               }
               @if (Card.Stat.Danmaku > 0)
               {
                 <span>
-                  <Icon Document="@Icons.Get("MessageSquare")" Size="10px" />
+                  <Icon Document="@Icons.Get("RailDanmaku")" Size="18px" />
                   <text>@Fmt.Count(Card.Stat.Danmaku)</text>
                 </span>
               }
             </div>
+          }
+          @if (Followed && Card.FollowLabel.Length > 0)
+          {
+            <span class="tile-follow-meta" title="@Card.FollowLabel">@Card.FollowLabel</span>
           }
         </div>
           <div class="title-row">
@@ -153,7 +167,13 @@
               @* Unclamped twin used only to detect whether the two-line clamp actually hides text. *@
               <div @ref="_titleProbeRef" class="tile-title-probe" aria-hidden="true">@RailTitle</div>
             }
-            @if (OnDelete is not null)
+            @if (Followed && OnDelete is not null)
+            {
+              <AwAUI.UI.Button class="btn-el tile-follow-remove" title="@($"{CancelFollowLabel}：{RailTitle}")" aria-label="@CancelFollowLabel" @onclick="@((PointerEvent e) => { e.StopPropagation(); Delete(); })">
+                <Icon Document="@Icons.Get("Trash2")" Size="15px" />
+              </AwAUI.UI.Button>
+            }
+            @if (OnDelete is not null && !Followed)
             {
               <div class="tile-more-slot">
                 <AwAUI.UI.Button class="btn-el tile-more" title="删除这条记录" @onclick="@((PointerEvent e) => { e.StopPropagation(); Delete(); })">
@@ -161,7 +181,7 @@
                 </AwAUI.UI.Button>
               </div>
             }
-            else
+            else if (!Followed)
             {
               <div @ref="_moreAnchor" class="tile-more-slot">
                 <AwAUI.UI.Button class="@MoreButtonClass" title="更多" aria-haspopup="menu" aria-expanded="@(_menu.Value ? "true" : "false")" @onclick="ToggleMenu">
@@ -173,14 +193,34 @@
           @if (_menu.Value)
           {
             <div @ref="_menuBox" class="tile-menu tile-menu-fixed" style="left:0px;top:0px;visibility:hidden;" @onclick="@((PointerEvent e) => e.StopPropagation())">
-              <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
-                <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
-                <text>内容不感兴趣</text>
-              </AwAUI.UI.Button>
-              <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = BlockOwner(); })">
-                <Icon Document="@Icons.Get("UserX")" Size="14px" />
-                <text>不想看此UP主</text>
-              </AwAUI.UI.Button>
+              @if (OnChooseFolder is not null || OnUnfavorite is not null)
+              {
+                @if (OnChooseFolder is not null)
+                {
+                  <AwAUI.UI.Button class="btn-el tile-action" @onclick="ChooseFolder">
+                    <Icon Document="@Icons.Get("Star")" Size="14px" />
+                    <text>选择收藏夹</text>
+                  </AwAUI.UI.Button>
+                }
+                @if (OnUnfavorite is not null)
+                {
+                  <AwAUI.UI.Button class="btn-el tile-action" @onclick="Unfavorite">
+                    <Icon Document="@Icons.Get("X")" Size="14px" />
+                    <text>取消收藏</text>
+                  </AwAUI.UI.Button>
+                }
+              }
+              else
+              {
+                <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = Hide(); })">
+                  <Icon Document="@Icons.Get("ThumbsDown")" Size="14px" />
+                  <text>内容不感兴趣</text>
+                </AwAUI.UI.Button>
+                <AwAUI.UI.Button class="btn-el tile-action" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = BlockOwner(); })">
+                  <Icon Document="@Icons.Get("UserX")" Size="14px" />
+                  <text>不想看此UP主</text>
+                </AwAUI.UI.Button>
+              }
             </div>
           }
           @if (_tipVisible.Value)
@@ -232,6 +272,8 @@
     /// <summary>The right-hand recommendation rail on the watch page uses its own compact card.
     /// Variant is a string because boolean child props did not bind reliably in this build.</summary>
     private bool Related => Variant == "related";
+    private bool Followed => Variant == "followed";
+    private string CancelFollowLabel => K == "cinema" ? "取消追剧" : "取消追番";
     public bool Poster { get; set; }
     /// <summary>String opt-in for the home gallery's pointer spring; empty keeps the legacy hover.</summary>
     public string Motion { get; set; } = "";
@@ -250,6 +292,9 @@
     public int Index { get; set; }
     public string? Badge { get; set; }
     public Action<VideoCard>? OnDelete { get; set; }
+    /// <summary>Favorite-folder actions replace the recommendation feedback menu on own favorites.</summary>
+    public Action<VideoCard>? OnChooseFolder { get; set; }
+    public Action<VideoCard>? OnUnfavorite { get; set; }
 
     /// <summary>Card kind wins when the caller did not force one, so PGC cards route
     /// and render like BiliGo's `v.kind`-driven tile.</summary>
@@ -264,7 +309,7 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "");
+    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Followed ? " followed-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "");
     // The entrance stagger is a first-screen effect. Capping it keeps cards appended
     // by infinite scroll from carrying a multi-second animation-delay (index * 26ms).
     private int EntranceIndex => Index < 12 ? Index : Index % 12;
@@ -274,6 +319,7 @@
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
     private string ThumbHeightStyle => ThumbHeight > 1 ? $"height:{ThumbHeight.ToString("0.###", Inv)}px;" : string.Empty;
     private string ThumbBoxStyle => ThumbHeightStyle;
+    private string CoverSrc => Poster && !Compact ? Fmt.PosterImg(Card.Cover, 480) : Fmt.Img(Card.Cover, 640);
     // Related rows only zoom their artwork; the tile itself stays quiet and never lifts.
     private string RelatedCoverStyle
     {
@@ -603,6 +649,18 @@
     private void Delete()
     {
         OnDelete?.Invoke(Card);
+    }
+
+    private void ChooseFolder()
+    {
+        _menu.Value = false;
+        OnChooseFolder?.Invoke(Card);
+    }
+
+    private void Unfavorite()
+    {
+        _menu.Value = false;
+        OnUnfavorite?.Invoke(Card);
     }
 
     private void ToggleMenu(PointerEvent e)

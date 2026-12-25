@@ -263,6 +263,10 @@ else
     private bool _client;
     private readonly Ref<Element> _railScrollRef = new();
     private readonly Ref<Element> _commentScrollRef = new();
+    // The inactive tab is display:none so its old composited scroll layer cannot linger
+    // over the newly selected tab. Keep each tab's own reading position explicitly.
+    private double _railOffsetY;
+    private double _commentOffsetY;
 
     private readonly State<List<Comment>> _comments = new(new List<Comment>());
     private readonly State<string> _commentSort = new("hot");
@@ -349,6 +353,8 @@ else
         _qn = Settings.Player.Quality <= 0 ? 80 : Settings.Player.Quality;
         _client = Settings.VideoLayout == "client";
         _sideTab.Value = "info";
+        _railOffsetY = 0;
+        _commentOffsetY = 0;
         StopViewers();
 
         if (string.IsNullOrEmpty(_bvid)) return;
@@ -421,8 +427,28 @@ else
     {
         if (tab != "comments" && tab != "info") return;
         if (_sideTab.Value == tab) return;
+        SaveSideTabScroll(_sideTab.Value);
         _sideTab.Value = tab;
+        Root?.RequestAfterLayout(() => RestoreSideTabScroll(tab));
         if (tab == "comments") CheckCommentPreload();
+    }
+
+    private void SaveSideTabScroll(string tab)
+    {
+        var element = tab == "info" ? _railScrollRef.Current : _commentScrollRef.Current;
+        if (element?.ScrollController is not { } ctl) return;
+        if (tab == "info") _railOffsetY = ctl.OffsetY;
+        else _commentOffsetY = ctl.OffsetY;
+    }
+
+    private void RestoreSideTabScroll(string tab)
+    {
+        if (!IsMounted || _sideTab.Value != tab) return;
+        var element = tab == "info" ? _railScrollRef.Current : _commentScrollRef.Current;
+        if (element?.ScrollController is not { } ctl) return;
+        var saved = tab == "info" ? _railOffsetY : _commentOffsetY;
+        var target = Math.Clamp(saved, 0, Math.Max(0, ctl.MaxOffset.Y));
+        if (Math.Abs(ctl.OffsetY - target) > 0.5) ctl.JumpTo(0, target);
     }
 
     private void OnRelatedScroll(ScrollEvent e)

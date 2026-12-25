@@ -485,6 +485,24 @@ public partial class BiliClient
                 IsDefault = (f.Long("attr") & 2) == 0,
             });
         }
+        if (aid > 0 && folders.Count > 0)
+        {
+            // The folder list does not reliably fill fav_state for a supplied rid.
+            // Read each folder's resource ids so the chooser starts from real membership.
+            var memberships = await Task.WhenAll(folders.Select(async folder =>
+            {
+                if (folder.Count <= 0) return false;
+                var ids = await GetAsync("https://api.bilibili.com/x/v3/fav/resource/ids",
+                    new Dictionary<string, string>
+                    {
+                        ["media_id"] = folder.Id.ToString(),
+                        ["platform"] = "web",
+                    }, RefererFor(bvid), ct).ConfigureAwait(false);
+                // GetAsync unwraps the envelope: data itself is the array of resources.
+                return ids.Items().Any(row => row.Long("id") == aid);
+            })).ConfigureAwait(false);
+            for (var i = 0; i < folders.Count; i++) folders[i].Selected = memberships[i];
+        }
         return folders;
     }
 
@@ -503,8 +521,19 @@ public partial class BiliClient
             ["rid"] = aid.ToString(), ["type"] = "2",
             ["add_media_ids"] = string.Join(",", add), ["del_media_ids"] = string.Join(",", del), ["csrf"] = csrf,
         };
-        await PostFormAsync("https://api.bilibili.com/x/v3/fav/resource/deal", form, RefererFor(bvid), ct)
+        // The web v3 endpoint can answer code=0 without changing anything (success_num=0).
+        // The gateway endpoint is the one shared by the web and mobile clients.
+        await PostFormAsync("https://api.bilibili.com/medialist/gateway/coll/resource/deal", form, RefererFor(bvid), ct)
             .ConfigureAwait(false);
+        // A successful envelope does not guarantee that every folder accepted the change.
+        foreach (var (folderId, wanted) in add.Select(id => (id, true)).Concat(del.Select(id => (id, false))))
+        {
+            var ids = await GetAsync("https://api.bilibili.com/x/v3/fav/resource/ids",
+                new Dictionary<string, string> { ["media_id"] = folderId.ToString(), ["platform"] = "web" },
+                RefererFor(bvid), ct).ConfigureAwait(false);
+            if (ids.Items().Any(row => row.Long("id") == aid) != wanted)
+                throw new BiliException(0, "收藏夹未能更新，该收藏夹可能受B站保护，请稍后重试");
+        }
     }
 
     private static string RefererFor(string? bvid) =>

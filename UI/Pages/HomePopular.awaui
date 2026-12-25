@@ -34,6 +34,18 @@
     }
   </div>
 
+  @if (_sub.Value == "rank")
+  {
+    <!-- Keep the category strip mounted while a category's feed is reloading. -->
+    <div class="rank-cats" role="tablist" aria-label="排行榜分类">
+      @foreach (var (rid, label) in RankCategories)
+      {
+        var r = rid;
+        <AwAUI.UI.Button @key="r" class="@($"btn-el rank-cat{(_rankRid.Value == r ? " on" : "")}")" role="tab" aria-selected="@(_rankRid.Value == r ? "true" : "false")" @onclick="@(() => PickRank(r))"><text>@label</text></AwAUI.UI.Button>
+      }
+    </div>
+  }
+
   @if (Feed.Initial)
   {
     <GridSkeleton Mode="virtual" Count="@SkeletonCount" />
@@ -57,13 +69,6 @@
   }
   else if (_sub.Value == "rank")
   {
-    <div class="rank-cats" role="tablist" aria-label="排行榜分类">
-      @foreach (var (rid, label) in RankCategories)
-      {
-        var r = rid;
-        <AwAUI.UI.Button @key="r" class="@($"btn-el rank-cat{(_rankRid.Value == r ? " on" : "")}")" role="tab" aria-selected="@(_rankRid.Value == r ? "true" : "false")" @onclick="@(() => PickRank(r))"><text>@label</text></AwAUI.UI.Button>
-      }
-    </div>
     <div class="rank-grid" role="list">
       @for (var i = 0; i < Feed.Items.Count; i++)
       {
@@ -152,7 +157,9 @@
         (155, "时尚美妆"), (234, "体育运动"), (217, "动物"),
     };
 
-    private readonly State<string> _sub = new("hot");
+    // The home page unloads hidden tabs after a while; keep the chosen subsection
+    // across that unmount so coming back does not silently jump to 综合热门.
+    private State<string> _sub => AppState.PopularTab;
     private readonly State<int> _number = new(0);
     private readonly State<long> _rankRid = new(0);
     private readonly State<bool> _dark = new(AppState.IsDark);

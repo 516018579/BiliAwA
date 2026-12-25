@@ -779,11 +779,15 @@ public partial class BiliClient : IDisposable
                     Id = id,
                     Title = it.Str("title"),
                     Count = it.Long("media_count"),
+                    View = it.Long("view_count"),
+                    Created = it.Long("ctime"),
                     Cover = J.AbsUrl(it.Str("cover")),
                     OwnerName = it.Prop("upper").Str("name"),
                     OwnerFace = J.AbsUrl(it.Prop("upper").Str("face")),
                     IsDefault = (it.Long("attr") & 2) == 0,
                     IsCollection = it.Long("type") == 21,
+                    Intro = it.Str("intro"),
+                    IsPrivate = (it.Long("attr") & 1) == 1,
                 });
             }
             if (rows.Count < 20) break;
@@ -817,15 +821,72 @@ public partial class BiliClient : IDisposable
                     Id = id,
                     Title = it.Str("title"),
                     Count = it.Long("media_count"),
+                    View = it.Long("view_count"),
                     Cover = J.AbsUrl(it.Str("cover")),
                     OwnerName = it.Prop("upper").Str("name"),
                     OwnerFace = J.AbsUrl(it.Prop("upper").Str("face")),
                     IsCollection = it.Long("type") == 21,
+                    Intro = it.Str("intro"),
+                    IsPrivate = (it.Long("attr") & 1) == 1,
                 });
             }
             if (rows.Count < 20) break;
         }
         return list;
+    }
+
+    /// <summary>Edit one of the signed-in account's own created favorite folders. The title is
+    /// required and must not be blank; intro is always sent. isPrivate maps to the endpoint's
+    /// privacy flag (true = private); when null the field is omitted so Bilibili keeps the
+    /// folder's current visibility.</summary>
+    public async Task EditFavFolderAsync(long mediaId, string title, string intro, bool? isPrivate = null,
+        CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (mediaId <= 0) throw new BiliException(-400, "收藏夹标识无效");
+        var name = (title ?? "").Trim();
+        if (name.Length == 0) throw new BiliException(-400, "收藏夹标题不能为空");
+        var form = new Dictionary<string, string>
+        {
+            ["media_id"] = mediaId.ToString(),
+            ["title"] = name,
+            ["intro"] = intro ?? "",
+            ["csrf"] = csrf,
+        };
+        if (isPrivate is bool privacy) form["privacy"] = privacy ? "1" : "0";
+        await PostFormAsync("https://api.bilibili.com/x/v3/fav/folder/edit", form, RefererMain, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Delete one of the signed-in account's own created favorite folders. The default
+    /// favorite folder cannot be deleted; Bilibili rejects it with a non-zero code.</summary>
+    public async Task DeleteFavFolderAsync(long mediaId, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (mediaId <= 0) throw new BiliException(-400, "收藏夹标识无效");
+        await PostFormAsync("https://api.bilibili.com/x/v3/fav/folder/del",
+            new Dictionary<string, string> { ["media_ids"] = mediaId.ToString(), ["csrf"] = csrf },
+            RefererMain, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Unsubscribe from a collected favorite folder. UGC collections (type 21) use the
+    /// season endpoint via SetCollectionSubscribedAsync; ordinary collected folders use
+    /// fav/folder/unfav with the folder id as media_id.</summary>
+    public async Task UnsubscribeCollectedFavFolderAsync(long mediaId, bool isCollection, CancellationToken ct = default)
+    {
+        if (mediaId <= 0) throw new BiliException(-400, "收藏夹标识无效");
+        if (isCollection)
+        {
+            await SetCollectionSubscribedAsync(mediaId, false, ct).ConfigureAwait(false);
+            return;
+        }
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        await PostFormAsync("https://api.bilibili.com/x/v3/fav/folder/unfav",
+            new Dictionary<string, string> { ["media_id"] = mediaId.ToString(), ["csrf"] = csrf },
+            RefererMain, ct).ConfigureAwait(false);
     }
 
     public async Task<FeedPage> FavItemsAsync(long mediaId, int page, CancellationToken ct = default)
@@ -922,6 +983,48 @@ public partial class BiliClient : IDisposable
         {
             var indexShow = it.Str("index_show");
             var progress = it.Str("progress");
+            var totalCount = it.Long("total_count");
+            var seasonType = it.Long("season_type");
+            var seasonTypeName = it.Str("season_type_name");
+            var seasonVersion = it.Str("season_version");
+            var isFinish = it.Long("is_finish") == 1;
+            var newEpShow = it.Prop("new_ep").Str("index_show");
+            var newEpTitle = it.Prop("new_ep").Str("title");
+            var isMovie = seasonType == 2 || seasonTypeName == "电影" || seasonVersion == "movie" || newEpShow.EndsWith("上映", StringComparison.Ordinal);
+            string followLabel;
+            if (isMovie)
+            {
+                // Cinema movies have no episode count; show their release date instead.
+                var release = it.Prop("publish").Str("release_date_show");
+                if (release.Length == 0) release = it.Prop("publish").Str("release_date");
+                followLabel = release.Length > 0
+                    ? release + (release.EndsWith("上映", StringComparison.Ordinal) ? "" : "上映")
+                    : newEpShow;
+                followLabel = NormalizeDateLabel(followLabel);
+            }
+            else if (totalCount > 0)
+            {
+                var unit = seasonTypeName is "番剧" or "国创" ? "话" : "集";
+                followLabel = $"全{totalCount}{unit}";
+            }
+            else
+            {
+                if (newEpShow.StartsWith("全", StringComparison.Ordinal))
+                {
+                    followLabel = newEpShow;
+                }
+                else if (isFinish && int.TryParse(newEpTitle, out var lastEp) && lastEp > 0)
+                {
+                    // Some region-limited seasons report total_count = -1 even after finishing;
+                    // the final episode title is still a reliable total for finished shows.
+                    var unit = seasonTypeName is "番剧" or "国创" ? "话" : "集";
+                    followLabel = $"全{lastEp}{unit}";
+                }
+                else
+                {
+                    followLabel = "";
+                }
+            }
             var card = new VideoCard
             {
                 Kind = type == 2 ? "cinema" : "bangumi",
@@ -933,12 +1036,46 @@ public partial class BiliClient : IDisposable
                 SubTitle = indexShow,
                 Badge = progress,
                 Score = it.Str("rating"),
+                FollowLabel = followLabel,
             };
             card.Owner.Name = indexShow;
             result.Items.Add(card);
         }
         if (result.Items.Count == 0) result.HasMore = false;
         return result;
+    }
+
+    /// <summary>Bilibili PGC dates arrive as yyyy年M月d日; render calendar dates as YYYY-MM-DD while keeping 上映.</summary>
+    private static string NormalizeDateLabel(string text)
+    {
+        var suffix = text.EndsWith("上映", StringComparison.Ordinal) ? "上映" : "";
+        var raw = (suffix.Length > 0 ? text[..^2] : text).Trim();
+        if (System.DateTime.TryParseExact(raw,
+                new[] { "yyyy年M月d日", "yyyy年MM月dd日", "yyyy-M-d", "yyyy-MM-dd" },
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out var date))
+        {
+            return date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + suffix;
+        }
+        return text;
+    }
+
+    /// <summary>Unfollow a followed PGC bangumi (type 1) or cinema (type 2) season.</summary>
+    public async Task UnfollowPgcAsync(long seasonId, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (seasonId <= 0) throw new BiliException(-400, "番剧标识无效");
+        // PostFormAsync throws for any non-zero envelope code; code 0 is Bilibili's only
+        // success marker here (data is normally null, older replies carry result instead).
+        var data = await PostFormAsync("https://api.bilibili.com/pgc/web/follow/del",
+            new Dictionary<string, string> { ["season_id"] = seasonId.ToString(), ["csrf"] = csrf },
+            RefererMain, ct).ConfigureAwait(false);
+        // An explicit false/numbered failure in data must not be mistaken for success.
+        if (data.ValueKind is JsonValueKind.False ||
+            (data.ValueKind is JsonValueKind.Number && data.TryGetInt64(out var n) && n <= 0))
+            throw new BiliException(0, "取消追番失败，请稍后重试");
     }
 
     // -----------------------------------------------------------------------

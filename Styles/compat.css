@@ -1185,3 +1185,56 @@
 }
 /* Rail artwork zoom is driven by HoverAnimator inline transforms and clipped by .rl-thumb.
    The floating-card hover from the old recommendation grid stays disabled above. */
+
+/* Recommendation rows use the card background token for their hover state. */
+.video-side .card.related-card,
+.vw-panel .card.related-card {
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.card.related-card:hover {
+  background: var(--rl-bg-hover);
+  border-color: var(--rl-border-hover);
+}
+.video-side .card.related-card:hover,
+.vw-panel .card.related-card:hover {
+  background: var(--rl-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--rl-border-hover);
+}
+
+/* Uploader avatar/name on the player are links to the uploader's space. */
+.rail-owner-link,
+.rail-owner-profile {
+  cursor: pointer;
+  color: inherit;
+}
+.rail-owner-avatar.rail-owner-link {
+  padding: 2px;
+}
+.rail-owner-link:hover {
+  box-shadow: 0 0 0 2px var(--accent-a26, rgba(122, 162, 255, 0.28));
+}
+.rail-owner-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 6px;
+  text-align: left;
+}
+.rail-owner-profile:hover .rail-owner-name {
+  color: var(--accent);
+}
+.related-card .rl-up-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.related-card .rl-up-link:hover .rl-up-name,
+.related-card .rl-up-link:hover .rl-up-badge {
+  color: var(--accent);
+  border-color: var(--accent);
+}

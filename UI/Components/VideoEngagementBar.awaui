@@ -30,10 +30,11 @@
   </div>
   @if (_panel.Value == "coin")
   {
-    <!-- Like the favorite chooser, float the coin chooser in the overlay root beside
-         the player. Inside the right rail the collection cards painted over it and
-         intercepted its buttons. The box stays to the right of the native player so
-         opening it never freezes the video. -->
+    <!-- Like the favorite chooser, float the coin chooser in a narrow side strip in
+         the overlay root beside the player. Inside the right rail the collection cards
+         painted over it and intercepted its buttons. Keeping the portal box entirely
+         to the right of the native player also prevents the host from treating the
+         player as occluded and taking a snapshot of it while the chooser is open. -->
     <AwAUI.UI.Portal>
       <div class="@("ve-coin-layer " + AppState.AccentClass)" role="presentation">
         <div class="ve-coin-backdrop" @onclick="ClosePanel"></div>
@@ -557,10 +558,12 @@
         double h = m.Height > 1 ? m.Height : 240;
         double viewW = Root?.ViewportSize.Width ?? 1320;
         double viewH = Root?.ViewportSize.Height ?? 905;
-        // The portal lives in the window overlay root, so element bounds already use the
-        // same viewport coordinates as this fixed tray. Align its right edge with the coin
-        // button and open just below it, clamping inside the window when space is tight.
-        double left = Math.Min(viewW - w - 12, Math.Max(12, (double)a.X + a.Width - w));
+        // Keep the tray inside the same narrow side strip as its portal layer (the
+        // right 316px column, never inset across the native player). This sibling
+        // placement avoids the 330px rail's center pushing the chooser onto the video
+        // and keeps the portal box from intersecting the WebView surface.
+        double edge = viewW <= 520 ? 12 : 24;
+        double left = Math.Max(12, viewW - edge - w);
         double below = (double)(a.Y + a.Height) + 8;
         double top = Math.Max(12, Math.Min(below, viewH - h - 12));
         tray.SetStyleOverride("left", left.ToString("0.##", CultureInfo.InvariantCulture) + "px");

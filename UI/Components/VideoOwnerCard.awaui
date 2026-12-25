@@ -1,18 +1,44 @@
 <div class="rail-owner">
-  <div class="rail-owner-avatar">
-    @if (!string.IsNullOrEmpty(Owner.Face))
-    {
-      <img src="@Fmt.Face(Owner.Face)" alt="" />
-    }
-    else
-    {
-      <span class="rail-owner-initial" aria-hidden="true">UP</span>
-    }
-  </div>
+  @if (Owner.Mid > 0)
+  {
+    <AwAUI.UI.Button class="btn-el rail-owner-avatar rail-owner-link" title="@($"进入 {Owner.Name} 的个人空间")" aria-label="@($"进入 {Owner.Name} 的个人空间")" @onclick="@(() => OpenOwner())">
+      @if (!string.IsNullOrEmpty(Owner.Face))
+      {
+        <img src="@Fmt.Face(Owner.Face)" alt="" />
+      }
+      else
+      {
+        <span class="rail-owner-initial" aria-hidden="true">UP</span>
+      }
+    </AwAUI.UI.Button>
+  }
+  else
+  {
+    <div class="rail-owner-avatar">
+      @if (!string.IsNullOrEmpty(Owner.Face))
+      {
+        <img src="@Fmt.Face(Owner.Face)" alt="" />
+      }
+      else
+      {
+        <span class="rail-owner-initial" aria-hidden="true">UP</span>
+      }
+    </div>
+  }
   <div class="rail-owner-copy">
     <div class="rail-owner-line">
-      <text class="rail-owner-name">@Owner.Name</text>
-      <span class="rail-owner-role">UP主</span>
+      @if (Owner.Mid > 0)
+      {
+        <AwAUI.UI.Button class="btn-el rail-owner-profile" title="@($"进入 {Owner.Name} 的个人空间")" @onclick="@(() => OpenOwner())">
+          <text class="rail-owner-name">@Owner.Name</text>
+          <span class="rail-owner-role">UP主</span>
+        </AwAUI.UI.Button>
+      }
+      else
+      {
+        <text class="rail-owner-name">@Owner.Name</text>
+        <span class="rail-owner-role">UP主</span>
+      }
       @if (_showFollow.Value)
       {
         <!-- Relation is read on mount/account changes; state flips only after a confirmed write. -->
@@ -62,6 +88,12 @@
     private bool _loggedIn => AppState.Auth.Value.LoggedIn;
     private string FollowClass => _following.Value ? "btn-el rail-follow on" : "btn-el rail-follow";
     private string FollowTitle => _following.Value ? "取消关注UP主" : "关注UP主";
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
+    private void OpenOwner()
+    {
+        if (Owner.Mid > 0) Ctx.Route.Navigate($"/space/{Owner.Mid}");
+    }
 
     private bool CanFollow()
     {
