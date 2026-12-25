@@ -127,7 +127,9 @@
 
     loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
     viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
-    teardownAt: 0, recoveries: 0, autoStarted: false, autoPlayPending: false, startedAt: 0,
+    teardownAt: 0, recoveries: 0, liveAutoRecovering: false, liveRefreshPending: false,
+    liveRefreshTimer: 0, liveRetryTimer: 0,
+    autoStarted: false, autoPlayPending: false, startedAt: 0,
 
     volume: 0.8, muted: false, rate: 1, buffered: 0,
     theater: false, fullscreen: false, seeking: false, seekTarget: null, sidebarCollapsed: false,
@@ -2123,12 +2125,20 @@
         // MediaSource is being detached) after a quality switch already replaced it
         // with the native HLS pipeline; never let that stale error cover the new stream.
         if (media.flv !== p || token !== state.loadToken) return;
+        if (live && detail === 'HttpStatusCodeInvalid') {
+          var firstFailure = !state.liveAutoRecovering;
+          state.liveAutoRecovering = true;
+          if (!firstFailure) fail('直播地址异常，将自动重试');
+          scheduleLiveRefresh(firstFailure ? 0 : LIVE_AUTO_RETRY_MS);
+          return;
+        }
         var tail = detail || type || '';
         fail('FLV 播放出错' + (tail ? '：' + tail : ''));
       });
     }
     if (ev && ev.MEDIA_INFO) p.on(ev.MEDIA_INFO, function () {
       if (media.flv !== p || token !== state.loadToken) return;
+      stopLiveRecovery();
       setBuffering(false);
     });
     if (ev && ev.STATISTICS_INFO) {
@@ -2552,6 +2562,10 @@
   function prepareVideoLoad() {
     hideRefreshCover();
     teardownMedia();
+    stopLiveRecovery();
+    clearTimeout(state.liveRefreshTimer);
+    state.liveRefreshTimer = 0;
+    state.liveRefreshPending = false;
     Danmaku.clear();
     Subtitles.clear();
     Heat.clear();
@@ -2603,6 +2617,11 @@
 
   function handleLoad(p) {
     if (!p || typeof p !== 'object') return;
+
+    clearLiveAutoRetry();
+    clearTimeout(state.liveRefreshTimer);
+    state.liveRefreshTimer = 0;
+    state.liveRefreshPending = false;
 
     var wasLive = state.isLive;
     var previousRoomId = state.roomId;
@@ -2671,6 +2690,7 @@
     state.liveUserPaused = false;
     state.liveStart = num(p.liveStart, 0);
     state.cdnHost = typeof p.cdnHost === 'string' ? p.cdnHost : '';
+    if (state.roomId !== (p.roomId == null ? null : num(p.roomId, null))) stopLiveRecovery();
     state.roomId = p.roomId == null ? null : num(p.roomId, null);
     state.bvid = (typeof p.bvid === 'string') ? p.bvid : '';
     state.aid = Math.max(0, num(p.aid, 0));
@@ -3180,6 +3200,65 @@
   }
 
   function hideError() { state.error = null; el.errorOverlay.hidden = true; }
+
+  var LIVE_REFRESH_TIMEOUT_MS = 8000;
+  var LIVE_AUTO_RETRY_MS = 5000;
+
+  function clearLiveAutoRetry() {
+    if (state.liveRetryTimer) {
+      clearTimeout(state.liveRetryTimer);
+      state.liveRetryTimer = 0;
+    }
+  }
+
+  /* A media handshake proves the fresh stream works and ends this recovery episode.
+     A later address failure starts a new one. */
+  function stopLiveRecovery() {
+    clearLiveAutoRetry();
+    if (state.liveRefreshTimer) {
+      clearTimeout(state.liveRefreshTimer);
+      state.liveRefreshTimer = 0;
+    }
+    state.liveRefreshPending = false;
+    state.liveAutoRecovering = false;
+  }
+
+  /* Keep asking for a freshly signed URL on a fixed cadence while the live address is
+     rejected. Cancelled by a successful handshake, a room change, or leaving live. */
+  function scheduleLiveRefresh(delay) {
+    if (!state.isLive) return;
+    clearLiveAutoRetry();
+    state.liveRetryTimer = setTimeout(function () {
+      state.liveRetryTimer = 0;
+      if (!state.isLive || state.liveRefreshPending) return;
+      refreshLiveStream(delay > 0 ? '直播流刷新失败，正在自动重试…' : '直播地址异常，正在刷新直播流…', true);
+    }, Math.max(0, num(delay, 0)));
+  }
+
+  /* A live FLV address is signed and can stop being accepted while it is still being
+     used. Reopening that URL just fails again; ask the native room page for a freshly
+     resolved address instead. Automatic attempts stay silent so the native toast does
+     not repeat every interval. Any incoming load supersedes this pending refresh. */
+  function refreshLiveStream(label, auto) {
+    if (!state.isLive || state.liveRefreshPending) return;
+    clearLiveAutoRetry();
+    state.liveRefreshPending = true;
+    teardownMedia();
+    hideError();
+    state.loaded = false;
+    var token = state.loadToken;
+    setBuffering(true, label || '正在刷新直播流…');
+    clearTimeout(state.liveRefreshTimer);
+    state.liveRefreshTimer = setTimeout(function () {
+      state.liveRefreshTimer = 0;
+      if (!state.liveRefreshPending || token !== state.loadToken) return;
+      state.liveRefreshPending = false;
+      state.liveAutoRecovering = true;
+      fail('直播流刷新超时，将自动重试');
+      scheduleLiveRefresh(LIVE_AUTO_RETRY_MS);
+    }, LIVE_REFRESH_TIMEOUT_MS);
+    Bridge.send('refresh-live', { auto: !!auto });
+  }
 
   function retry() {
     if (!state.url) { fail('缺少播放地址'); return; }
@@ -5437,7 +5516,10 @@
 
     el.theaterBtn.addEventListener('click', function () { setTheater(); });
     el.fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); });
-    el.retryBtn.addEventListener('click', function () { retry(); });
+    el.retryBtn.addEventListener('click', function () {
+      if (state.isLive) refreshLiveStream('正在刷新直播流…');
+      else retry();
+    });
 
     el.skipPill.addEventListener('click', function () {
       var item = state.assist.active || assistAt(video.currentTime || 0);

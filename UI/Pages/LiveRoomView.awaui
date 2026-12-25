@@ -821,7 +821,7 @@ else
         }
     }
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(bool auto = false)
     {
         if (_roomId <= 0 || _refreshing) return;
         _refreshing = true;
@@ -844,7 +844,7 @@ else
             if (_roomId != roomId) return;
             if (play is null)
             {
-                AppState.Toast("刷新直播流失败：" + (_error.Value.Length > 0 ? _error.Value : "未知错误"));
+                if (!auto) AppState.Toast("刷新直播流失败：" + (_error.Value.Length > 0 ? _error.Value : "未知错误"));
                 return;
             }
             _error.Value = "";
@@ -853,7 +853,7 @@ else
             _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value, quiet: true);
             Ctx.Player.SetLoad(_loadJson);
             _play.Value = play;
-            AppState.Toast("直播流已刷新");
+            if (!auto) AppState.Toast("直播流已刷新");
         }
         finally
         {
@@ -947,7 +947,11 @@ else
                         _ = SwitchQualityAsync(qc);
                     break;
                 case "refresh-live":
-                    _ = RefreshAsync();
+                    {
+                        var autoRefresh = root.TryGetProperty("auto", out var autoEl)
+                            && autoEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                        _ = RefreshAsync(autoRefresh);
+                    }
                     break;
                 case "danmaku-send":
                     {
