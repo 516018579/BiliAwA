@@ -42,9 +42,6 @@ public static class AppState
 
     public static event Action? AuthChanged;
     public static event Action? SettingsChanged;
-    /// <summary>Raised when the sidebar's 动态 entry is clicked: re-enter the page with fresh data.</summary>
-    public static event Action? DynamicRefreshRequested;
-    public static void RequestDynamicRefresh() => DynamicRefreshRequested?.Invoke();
     /// <summary>Raised by the title bar category tabs so the message page can load that tab.</summary>
     public static event Action<string>? MessageCategoryRequested;
     public static void RequestMessageCategory(string key) => MessageCategoryRequested?.Invoke(key);

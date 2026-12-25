@@ -193,7 +193,7 @@ else
       </div>
     </div>
 
-    <RefreshFab Title="刷新动态" OnRefresh="@(() => _ = RefreshAsync())" />
+    <RefreshFab Title="刷新动态" OnRefresh="DynamicRefresh.Bump" />
   </div>
 }
 
@@ -253,7 +253,7 @@ else
         base.OnMount();
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
-        AppState.DynamicRefreshRequested += OnRefreshRequested;
+        DynamicRefresh.Bumped += OnRefreshRequested;
         Root?.RequestAfterLayout(DisableListScrollAnchoring);
         _ = StartAsync();
         _ = LiveLoopAsync(_cts.Token);
@@ -262,7 +262,7 @@ else
     protected override void OnUnmount()
     {
         AppState.AuthChanged -= OnAuthChanged;
-        AppState.DynamicRefreshRequested -= OnRefreshRequested;
+        DynamicRefresh.Bumped -= OnRefreshRequested;
         _cts?.Cancel();
         base.OnUnmount();
     }
