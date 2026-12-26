@@ -4,7 +4,7 @@
         var piece = Pieces[i];
         if (piece.Emote is { } em)
         {
-            <img @key="@($"emote-{i}")" class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+            <img @key="@($"emote-{i}")" class="@("cm-emote" + (em.Big ? " big" : ""))" src="@Fmt.PosterImg(em.Url, em.Big ? 96 : 64)" alt="@piece.Text" title="@piece.Text" loading="lazy" />
         }
         else if (piece.Href is { Length: > 0 } href)
         {
@@ -13,7 +13,7 @@
             {
                 @if (!string.IsNullOrEmpty(jump.PrefixIcon))
                 {
-                    <img @key="@($"link-icon-{i}")" class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                    <img @key="@($"link-icon-{i}")" class="cm-link-icon" src="@Fmt.PosterImg(jump.PrefixIcon, 64)" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
                 }
                 <span @key="@($"link-{i}")" class="cm-link cm-link-label cm-chunk" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
             }

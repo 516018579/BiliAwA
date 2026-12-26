@@ -38,6 +38,7 @@ else
           }
         </div>
         <div class="fp-list">
+          <TabGlide />
           @if (_fpQ.Value.Trim().Length == 0)
           {
             <AwAUI.UI.Button class="@("btn-el fp-item" + (_only.Value == null ? " on" : ""))" @onclick="@(() => SelectOnly(null))">

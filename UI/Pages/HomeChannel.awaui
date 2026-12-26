@@ -71,6 +71,7 @@ else
 }
 
 @code {
+    public bool Active { get; set; }
     private readonly State<List<Channel>?> _channels = new((List<Channel>?)null);
     private readonly State<Channel?> _selected = new((Channel?)null);
 
@@ -81,19 +82,24 @@ else
     protected override void OnMount()
     {
         base.OnMount();
-        HomeRefresh.Bumped += LoadChannels;
+        HomeRefresh.Bumped += OnRefresh;
         LoadChannels();
     }
 
     protected override void OnUnmount()
     {
-        HomeRefresh.Bumped -= LoadChannels;
+        HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
     }
 
     private void OnChanged()
     {
         if (IsMounted) Invalidate();
+    }
+
+    private void OnRefresh()
+    {
+        if (Active) LoadChannels();
     }
 
     private void LoadChannels()

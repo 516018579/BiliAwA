@@ -6,6 +6,7 @@
         var c = id;
         <AwAUI.UI.Button class="@($"btn-el cine-cat{(_cat.Value == c ? " on" : "")}")" @onclick="@(() => PickCat(c))"><text>@label</text></AwAUI.UI.Button>
       }
+      <TabGlide />
     </div>
     <div class="cine-orders">
       @foreach (var (key, label) in Orders)
@@ -13,6 +14,7 @@
         var k = key;
         <AwAUI.UI.Button class="@($"btn-el cine-order{(_order.Value == k ? " on" : "")}")" @onclick="@(() => PickOrder(k))"><text>@label</text></AwAUI.UI.Button>
       }
+      <TabGlide />
     </div>
   </div>
 
@@ -70,6 +72,7 @@
 </div>
 
 @code {
+    public bool Active { get; set; }
     private static readonly (long Id, string Label)[] Cats =
     {
         (2, "电影"), (5, "电视剧"), (3, "纪录片"), (7, "综艺"), (4, "动画"),
@@ -90,13 +93,13 @@
     protected override void OnMount()
     {
         base.OnMount();
-        HomeRefresh.Bumped += Load;
+        HomeRefresh.Bumped += OnRefresh;
         Load();
     }
 
     protected override void OnUnmount()
     {
-        HomeRefresh.Bumped -= Load;
+        HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
     }
 
@@ -117,6 +120,11 @@
     private void OnChanged()
     {
         if (IsMounted) Invalidate();
+    }
+
+    private void OnRefresh()
+    {
+        if (Active) Load();
     }
 
     private void Load()

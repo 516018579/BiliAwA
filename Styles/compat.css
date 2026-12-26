@@ -36,7 +36,7 @@
 .btn.small { min-height: 30px; padding: 4px 12px; }
 .btn.large { min-height: 46px; padding: 10px 22px; }
 .btn.primary { box-shadow: 0 6px 16px -6px var(--accent-glow); }
-.seg-btn, .seg > * { height: auto !important; min-height: 30px; padding: 5px 12px; line-height: 1.3; }
+.seg-btn, .seg > *:not(.tab-glide) { height: auto !important; min-height: 30px; padding: 5px 12px; line-height: 1.3; }
 
 /* ---------- text clamp fallback ----------
    AwAUI 0.2.20 implements -webkit-line-clamp / display:-webkit-box and draws the

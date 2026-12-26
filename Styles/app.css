@@ -6139,26 +6139,19 @@ div.fav-folder-dialog .fav-picker-actions {
   flex-wrap: wrap;
 }
 
-.week-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: 13.5px;
-}
-
-.week-pick .t-select {
+.week-head .t-select {
   background: transparent;
-  color: inherit;
+  color: var(--text-2) !important;
   font-size: 13.5px;
   font-weight: 600;
   border: 0;
   outline: none;
   max-width: 110px;
+}
+
+.week-head [role="combobox"],
+.week-head [role="combobox"] * {
+  color: var(--text-2) !important;
 }
 
 .week-head .t-b {
@@ -7713,6 +7706,18 @@ div.fav-folder-dialog .fav-picker-actions {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+/* Absorbs a reply height change so collapsing a thread keeps the content above
+   it stationary when the comment list is scrolled to the bottom. */
+.cm-reply-tail {
+  flex: none;
+  height: 0;
+  pointer-events: none;
+}
+
+.cd-body > .cm-reply-tail {
+  margin-top: -4px;
 }
 
 .cm-expand {
@@ -11125,4 +11130,161 @@ div.fav-picker .fav-picker-target {
   height: 34px;
   padding: 0 16px;
   border-radius: 10px;
+}
+
+/* ---------- sliding selected-tab highlight ---------- */
+/* TabGlide measures the selected sibling and moves one shared highlight behind it.
+   Every variant below mirrors the original active button paint one-for-one (radius,
+   gradient or flat fill, shadow and underline) so only its position animates. */
+/* The following filter is a vertical tab strip: one sliding fill sits behind its selected row. */
+:is(.tabs, .seg, .area-chips, .subbar, .cine-cats, .cine-orders, .vw-tabs, .srch-tabs, .settings-nav, .fp-list, .hist-folders) {
+  position: relative;
+}
+
+:is(.tabs, .seg, .area-chips, .subbar, .cine-cats, .cine-orders, .vw-tabs, .srch-tabs, .settings-nav, .fp-list, .hist-folders) > .btn-el {
+  position: relative;
+  z-index: 1;
+}
+
+/* Defaults mirror the flat selected `.seg` button. Other strips override below. */
+.tab-glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+  pointer-events: none;
+  visibility: hidden;
+  border-radius: 8px;
+  background: var(--accent-fill);
+  box-shadow: 0 2px 8px var(--accent-glow);
+  transform-origin: 50% 50%;
+  z-index: 0;
+  /* Width/height never animate on first paint. Switching tabs opts into geometry
+     transitions inline; the opening reveal blooms from the centre via scale. */
+  transition: transform 0.38s var(--ease), opacity 0.24s var(--ease);
+  will-change: transform, opacity;
+}
+
+/* Indicator coordinates start at the padding box; bordered hosts carry a 1px
+   leading edge that margin offsets cancel so the fill sits exactly on the button. */
+:is(.tabs, .seg, .subbar, .cine-cats) > .tab-glide {
+  margin-left: -1px;
+  margin-top: -1px;
+}
+
+/* The button keeps its original text colour; only its painted highlight is moved
+   onto the shared layer so the highlight can glide between positions. */
+.titlebar .tab.active,
+:is(.tabs, .seg, .area-chips, .subbar, .cine-cats, .vw-tabs, .srch-tabs, .settings-nav, .fp-list, .hist-folders):has(> .tab-glide) > .btn-el.on,
+:is(.subbar, .cine-cats):has(> .tab-glide) > :is(.subbar-item, .cine-cat).on,
+.settings-nav:has(> .tab-glide) > .btn-el.active {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Title-bar tabs: 30px capsule, gradient fill, accent glow and inner top highlight. */
+.tabs > .tab-glide {
+  border-radius: 999px;
+  background: linear-gradient(120deg, var(--accent-fill), var(--accent-w72));
+  box-shadow: 0 4px 14px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Segmented controls use their original compact radii: 8px by default, 7px
+   for comment sorting (and 10px inside a Mine toolbar when that layout is used). */
+.seg > .tab-glide {
+  border-radius: 8px;
+  background: var(--accent-fill);
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+.comment-sort.seg > .tab-glide {
+  border-radius: 7px;
+}
+
+.me-toolbar .seg > .tab-glide {
+  border-radius: 10px;
+}
+
+/* Live area chips (26px capsule, transparent border) and the rounded sub-tabs. */
+.area-chips > .tab-glide {
+  border-radius: 999px;
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+
+.subbar > .tab-glide {
+  border-radius: 10px;
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+
+/* Cinema categories: the original 10px rounded flat accent fill. */
+.cine-cats > .tab-glide {
+  border-radius: 10px;
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+
+/* Movie ordering: no pill at all; only the original 2px accent underline,
+   extending 2px below the label like the active button pseudo-element. */
+.cine-orders > .tab-glide {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.cine-orders > .tab-glide::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.cine-orders:has(> .tab-glide) > .cine-order.on::after {
+  content: none;
+}
+
+/* Video tabs: original 9px rounded flat accent fill, no glow. */
+.vw-tabs > .tab-glide {
+  border-radius: 9px;
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+
+/* Search tabs: original square bottom border drawn as an inset accent line on a
+   transparent background (the pill and gradient above were replaced in app.css). */
+.srch-tabs > .tab-glide {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* Settings navigation: original 11px soft accent background, no shadow. */
+.settings-nav > .tab-glide {
+  border-radius: 11px;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+/* Dynamic page following filter: the selected row was a soft 11px panel-3 fill. */
+.fp-list > .tab-glide {
+  border-radius: 11px;
+  background: var(--panel-3);
+  box-shadow: none;
+}
+
+/* History kind filter: the original active chip was an 8px flat accent fill. */
+.hist-folders > .tab-glide {
+  border-radius: 8px;
+  background: var(--accent-fill);
+  box-shadow: none;
 }

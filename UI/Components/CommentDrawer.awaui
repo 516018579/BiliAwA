@@ -31,7 +31,7 @@
       {
         @foreach (var r in _items.Value)
         {
-          var open = _openRoot.Value == r.Id;
+          var open = _openRoots.Value.Contains(r.Id);
           <div class="cm-row" @key="@($"cm-{r.Id}")">
             <img class="cm-face" src="@Fmt.Face(r.Face)" alt="" loading="lazy" />
             <div class="cm-body">
@@ -49,7 +49,7 @@
                 {
                   if (piece.Emote is { } em)
                   {
-                    <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                    <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@Fmt.PosterImg(em.Url, em.Big ? 96 : 64)" alt="@piece.Text" title="@piece.Text" loading="lazy" />
                   }
                   else if (piece.Href is { Length: > 0 } href)
                   {
@@ -58,7 +58,7 @@
                     {
                       @if (!string.IsNullOrEmpty(jump.PrefixIcon))
                       {
-                        <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                        <img class="cm-link-icon" src="@Fmt.PosterImg(jump.PrefixIcon, 64)" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
                       }
                       <span class="cm-chunk cm-link cm-link-label" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
                     }
@@ -131,7 +131,7 @@
                               {
                                 if (piece.Emote is { } em)
                                 {
-                                  <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@em.Url" alt="@piece.Text" title="@piece.Text" loading="lazy" />
+                                  <img class="@("cm-emote" + (em.Big ? " big" : ""))" src="@Fmt.PosterImg(em.Url, em.Big ? 96 : 64)" alt="@piece.Text" title="@piece.Text" loading="lazy" />
                                 }
                                 else if (piece.Href is { Length: > 0 } href)
                                 {
@@ -140,7 +140,7 @@
                                   {
                                     @if (!string.IsNullOrEmpty(jump.PrefixIcon))
                                     {
-                                      <img class="cm-link-icon" src="@jump.PrefixIcon" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
+                                      <img class="cm-link-icon" src="@Fmt.PosterImg(jump.PrefixIcon, 64)" alt="" loading="lazy" @onclick="@(() => OpenUrl(href))" />
                                     }
                                     <span class="cm-chunk cm-link cm-link-label" role="link" title="@href" @onclick="@(() => OpenUrl(href))">@(jump.Title.Length > 0 ? jump.Title : piece.Text)</span>
                                   }
@@ -242,6 +242,7 @@
       {
         <div class="hint cd-end">已经到底啦</div>
       }
+      <div class="cm-reply-tail" @ref="_replyTailRef" aria-hidden="true"></div>
     </div>
 
     <div class="cd-compose">
@@ -398,7 +399,7 @@
     private readonly State<long> _packId = new(0);
     private readonly State<int> _packLimit = new(EmotePageSize);
     private readonly State<bool> _sending = new(false);
-    private readonly State<long> _openRoot = new(0);
+    private readonly State<HashSet<long>> _openRoots = new(new HashSet<long>());
     private readonly State<Dictionary<long, List<DynamicReply>>> _kids = new(new Dictionary<long, List<DynamicReply>>());
     private readonly State<bool> _viewerOpen = new(false);
     private readonly State<int> _viewerIndex = new(0);
@@ -409,9 +410,11 @@
     private const int ReplyExpandMs = 260;
     private const int ReplyCollapseMs = 220;
     private const int EmotePageSize = 48;
-    private Element? _replyClipEl;
-    private long _replyClipId;
-    private int _replyAnimGen;
+    private readonly Dictionary<long, Element> _replyClips = new();
+    private readonly Dictionary<long, int> _replyAnimGens = new();
+    private readonly Ref<Element> _replyTailRef = new();
+    private double _replyTailHeight;
+    private int _replyEpoch;
     private bool _replyUnmounted;
     private static readonly System.Globalization.CultureInfo ViewInv = System.Globalization.CultureInfo.InvariantCulture;
 
@@ -485,7 +488,9 @@
     protected override void OnUnmount()
     {
         _replyUnmounted = true;
-        _replyAnimGen++;
+        _replyEpoch++;
+        _replyAnimGens.Clear();
+        _replyClips.Clear();
         _cts?.Cancel();
         base.OnUnmount();
     }
@@ -516,7 +521,11 @@
         _draft.Value = "";
         _pickerOpen.Value = false;
         ClosePicture();
-        _openRoot.Value = 0;
+        _replyEpoch++;
+        _replyAnimGens.Clear();
+        _replyClips.Clear();
+        ResetReplyTail();
+        _openRoots.Value = new HashSet<long>();
         _kids.Value = new Dictionary<long, List<DynamicReply>>();
         _loading.Value = true;
         await LoadAsync(1);
@@ -601,18 +610,16 @@
         var childrenEl = FindAncestor(e.Target, "cm-children");
         var clip = childrenEl is null ? null : FindDescendant(childrenEl, "cm-replies-clip");
         var oldHeight = clip?.BoundingRect.Height ?? 0;
-        _replyAnimGen++;
-        _replyClipEl?.SetStyleOverride("height", null);
-
-        if (_openRoot.Value == r.Id)
-        {
-            _openRoot.Value = 0;
-            AnimateReplies(clip, oldHeight, false, r.Id);
-            return;
-        }
-        _openRoot.Value = r.Id;
-        if (!_kids.Value.ContainsKey(r.Id)) _ = LoadChildrenAsync(r.Id);
-        AnimateReplies(clip, oldHeight, true, r.Id);
+        var wasOpen = _openRoots.Value.Contains(r.Id);
+        // Keep the clicked thread at its current height until the new content is
+        // laid out. Only this thread's clip may animate; collapsing another root
+        // above it would pull the whole comment list (and the clicked row) upward.
+        if (clip is not null) clip.SetStyleOverride("height", oldHeight.ToString("0.##", ViewInv) + "px");
+        var next = new HashSet<long>(_openRoots.Value);
+        if (wasOpen) next.Remove(r.Id); else next.Add(r.Id);
+        _openRoots.Value = next;
+        if (!wasOpen && !_kids.Value.ContainsKey(r.Id)) _ = LoadChildrenAsync(r.Id);
+        AnimateReplies(clip, oldHeight, !wasOpen, r.Id);
     }
 
     // Replies are inserted above their toggle. Keep the drawer's own viewport from
@@ -649,9 +656,10 @@
     private void AnimateReplies(Element? clip, double oldHeight, bool expanding, long rootId)
     {
         if (clip is null) return;
-        _replyClipEl = clip;
-        _replyClipId = rootId;
-        var generation = ++_replyAnimGen;
+        _replyClips[rootId] = clip;
+        var generation = ReplyAnimationGeneration(rootId) + 1;
+        _replyAnimGens[rootId] = generation;
+        var epoch = _replyEpoch;
         if (Root is not { } root)
         {
             clip.SetStyleOverride("height", null);
@@ -659,29 +667,40 @@
         }
         root.RequestAfterLayout(() =>
         {
-            if (_replyUnmounted || generation != _replyAnimGen) return;
+            if (_replyUnmounted || epoch != _replyEpoch || generation != ReplyAnimationGeneration(rootId)) return;
             var inner = FindDescendant(clip, "cm-replies-inner");
             var targetHeight = inner?.BoundingRect.Height ?? 0;
-            if (!AppState.Settings.Value.Motion || root.Clock is not { } clock || Math.Abs(targetHeight - oldHeight) < 0.5)
+            if (Math.Abs(targetHeight - oldHeight) < 0.5)
             {
+                clip.SetStyleOverride("height", null);
+                return;
+            }
+            if (!AppState.Settings.Value.Motion || root.Clock is not { } clock)
+            {
+                ShiftReplyTail(oldHeight, targetHeight);
                 clip.SetStyleOverride("height", null);
                 return;
             }
             var started = clock.Now;
             var duration = expanding ? ReplyExpandMs : ReplyCollapseMs;
             const double frameMs = 15;
+            var lastHeight = oldHeight;
             void Frame()
             {
-                if (_replyUnmounted || generation != _replyAnimGen) return;
+                if (_replyUnmounted || epoch != _replyEpoch || generation != ReplyAnimationGeneration(rootId)) return;
                 var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
                 var raw = Math.Clamp(elapsed / duration, 0, 1);
                 var eased = 1 - Math.Pow(1 - raw, 3);
+                var h = oldHeight + (targetHeight - oldHeight) * eased;
+                // Keep the total scroll extent steady while the clip changes height.
+                // Otherwise reaching the bottom clamps scrollTop and drags content above down.
+                ShiftReplyTail(lastHeight, h);
+                lastHeight = h;
                 if (raw >= 1)
                 {
                     clip.SetStyleOverride("height", null);
                     return;
                 }
-                var h = oldHeight + (targetHeight - oldHeight) * eased;
                 clip.SetStyleOverride("height", h.ToString("0.##", ViewInv) + "px");
                 _ = clock.Schedule(TimeSpan.FromMilliseconds(frameMs), Frame);
             }
@@ -689,6 +708,22 @@
             Frame();
         });
     }
+
+    private void ShiftReplyTail(double before, double after)
+    {
+        var next = Math.Max(0, _replyTailHeight + before - after);
+        _replyTailHeight = next;
+        _replyTailRef.Current?.SetStyleOverride("height", next < 0.5 ? null : next.ToString("0.##", ViewInv) + "px");
+    }
+
+    private void ResetReplyTail()
+    {
+        _replyTailHeight = 0;
+        _replyTailRef.Current?.SetStyleOverride("height", null);
+    }
+
+    private int ReplyAnimationGeneration(long rootId)
+        => _replyAnimGens.TryGetValue(rootId, out var generation) ? generation : 0;
 
     private async Task LoadChildrenAsync(long root)
     {
@@ -707,11 +742,11 @@
             list = new List<DynamicReply>();
         }
         var map = new Dictionary<long, List<DynamicReply>>(_kids.Value) { [root] = list };
-        var wasOpen = _openRoot.Value == root && _replyClipId == root && _replyClipEl is not null;
-        var oldHeight = _replyClipEl?.BoundingRect.Height ?? 0;
+        var wasOpen = _openRoots.Value.Contains(root);
+        _replyClips.TryGetValue(root, out var clip);
+        var oldHeight = clip?.BoundingRect.Height ?? 0;
         _kids.Value = map;
-        if (wasOpen && _replyClipEl is { } clip)
-            AnimateReplies(clip, oldHeight, true, root);
+        if (wasOpen && clip is not null) AnimateReplies(clip, oldHeight, true, root);
     }
 
     private void ReplyTo(DynamicReply r)

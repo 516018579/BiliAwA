@@ -59,6 +59,7 @@
       @if (Tab.Value == "history")
       {
         <div class="fav-folders hist-folders">
+          <TabGlide />
           @foreach (var c in _histKinds)
           {
             <AwAUI.UI.Button class="@("btn-el area-chip" + (_histKind.Value == c.Key ? " on" : ""))" @key="c.Key" @onclick="@(() => _histKind.Value = c.Key)">
@@ -728,9 +729,9 @@
         _loaded = AppState.Auth.Value.LoggedIn;
         if (_loaded)
         {
-            _history.Value = null;
-            _later.Value = null;
-            _folders.Value = null;
+            // Keep the last loaded lists while refreshing. The title-bar counts are
+            // derived from them, so clearing here makes the selected-tab highlight
+            // jump when the cached counts briefly fall back to zero and return.
             _favItems.Value = null;
             _folder.Value = 0;
             _favCat.Value = "default";

@@ -111,9 +111,8 @@
     private void Go(string to)
     {
         Ctx.Route.Navigate(to);
-        // Cached feeds reload from the menu once they have been idle long enough.
+        // The dynamic timeline still refreshes after it has been idle.
         if (to == "/dynamic") DynamicRefresh.RefreshIfStale();
-        else if (to == "/home") HomeRefresh.RefreshIfStale();
     }
 
     private void ToggleTheme(PointerEvent e)

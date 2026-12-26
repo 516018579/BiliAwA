@@ -518,11 +518,12 @@ public partial class BiliClient
         };
     }
 
-    public Task DynReplyAsync(string oid, int type, string message, CancellationToken ct = default)
-        => DynReplyToAsync(oid, type, message, 0, 0, ct);
+    public Task DynReplyAsync(string oid, int type, string message, CancellationToken ct = default,
+        Dictionary<string, long>? mentions = null)
+        => DynReplyToAsync(oid, type, message, 0, 0, ct, mentions);
 
     public async Task DynReplyToAsync(string oid, int type, string message, long root, long parent,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Dictionary<string, long>? mentions = null)
     {
         if (type == 0) type = 11;
         var form = new Dictionary<string, string>
@@ -537,6 +538,14 @@ public partial class BiliClient
         {
             form["root"] = root.ToString();
             form["parent"] = parent.ToString();
+        }
+        if (mentions is { Count: > 0 })
+        {
+            // The @name text alone is cosmetic to Bilibili. Without this mapping
+            // the target receives no mention notification and the name is not linked.
+            var map = new JsonObject();
+            foreach (var mention in mentions) map[mention.Key] = mention.Value;
+            form["at_name_to_mid"] = map.ToJsonString();
         }
         await PostFormAsync("https://api.bilibili.com/x/v2/reply/add", form,
             RefererMain + "/", ct).ConfigureAwait(false);

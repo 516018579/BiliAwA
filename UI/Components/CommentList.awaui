@@ -7,6 +7,7 @@
         <div class="seg comment-sort" role="group" aria-label="评论排序">
             <AwAUI.UI.Button class="@(Sort == "hot" ? "btn-el on" : "btn-el")" @onclick="@(() => PickSort("hot"))"><text>最热</text></AwAUI.UI.Button>
             <AwAUI.UI.Button class="@(Sort == "new" ? "btn-el on" : "btn-el")" @onclick="@(() => PickSort("new"))"><text>最新</text></AwAUI.UI.Button>
+            <TabGlide />
         </div>
     </div>
     <div class="cd-compose comment-compose">
@@ -169,7 +170,7 @@
                 @if (c.Count > 0)
                 {
                     var rid = c.Rpid;
-                    var open = _openRpid.Value == rid;
+                    var open = _openRoots.Value.Contains(rid) && !_closingRoots.Value.Contains(rid);
                     var replyRows = RepliesFor(rid);
                     <div class="cm-children comment-replies">
                         <div class="cm-replies-clip">
@@ -271,20 +272,19 @@
     private int _pinGeneration;
     private bool _pinUnmounted;
     private long _pinRpid;
-    private readonly State<long> _openRpid = new(0);
+    private readonly State<HashSet<long>> _openRoots = new(new HashSet<long>());
+    private readonly State<HashSet<long>> _closingRoots = new(new HashSet<long>());
     private readonly State<Dictionary<long, List<DynamicReply>>> _replies = new((Dictionary<long, List<DynamicReply>>)new Dictionary<long, List<DynamicReply>>());
     private readonly State<long> _replyLoading = new(0);
     private readonly State<Dictionary<long, bool>> _replyMore = new((Dictionary<long, bool>)new Dictionary<long, bool>());
     private const int ReplyExpandMs = 260;
     private const int ReplyCollapseMs = 220;
-    private Element? _replyClipEl;
-    private long _replyClipId;
-    private int _replyAnimGen;
+    private readonly Dictionary<long, Element> _replyClips = new();
+    private readonly Dictionary<long, int> _replyAnimGens = new();
+    private int _replyEpoch;
     private bool _replyUnmounted;
     private CancellationTokenSource? _replyCts;
     private readonly Ref<Element> _rootRef = new();
-    private AwAUI.UI.ScrollController? _replyAnchoringCtl;
-    private bool _replyAnchoringWasOn;
 
     protected override void OnMount()
     {
@@ -297,11 +297,11 @@
 
     protected override void OnUnmount()
     {
-        RestoreReplyScrollAnchoring();
         _pinUnmounted = true;
         _pinGeneration++;
         _replyUnmounted = true;
-        _replyAnimGen++;
+        _replyEpoch++;
+        _replyClips.Clear();
         _replyCts?.Cancel();
         _replyCts?.Dispose();
         _replyCts = null;
@@ -472,7 +472,8 @@ public bool More { get; set; }
             OnSent?.Invoke();
             if (target is not null)
             {
-                _openRpid.Value = target.RootId;
+                var next = new HashSet<long>(_openRoots.Value) { target.RootId };
+                _openRoots.Value = next;
                 _ = LoadRepliesAsync(target.RootId, 1);
             }
         }
@@ -584,7 +585,7 @@ public bool More { get; set; }
     }
 
     private List<DynamicReply> RepliesFor(long rpid)
-        => _openRpid.Value == rpid && _replies.Value.TryGetValue(rpid, out var list)
+        => _openRoots.Value.Contains(rpid) && _replies.Value.TryGetValue(rpid, out var list)
             ? list : new List<DynamicReply>();
 
     private bool ReplyMoreFor(long rpid)
@@ -595,19 +596,16 @@ public bool More { get; set; }
     // to keep the toggle visually fixed, making the section unfold upward.
     private void DisableReplyScrollAnchoring()
     {
-        if (!IsMounted || _replyAnchoringCtl is not null) return;
+        if (!IsMounted) return;
         if (_rootRef.Current?.GetScrollContainer() is not { } ctl) return;
-        _replyAnchoringWasOn = ctl.ScrollAnchoring;
-        if (_replyAnchoringWasOn) ctl.ScrollAnchoring = false;
-        _replyAnchoringCtl = ctl;
+        if (ctl.ScrollAnchoring) ctl.ScrollAnchoring = false;
     }
 
-    private void RestoreReplyScrollAnchoring()
-    {
-        if (_replyAnchoringCtl is not null) _replyAnchoringCtl.ScrollAnchoring = _replyAnchoringWasOn;
-        _replyAnchoringCtl = null;
-        _replyAnchoringWasOn = false;
-    }
+    private static string Px(double value)
+        => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
+
+    private int ReplyGeneration(long rootId)
+        => _replyAnimGens.TryGetValue(rootId, out var generation) ? generation : 0;
 
     private void ToggleReplies(Comment c, PointerEvent e)
     {
@@ -616,16 +614,28 @@ public bool More { get; set; }
         var childrenEl = FindAncestor(e.Target, "cm-children");
         var clip = childrenEl is null ? null : FindDescendant(childrenEl, "cm-replies-clip");
         var oldHeight = clip?.BoundingRect.Height ?? 0;
-        _replyAnimGen++;
-        _replyClipEl?.SetStyleOverride("height", null);
-
-        if (_openRpid.Value == rpid)
+        var wasOpen = _openRoots.Value.Contains(rpid);
+        var collapsing = wasOpen && !_closingRoots.Value.Contains(rpid);
+        // Hold this thread at its current height until the new content is laid out,
+        // and only animate this thread's own clip: other open threads must stay open
+        // (collapsing one above the clicked row would drag the whole list upward).
+        if (clip is not null) clip.SetStyleOverride("height", Px(oldHeight));
+        if (collapsing)
         {
-            _openRpid.Value = 0;
+            // Keep the rows rendered while the clip closes. Removing them up front
+            // leaves the viewport looking at an empty clip for most of the collapse.
+            _closingRoots.Value = new HashSet<long>(_closingRoots.Value) { rpid };
             AnimateReplies(clip, oldHeight, false, rpid);
             return;
         }
-        _openRpid.Value = rpid;
+        _openRoots.Value = new HashSet<long>(_openRoots.Value) { rpid };
+        if (wasOpen)
+        {
+            // A click during the closing animation re-opens the same thread.
+            var closing = new HashSet<long>(_closingRoots.Value);
+            closing.Remove(rpid);
+            _closingRoots.Value = closing;
+        }
         if (!_replies.Value.ContainsKey(rpid) && _replyLoading.Value != rpid) _ = LoadRepliesAsync(rpid, 1);
         AnimateReplies(clip, oldHeight, true, rpid);
     }
@@ -660,7 +670,7 @@ public bool More { get; set; }
             var list = await BiliAwA.Core.AppServices.Bili.DynReplyChildren(
                 Aid.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, rpid, page, token);
             if (_replyUnmounted || token.IsCancellationRequested) return;
-            var oldHeight = _openRpid.Value == rpid && _replyClipEl is { } clip && _replyClipId == rpid
+            var oldHeight = _openRoots.Value.Contains(rpid) && _replyClips.TryGetValue(rpid, out var clip)
                 ? clip.BoundingRect.Height : 0;
             var map = new Dictionary<long, List<DynamicReply>>(_replies.Value);
             if (page <= 1 || !map.TryGetValue(rpid, out var existing))
@@ -675,7 +685,8 @@ public bool More { get; set; }
             }
             _replies.Value = map;
             _replyMore.Value = new Dictionary<long, bool>(_replyMore.Value) { [rpid] = list.Count >= 20 };
-            if (_openRpid.Value == rpid && _replyClipEl is { } box && _replyClipId == rpid)
+            if (_openRoots.Value.Contains(rpid) && !_closingRoots.Value.Contains(rpid)
+                && _replyClips.TryGetValue(rpid, out var box))
                 AnimateReplies(box, oldHeight, true, rpid);
         }
         catch (OperationCanceledException) { }
@@ -700,23 +711,55 @@ public bool More { get; set; }
     // keeps the new (shorter) content clipped while the box shrinks to it.
     private void AnimateReplies(Element? clip, double oldHeight, bool expanding, long rootId)
     {
-        if (clip is null) return;
-        _replyClipEl = clip;
-        _replyClipId = rootId;
-        var generation = ++_replyAnimGen;
+        var generation = ReplyGeneration(rootId) + 1;
+        _replyAnimGens[rootId] = generation;
+        var epoch = _replyEpoch;
+        if (clip is null)
+        {
+            if (!expanding) FinishCloseReplies(rootId);
+            return;
+        }
+        _replyClips[rootId] = clip;
         if (Root is not { } root)
         {
             clip.SetStyleOverride("height", null);
+            if (!expanding) FinishCloseReplies(rootId);
             return;
         }
         root.RequestAfterLayout(() =>
         {
-            if (_replyUnmounted || generation != _replyAnimGen) return;
+            if (_replyUnmounted || epoch != _replyEpoch || generation != ReplyGeneration(rootId)) return;
             var inner = FindDescendant(clip, "cm-replies-inner");
-            var targetHeight = inner?.BoundingRect.Height ?? 0;
-            if (!AppState.Settings.Value.Motion || root.Clock is not { } clock || Math.Abs(targetHeight - oldHeight) < 0.5)
+            // The rows stay mounted while a thread closes, so a collapse animates to
+            // zero rather than to the height of the still-present rows.
+            var targetHeight = expanding ? inner?.BoundingRect.Height ?? 0 : 0;
+            if (Math.Abs(targetHeight - oldHeight) < 0.5)
             {
-                clip.SetStyleOverride("height", null);
+                clip.SetStyleOverride("height", expanding ? null : "0px");
+                if (!expanding) FinishCloseReplies(rootId);
+                return;
+            }
+            var ctl = _rootRef.Current?.GetScrollContainer();
+            // A long thread whose toggle sits below the viewport top: the clip's top is
+            // off-screen, so keeping the offset would strand the viewport on unrelated
+            // comments far below. Scroll back by the removed height so the thread and its
+            // toggle stay where the user clicked them.
+            var follow = !expanding && ctl?.Element is { } viewport
+                && clip.BoundingRect.Top < viewport.BoundingRect.Top + 1;
+            var startOffset = ctl?.OffsetY ?? 0;
+            if (!AppState.Settings.Value.Motion || root.Clock is not { } clock)
+            {
+                if (follow && ctl is not null)
+                    ctl.JumpTo(0, Math.Max(0, startOffset - (oldHeight - targetHeight)));
+                if (expanding)
+                {
+                    clip.SetStyleOverride("height", null);
+                }
+                else
+                {
+                    clip.SetStyleOverride("height", "0px");
+                    FinishCloseReplies(rootId);
+                }
                 return;
             }
             var started = clock.Now;
@@ -724,21 +767,45 @@ public bool More { get; set; }
             const double frameMs = 15;
             void Frame()
             {
-                if (_replyUnmounted || generation != _replyAnimGen) return;
+                if (_replyUnmounted || epoch != _replyEpoch || generation != ReplyGeneration(rootId)) return;
                 var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
                 var raw = Math.Clamp(elapsed / duration, 0, 1);
                 var eased = 1 - Math.Pow(1 - raw, 3);
+                var h = oldHeight + (targetHeight - oldHeight) * eased;
+                if (follow && ctl is not null)
+                    ctl.JumpTo(0, Math.Max(0, startOffset - (oldHeight - h)));
                 if (raw >= 1)
                 {
-                    clip.SetStyleOverride("height", null);
+                    if (expanding)
+                    {
+                        clip.SetStyleOverride("height", null);
+                    }
+                    else
+                    {
+                        clip.SetStyleOverride("height", "0px");
+                        FinishCloseReplies(rootId);
+                    }
                     return;
                 }
-                var h = oldHeight + (targetHeight - oldHeight) * eased;
-                clip.SetStyleOverride("height", h.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+                clip.SetStyleOverride("height", Px(h));
                 _ = clock.Schedule(TimeSpan.FromMilliseconds(frameMs), Frame);
             }
-            clip.SetStyleOverride("height", oldHeight.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+            clip.SetStyleOverride("height", Px(oldHeight));
             Frame();
         });
+    }
+
+    private void FinishCloseReplies(long rootId)
+    {
+        var openNext = new HashSet<long>(_openRoots.Value);
+        openNext.Remove(rootId);
+        _openRoots.Value = openNext;
+        if (_closingRoots.Value.Contains(rootId))
+        {
+            var closingNext = new HashSet<long>(_closingRoots.Value);
+            closingNext.Remove(rootId);
+            _closingRoots.Value = closingNext;
+        }
+        if (_replyClips.TryGetValue(rootId, out var clip)) clip.SetStyleOverride("height", null);
     }
 }

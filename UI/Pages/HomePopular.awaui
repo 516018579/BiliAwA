@@ -6,6 +6,7 @@
         var k = key;
         <AwAUI.UI.Button class="@($"btn-el subbar-item{(_sub.Value == k ? " on" : "")}")" @onclick="@(() => Pick(k))"><text>@label</text></AwAUI.UI.Button>
       }
+      <TabGlide />
     </div>
 
     @if (_sub.Value == "weekly")
@@ -13,23 +14,20 @@
       <div class="week-head">
         <text class="t-b">@(_current?.Subject ?? "每周必看")</text>
         <span class="hint">@(_current?.Name ?? "")</span>
-        <span class="week-pick">
-          <Icon Document="@Icons.Get("Zap")" Size="13px" />
-          <Select Value="@_number.Value.ToString()" ValueChanged="@OnPickIssue">
-            <SelectTrigger><SelectValue Placeholder="选择期数">@($"第 {_number.Value} 期")</SelectValue></SelectTrigger>
-            <SelectContent Class="@WeekMenuClass">
-              @foreach (var it in (_issues ?? new List<WeeklyIssue>()).Take(60))
-              {
-                <SelectItem Value="@it.Number.ToString()" TextValue="@it.Subject">
-                  <div class="week-opt">
-                    <div class="week-opt-title" title="@it.Subject">@it.Subject</div>
-                    <div class="week-opt-name" title="@it.Name">@it.Name</div>
-                  </div>
-                </SelectItem>
-              }
-            </SelectContent>
-          </Select>
-        </span>
+        <Select Value="@_number.Value.ToString()" ValueChanged="@OnPickIssue">
+          <SelectTrigger><SelectValue Placeholder="选择期数">@($"第 {_number.Value} 期")</SelectValue></SelectTrigger>
+          <SelectContent Class="@WeekMenuClass">
+            @foreach (var it in (_issues ?? new List<WeeklyIssue>()).Take(60))
+            {
+              <SelectItem Value="@it.Number.ToString()" TextValue="@it.Subject">
+                <div class="week-opt">
+                  <div class="week-opt-title" title="@it.Subject">@it.Subject</div>
+                  <div class="week-opt-name" title="@it.Name">@it.Name</div>
+                </div>
+              </SelectItem>
+            }
+          </SelectContent>
+        </Select>
       </div>
     }
   </div>
@@ -48,7 +46,9 @@
 
   @if (Feed.Initial)
   {
-    <GridSkeleton Mode="virtual" Count="@SkeletonCount" />
+    @* Keep the placeholder instance stable while optional weekly/rank header rows
+       mount and unmount above it, instead of letting sibling shifts reset it. *@
+    <GridSkeleton @key="@("popular-skeleton")" Mode="virtual" Count="@SkeletonCount" />
   }
   else if (Feed.Error.Length > 0)
   {
@@ -142,6 +142,7 @@
 @code {
     // Each window has its own route history and fullscreen state; components inherit theirs.
     private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+    public bool Active { get; set; }
 
     private static readonly (string Key, string Label)[] SubItems =
     {
@@ -208,6 +209,9 @@
 
     private void OnHomeBumped()
     {
+        // A manual refresh applies to the column in front of the user; hidden columns
+        // keep their feed and scroll state for when the user switches back.
+        if (!Active) return;
         _weeklyItems.Clear();
         Load();
     }

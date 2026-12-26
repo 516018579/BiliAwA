@@ -2,23 +2,23 @@
   <div class="tab-stage">
     @if (_visited.Contains("recommend"))
     {
-      <div style="@(_tab.Value != "recommend" ? "display:none" : "")"><HomeRecommend /></div>
+      <div style="@(_tab.Value != "recommend" ? "display:none" : "")"><HomeRecommend Active="@(_tab.Value == "recommend")" /></div>
     }
     @if (_visited.Contains("popular"))
     {
-      <div style="@(_tab.Value != "popular" ? "display:none" : "")"><HomePopular /></div>
+      <div style="@(_tab.Value != "popular" ? "display:none" : "")"><HomePopular Active="@(_tab.Value == "popular")" /></div>
     }
     @if (_visited.Contains("bangumi"))
     {
-      <div style="@(_tab.Value != "bangumi" ? "display:none" : "")"><HomeIndex Kind="bangumi" /></div>
+      <div style="@(_tab.Value != "bangumi" ? "display:none" : "")"><HomeIndex Kind="bangumi" Active="@(_tab.Value == "bangumi")" /></div>
     }
     @if (_visited.Contains("cinema"))
     {
-      <div style="@(_tab.Value != "cinema" ? "display:none" : "")"><HomeCinema /></div>
+      <div style="@(_tab.Value != "cinema" ? "display:none" : "")"><HomeCinema Active="@(_tab.Value == "cinema")" /></div>
     }
     @if (_visited.Contains("channel"))
     {
-      <div style="@(_tab.Value != "channel" ? "display:none" : "")"><HomeChannel /></div>
+      <div style="@(_tab.Value != "channel" ? "display:none" : "")"><HomeChannel Active="@(_tab.Value == "channel")" /></div>
     }
   </div>
   <RefreshFab Title="刷新当前栏目" OnRefresh="Refresh" />
@@ -30,9 +30,10 @@
     private WindowContext Ctx => _windowCtx ?? (TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main);
 
     private static readonly string[] Tabs = { "recommend", "popular", "bangumi", "cinema", "channel" };
-    // Inactive tabs stay mounted briefly so quick back-and-forth switching keeps
-    // its loaded feed; after this idle period the hidden tab unmounts and frees
-    // its cards and decoded covers. Revisiting it loads fresh.
+    // Hidden columns stay mounted briefly so quick back-and-forth switching keeps their
+    // loaded feed. After this idle period a hidden column unmounts to free its cards and
+    // retained covers. The column being browsed is never scheduled for unloading;
+    // revisiting an already-unloaded column mounts it and loads fresh.
     private static readonly TimeSpan InactiveUnloadDelay = TimeSpan.FromMinutes(2);
 
     private readonly State<string> _tab = new("recommend");
@@ -70,6 +71,7 @@
         if (_tab.Value != next)
         {
             var prev = _tab.Value;
+            // The newly selected column is active now, so cancel any idle countdown on it.
             CancelUnload(next);
             _visited.Add(next);
             _tab.Value = next;
@@ -83,6 +85,7 @@
     private void ScheduleUnload(string tab)
     {
         CancelUnload(tab);
+        // Only hidden columns count down; a currently viewed column has no unload timer.
         if (tab == _tab.Value) return;
         if (Root?.Clock is not { } clock) return;
         _idleTimers[tab] = clock.Schedule(InactiveUnloadDelay, () => OnIdleUnload(tab));

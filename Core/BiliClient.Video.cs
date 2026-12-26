@@ -984,6 +984,7 @@ public partial class BiliClient
             var comment = new Comment
             {
                 Rpid = e.Long("rpid"),
+                Mid = e.Prop("member").Long("mid"),
                 Uname = e.Prop("member").Str("uname"),
                 Face = J.AbsUrl(e.Prop("member").Str("avatar")),
                 Message = content.Str("message"),

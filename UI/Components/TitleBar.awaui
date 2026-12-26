@@ -35,6 +35,7 @@
           {
             <AwAUI.UI.Button class="@("btn-el" + (AppState.DynamicFilter.Value == key ? " on" : ""))" @onclick="@(() => AppState.DynamicFilter.Value = key)">@label</AwAUI.UI.Button>
           }
+          <TabGlide />
         </div>
       }
       @if (Ctx.Route.Current.Value.Name == "messages" && AppState.Auth.Value.LoggedIn)
@@ -55,6 +56,7 @@
               }
             </AwAUI.UI.Button>
           }
+          <TabGlide />
         </div>
       }
       @if (Ctx.Route.Current.Value.Name == "mine" && AppState.Auth.Value.LoggedIn)
@@ -75,6 +77,7 @@
               <span class="mine-tab-count">@count</span>
             </AwAUI.UI.Button>
           }
+          <TabGlide />
         </div>
       }
     </div>

@@ -214,6 +214,8 @@ public sealed class LiveRoom
 public sealed class Comment
 {
     public long Rpid { get; set; }
+    /// <summary>Author's uid, used when inserting an @ mention into a comment or reply.</summary>
+    public long Mid { get; set; }
     public string Uname { get; set; } = "";
     public string Face { get; set; } = "";
     public string Message { get; set; } = "";

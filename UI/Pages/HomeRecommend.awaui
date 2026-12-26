@@ -57,6 +57,7 @@ else
 }
 
 @code {
+    public bool Active { get; set; }
     private Pager<VideoCard>? _pager;
 
     // Top "为你推荐" card is a 3-column block of landscape grid cards: three card
@@ -195,7 +196,10 @@ else
         if (IsMounted) Invalidate();
     }
 
-    private void OnRefresh() => Load();
+    private void OnRefresh()
+    {
+        if (Active) Load();
+    }
 
     private void OnSkeletonReady(Element grid)
     {

@@ -32,6 +32,7 @@
                         }
                     </AwAUI.UI.Button>
                 </div>
+                <TabGlide />
                 @* Both tabs stay mounted so switching keeps scroll positions, drafts and expanded
                    replies. The inset scrollports overlay one another; CSS hides the inactive one
                    with visibility (not display:none) so its layout and scroll range are retained. *@
@@ -472,7 +473,10 @@ else
     private void MaybeLoadMoreComments(double offset, double maxOffset)
     {
         if (_aid <= 0 || _commentLoading.Value || !_commentMore.Value || _cts == null) return;
-        if (maxOffset - offset <= CommentLoadDistance) MoreComments();
+        if (maxOffset - offset <= CommentLoadDistance)
+        {
+            MoreComments();
+        }
     }
 
     private void OnMainScrolled(double offset, double maxOffset)

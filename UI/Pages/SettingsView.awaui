@@ -8,6 +8,7 @@
           <span>@tab.Label</span>
         </AwAUI.UI.Button>
       }
+      <TabGlide />
     </div>
 
     <div class="settings-body">
@@ -17,6 +18,7 @@
           <div class="seg" role="group" aria-label="弹幕设置分类">
             <AwAUI.UI.Button class="@("btn-el" + (_dmTab.Value == "video" ? " on" : ""))" aria-pressed="@(_dmTab.Value == "video" ? "true" : "false")" @onclick="@(() => GoDm("video"))"><text>视频弹幕</text></AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (_dmTab.Value == "live" ? " on" : ""))" aria-pressed="@(_dmTab.Value == "live" ? "true" : "false")" @onclick="@(() => GoDm("live"))"><text>直播弹幕</text></AwAUI.UI.Button>
+            <TabGlide />
           </div>
         </div>
       }

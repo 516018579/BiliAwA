@@ -28,6 +28,7 @@
           }
         </AwAUI.UI.Button>
       }
+      <TabGlide />
     </div>
 
     @if (_tab.Value == "all" || _tab.Value == "video")

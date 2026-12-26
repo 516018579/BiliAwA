@@ -620,8 +620,9 @@ public sealed class BiliService
     public Task DynRepost(string dynId, string content, CancellationToken ct = default)
         => _bili.DynRepostAsync(dynId, content, ct);
 
-    public Task DynReply(string oid, int type, string message, CancellationToken ct = default)
-        => _bili.DynReplyAsync(oid, type, message, ct);
+    public Task DynReply(string oid, int type, string message, CancellationToken ct = default,
+        Dictionary<string, long>? mentions = null)
+        => _bili.DynReplyAsync(oid, type, message, ct, mentions);
 
     public Task<ReplyPage> DynRepliesPage(string oid, int type, int pn, CancellationToken ct = default)
         => _bili.DynRepliesPageAsync(oid, type, pn, ct);
@@ -631,8 +632,8 @@ public sealed class BiliService
         => _bili.DynReplyChildrenAsync(oid, type, root, pn, ct);
 
     public Task DynReplyTo(string oid, int type, string message, long root, long parent,
-        CancellationToken ct = default)
-        => _bili.DynReplyToAsync(oid, type, message, root, parent, ct);
+        CancellationToken ct = default, Dictionary<string, long>? mentions = null)
+        => _bili.DynReplyToAsync(oid, type, message, root, parent, ct, mentions);
 
     public Task<List<DynamicReply>> DynReplies(string oid, int type, CancellationToken ct = default)
         => _bili.DynRepliesAsync(oid, type, ct);

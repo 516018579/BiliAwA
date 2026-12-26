@@ -58,6 +58,7 @@ else
       <AwAUI.UI.Button class="@("btn-el" + (_tab.Value == "collections" ? " on" : ""))" @onclick="@(() => SetTab("collections"))">
         <text>合集和系列</text>
       </AwAUI.UI.Button>
+      <TabGlide />
     </div>
 
     @if (_tab.Value == "video")

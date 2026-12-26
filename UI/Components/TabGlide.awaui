@@ -1,0 +1,233 @@
+<span class="tab-glide" @ref="_dot" aria-hidden="true"></span>
+
+@code {
+    // Shared slider behind the selected tab. On first appearance it blooms from
+    // its own centre; later selection changes glide from the previous tab position.
+    private const double AppearanceSeedScale = 0.28;
+    private const string AppearTransition = "transform 0.36s var(--ease), opacity 0.24s var(--ease)";
+    private const string MoveTransition = "transform 0.38s var(--ease), width 0.38s var(--ease), height 0.38s var(--ease), opacity 0.24s var(--ease)";
+    private readonly Ref<Element> _dot = new();
+    private UIRoot? _layoutRoot;
+    private string _geometry = "";
+    private int _activeIndex = -1;
+    private double _x;
+    private double _y;
+    private double _width;
+    private double _height;
+    private int _appearanceToken;
+    private IDisposable? _appearanceStart;
+    private IDisposable? _appearanceEnd;
+    private bool _appearing;
+    private bool _blooming;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
+        Root?.RequestAfterLayout(Sync);
+    }
+
+    protected override void OnUnmount()
+    {
+        CancelAppearance();
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
+        base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (root == _layoutRoot && IsMounted) Sync();
+    }
+
+    private void Sync()
+    {
+        if (!IsMounted || _dot.Current is not { IsAttached: true } dot || dot.Parent is not { } host) return;
+        Element? active = null;
+        int activeIndex = -1;
+        for (int i = 0; i < host.Children.Count; i++)
+        {
+            var child = host.Children[i];
+            if (ReferenceEquals(child, dot) || !child.IsAttached || !child.IsRendered) continue;
+            var cls = child.GetAttribute("class");
+            if (cls is null) continue;
+            if (HasToken(cls, "on") || HasToken(cls, "active"))
+            {
+                active = child;
+                activeIndex = i;
+                break;
+            }
+        }
+        if (active is null) { Hide(dot); return; }
+        var ab = active.GetBoundingClientRect();
+        if (ab.Width <= 0.5 || ab.Height <= 0.5) { Hide(dot); return; }
+        var hb = host.GetBoundingClientRect();
+        double scrollX = host.ScrollController?.OffsetX ?? 0;
+        double scrollY = host.ScrollController?.OffsetY ?? 0;
+        double x = ab.X - hb.X + scrollX;
+        double y = ab.Y - hb.Y + scrollY;
+        var geometry = string.Create(Inv, $"{x:0.##}|{y:0.##}|{ab.Width:0.##}|{ab.Height:0.##}");
+        if (activeIndex != _activeIndex)
+        {
+            bool firstPlacement = _activeIndex < 0;
+            CancelAppearance();
+            _activeIndex = activeIndex;
+            SetBox(x, y, ab.Width, ab.Height);
+            _geometry = geometry;
+            if (firstPlacement)
+            {
+                if (MotionEnabled && Root?.Clock is { } clock)
+                {
+                    // Hold the full box at a small scale about its centre while the
+                    // first frame is painted, then release it outwards in all directions.
+                    _appearing = true;
+                    int token = _appearanceToken;
+                    dot.SetStyleOverride("transition", "none");
+                    dot.SetStyleOverride("opacity", "0.35");
+                    Place(dot, AppearanceSeedScale);
+                    _appearanceStart = clock.Schedule(TimeSpan.FromMilliseconds(16), () => BeginAppearance(token));
+                }
+                else
+                {
+                    dot.SetStyleOverride("transition", "none");
+                    dot.SetStyleOverride("opacity", "1");
+                    Place(dot, 1);
+                }
+            }
+            else
+            {
+                // Only a real selection change animates, from the previous box to this one.
+                dot.SetStyleOverride("transition", MotionEnabled ? MoveTransition : "none");
+                dot.SetStyleOverride("opacity", "1");
+                Place(dot, 1);
+            }
+            return;
+        }
+        if (geometry != _geometry)
+        {
+            _geometry = geometry;
+            SetBox(x, y, ab.Width, ab.Height);
+            if (_appearing)
+            {
+                if (!MotionEnabled)
+                {
+                    FinishAppearance(dot);
+                    return;
+                }
+                if (!_blooming)
+                {
+                    // Late default-layout measurements update the seed without playing a slide.
+                    dot.SetStyleOverride("transition", "none");
+                    Place(dot, AppearanceSeedScale);
+                }
+                else
+                {
+                    // Async content (such as title-bar counts) can resize the selected
+                    // tab mid-reveal. Retarget the live box without cancelling the bloom.
+                    Place(dot, 1);
+                }
+                return;
+            }
+            // Resizing the same selected tab (async counts, fonts, window resize) is immediate.
+            FinishAppearance(dot);
+            dot.SetStyleOverride("transition", "none");
+            Place(dot, 1);
+            return;
+        }
+        if (_appearing)
+        {
+            if (!MotionEnabled) FinishAppearance(dot);
+            return;
+        }
+    }
+
+    private static bool MotionEnabled => AppState.Settings.Value.Motion;
+
+    private void SetBox(double x, double y, double width, double height)
+    {
+        _x = x;
+        _y = y;
+        _width = width;
+        _height = height;
+    }
+
+    private void BeginAppearance(int token)
+    {
+        _appearanceStart = null;
+        if (!IsMounted || token != _appearanceToken || !_appearing || _dot.Current is not { IsAttached: true } dot) return;
+        if (!MotionEnabled) { FinishAppearance(dot); return; }
+        _blooming = true;
+        dot.SetStyleOverride("transition", AppearTransition);
+        Place(dot, 1);
+        dot.SetStyleOverride("opacity", "1");
+        if (Root?.Clock is { } clock)
+            _appearanceEnd = clock.Schedule(TimeSpan.FromMilliseconds(420), () => CompleteAppearance(token));
+        else
+        {
+            _appearing = false;
+            _blooming = false;
+        }
+    }
+
+    private void CompleteAppearance(int token)
+    {
+        _appearanceEnd = null;
+        if (token != _appearanceToken) return;
+        _appearing = false;
+        _blooming = false;
+    }
+
+    private void FinishAppearance(Element dot)
+    {
+        CancelAppearance();
+        dot.SetStyleOverride("opacity", "1");
+        Place(dot, 1);
+    }
+
+    private void CancelAppearance()
+    {
+        _appearanceToken++;
+        _appearanceStart?.Dispose();
+        _appearanceStart = null;
+        _appearanceEnd?.Dispose();
+        _appearanceEnd = null;
+        _appearing = false;
+        _blooming = false;
+    }
+
+    private void Place(Element dot, double scale)
+    {
+        string transform = scale >= 1
+            ? string.Create(Inv, $"translate3d({_x:0.##}px, {_y:0.##}px, 0)")
+            : string.Create(Inv, $"translate3d({_x:0.##}px, {_y:0.##}px, 0) scale({scale:0.###})");
+        dot.SetStyleOverride("transform", transform);
+        dot.SetStyleOverride("width", _width.ToString("0.##", Inv) + "px");
+        dot.SetStyleOverride("height", _height.ToString("0.##", Inv) + "px");
+        dot.SetStyleOverride("visibility", "visible");
+    }
+
+    private void Hide(Element dot)
+    {
+        CancelAppearance();
+        _activeIndex = -1;
+        _geometry = "";
+        dot.SetStyleOverride("transition", "none");
+        dot.SetStyleOverride("visibility", "hidden");
+    }
+
+    private static bool HasToken(string classes, string token)
+    {
+        int start = 0;
+        while (start < classes.Length)
+        {
+            while (start < classes.Length && char.IsWhiteSpace(classes[start])) start++;
+            int end = start;
+            while (end < classes.Length && !char.IsWhiteSpace(classes[end])) end++;
+            if (end > start && end - start == token.Length && string.CompareOrdinal(classes, start, token, 0, token.Length) == 0) return true;
+            start = end;
+        }
+        return false;
+    }
+}

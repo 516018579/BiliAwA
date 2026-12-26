@@ -9,6 +9,7 @@
       <text>@item.Label</text>
     </AwAUI.UI.Button>
   }
+  <TabGlide />
 </div>
 
 @code {

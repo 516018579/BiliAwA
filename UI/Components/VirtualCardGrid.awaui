@@ -123,6 +123,7 @@
     private double Prepare()
     {
         var virt = EnsureVirtualizer();
+        SeedGeometryFromViewport();
         var count = Math.Max(0, Items.Count - StartIndex);
         var rows = _cols > 0 ? (count + _cols - 1) / _cols : 0;
         if (!ReferenceEquals(_lastItems, Items))
@@ -151,6 +152,13 @@
             // page scroller shifted by the list's content offset.
             virt.ScrollOffset = Math.Max(0, sc.OffsetY - _gridTop);
             virt.ViewportSize = _viewportHeight > 0 ? _viewportHeight : sc.ViewportSize.Height;
+        }
+        else if (_viewportHeight > 0)
+        {
+            // The first paint happens before OnMount has a scroll controller. Use the
+            // viewport estimate so loading the feed never hands the user a blank frame.
+            virt.ScrollOffset = 0;
+            virt.ViewportSize = _viewportHeight;
         }
         var range = virt.GetRange();
         _builtFirst = range.OverscanStartIndex;
@@ -196,6 +204,23 @@
             AdjustScrollOnMeasure = true,
         });
         return _virt;
+    }
+
+    /// <summary>Estimate the grid column count/width from the window before the first
+    /// measured layout so the initial feed paint already contains skeleton tiles.</summary>
+    private void SeedGeometryFromViewport()
+    {
+        if (_cols > 0 || _width > 1 || Root is not { } root) return;
+        var viewportWidth = root.ViewportSize.Width;
+        var width = viewportWidth > 126 ? viewportWidth - 126 : 0;
+        if (width <= 1) return;
+        _width = width;
+        _cols = Cine
+            ? 3
+            : Poster
+                ? Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (PosterMinWidth + ColumnGap)))
+                : LandscapeColumns(width, out _);
+        _viewportHeight = Math.Max(0, root.ViewportSize.Height);
     }
 
     protected override void OnMount()
@@ -255,8 +280,11 @@
         var viewport = sc.Element?.GetBoundingClientRect() ?? default;
         var rect = el.GetBoundingClientRect();
         var viewTop = viewport.Height > 0 ? viewport.Top : 0;
-        _gridTop = Math.Max(0, rect.Top - viewTop + sc.OffsetY);
-        _viewportHeight = sc.ViewportSize.Height > 0 ? sc.ViewportSize.Height : viewport.Height;
+        var gridTop = Math.Max(0, rect.Top - viewTop + sc.OffsetY);
+        var viewportHeight = sc.ViewportSize.Height > 0 ? sc.ViewportSize.Height : viewport.Height;
+        var layoutChanged = Math.Abs(_gridTop - gridTop) > 0.5 || Math.Abs(_viewportHeight - viewportHeight) > 0.5;
+        _gridTop = gridTop;
+        _viewportHeight = viewportHeight;
         var cols = Cine
             ? 3
             : Poster
@@ -293,7 +321,8 @@
             _pendingAdjustment = 0;
             return true;
         }
-        return false;
+        // A provisional viewport estimate is replaced once the first real layout arrives.
+        return layoutChanged;
     }
 
     private void OnResizeSettled()

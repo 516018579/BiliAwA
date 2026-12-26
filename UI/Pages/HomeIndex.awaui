@@ -27,6 +27,7 @@ else
 
 @code {
     public string Kind { get; set; } = "bangumi";
+    public bool Active { get; set; }
 
     private Pager<VideoCard>? _pager;
 
@@ -35,19 +36,24 @@ else
     protected override void OnMount()
     {
         base.OnMount();
-        HomeRefresh.Bumped += Load;
+        HomeRefresh.Bumped += OnRefresh;
         Load();
     }
 
     protected override void OnUnmount()
     {
-        HomeRefresh.Bumped -= Load;
+        HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
     }
 
     private void OnChanged()
     {
         if (IsMounted) Invalidate();
+    }
+
+    private void OnRefresh()
+    {
+        if (Active) Load();
     }
 
     private void Load()
