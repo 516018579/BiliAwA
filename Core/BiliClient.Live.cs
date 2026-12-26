@@ -88,6 +88,8 @@ public partial class BiliClient
             LiveStatus = data.Int("live_status"),
             LiveStart = ParseLiveStart(data.Str("live_time")),
             AreaName = data.Str("area_name"),
+            ParentAreaId = data.Long("parent_area_id"),
+            AreaId = data.Long("area_id"),
             Uid = data.Long("uid"),
             Attention = data.Long("attention"),
         };
@@ -596,6 +598,148 @@ public partial class BiliClient
             ["csrf_token"] = csrf,
         };
         await PostFormAsync("https://api.live.bilibili.com/msg/send", form, RefererLive, ct).ConfigureAwait(false);
+    }
+
+    // -----------------------------------------------------------------------
+    // Super chat (醒目留言) — mirrors the official H5 super-chat page's order flow.
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Reads the room's super-chat price tiers. The endpoint needs a logged-in cookie
+    /// (anonymous calls fail with code 3), so callers should show a login hint first.
+    /// </summary>
+    public async Task<SuperChatConfig> SuperChatConfigAsync(long roomId, long anchorUid, long parentAreaId,
+        long areaId, CancellationToken ct = default)
+    {
+        if (roomId <= 0 || anchorUid <= 0) throw new BiliException(-1, "直播间信息不完整，请稍后重试");
+        var data = await GetAsync("https://api.live.bilibili.com/av/v1/SuperChat/config",
+            new Dictionary<string, string>
+            {
+                ["room_id"] = roomId.ToString(),
+                ["ruid"] = anchorUid.ToString(),
+                ["parent_area_id"] = parentAreaId.ToString(),
+                ["area_id"] = areaId.ToString(),
+            }, RefererLive, ct).ConfigureAwait(false);
+
+        var cfg = new SuperChatConfig
+        {
+            Title = data.Str("title"),
+            Placeholder = data.Str("placeholder"),
+            ButtonText = data.Str("button_text"),
+            GiftName = data.Str("gift_name"),
+            Rate = data.Long("rate"),
+        };
+        var goods = data.Long("goods_id");
+        if (goods > 0) cfg.GoodsId = goods;
+        if (string.IsNullOrWhiteSpace(cfg.Title)) cfg.Title = "发送醒目留言";
+        if (string.IsNullOrWhiteSpace(cfg.Placeholder)) cfg.Placeholder = "通过醒目留言传递自己的心意吧！";
+        if (string.IsNullOrWhiteSpace(cfg.ButtonText)) cfg.ButtonText = "购买并发送";
+        if (cfg.Rate <= 0) cfg.Rate = 1000;
+        var ban = data.Prop("user_ban_info");
+        cfg.Limited = ban.Bool("limited");
+        cfg.LimitedTip = ban.Str("limited_tip");
+
+        foreach (var t in data.Arr("price_configs"))
+        {
+            var tier = new SuperChatTier
+            {
+                Id = t.Long("id"),
+                Level = t.Int("level"),
+                Price = t.Long("price"),
+                Second = t.Int("second"),
+                Limit = t.Int("limit"),
+                HeadColor = t.Str("background_color"),
+                BodyColor = t.Str("background_bottom_color"),
+                PriceColor = t.Str("background_price_color"),
+            };
+            if (tier.Id <= 0 || tier.Price <= 0) continue;
+            if (tier.Limit <= 0) tier.Limit = 40;
+            cfg.Tiers.Add(tier);
+        }
+        cfg.Tiers = cfg.Tiers.OrderBy(t => t.Price).ToList();
+        return cfg;
+    }
+
+    /// <summary>
+    /// Places a super-chat order, paying from the account's 电池 balance. The upstream
+    /// flow returns status 5 for a paid order, 4 for a paid order awaiting review, and
+    /// 2 for an order whose state must be confirmed through getMessage. A non-zero
+    /// envelope code (1300012 = not enough balance) is surfaced as a <see cref="BiliException"/>.
+    /// </summary>
+    public async Task<SuperChatOrderResult> SendSuperChatAsync(long roomId, long anchorUid, long parentAreaId,
+        long areaId, SuperChatConfig config, SuperChatTier tier, string message, CancellationToken ct = default)
+    {
+        if (roomId <= 0 || anchorUid <= 0) throw new BiliException(-1, "直播间信息不完整，请稍后重试");
+        message = (message ?? "").Trim();
+        if (message.Length == 0) throw new BiliException(-1, "请输入留言内容");
+        if (tier.Price <= 0 || tier.Id <= 0) throw new BiliException(-1, "醒目留言档位无效");
+        if (message.Length > tier.Limit) throw new BiliException(-1, $"留言不能超过 {tier.Limit} 个字符");
+
+        var biz = new JsonObject
+        {
+            ["msg"] = message,
+            ["level"] = tier.Level,
+            ["trans_key"] = "",
+            ["biz_id"] = tier.Id,
+            ["sc_image_id"] = 0,
+        };
+        var liveStats = new JsonObject { ["pc_client"] = 1 };
+        var stats = new JsonObject { ["platform"] = "pc", ["pc_client"] = 1 };
+        var rate = config.Rate > 0 ? config.Rate : 1000;
+
+        var form = new Dictionary<string, string>
+        {
+            ["parent_area_id"] = parentAreaId.ToString(),
+            ["area_id"] = areaId.ToString(),
+            ["context_id"] = roomId.ToString(),
+            ["context_type"] = "1",
+            ["ruid"] = anchorUid.ToString(),
+            ["goods_id"] = (config.GoodsId > 0 ? config.GoodsId : 12).ToString(),
+            ["goods_num"] = "1",
+            ["mobile_app"] = "pc",
+            ["pay_gold"] = (tier.Price * rate).ToString(),
+            ["biz_extra"] = biz.ToJsonString(),
+            ["platform"] = "pc",
+            ["live_statistics"] = liveStats.ToJsonString(),
+            ["statistics"] = stats.ToJsonString(),
+        };
+
+        JsonElement data;
+        try
+        {
+            data = await PostFormAsync("https://api.live.bilibili.com/xlive/revenue/v1/order/createOrder",
+                form, RefererLive, ct).ConfigureAwait(false);
+        }
+        catch (BiliException ex) when (ex.Code == 1300012)
+        {
+            throw new BiliException(1300012, "账户余额不足，请先到 B 站充值电池后再发送", ex);
+        }
+
+        var status = data.Int("status");
+        var orderId = data.Long("order_id");
+        if (status == 5) return new SuperChatOrderResult { Ok = true, Status = status, OrderId = orderId };
+        if (status == 4)
+            return new SuperChatOrderResult
+            {
+                Ok = true, Status = status, OrderId = orderId, Message = "醒目留言已提交，审核通过后展示",
+            };
+        if (status == 12) throw new BiliException(-1, "支付失败，请稍后重试");
+        if (status == 2)
+        {
+            if (orderId <= 0) throw new BiliException(-1, "请重新进入直播间查看是否发送成功");
+            try
+            {
+                await GetAsync("https://api.live.bilibili.com/av/v1/SuperChat/getMessage",
+                    new Dictionary<string, string> { ["order_id"] = orderId.ToString() }, RefererLive, ct)
+                    .ConfigureAwait(false);
+                return new SuperChatOrderResult { Ok = true, Status = status, OrderId = orderId };
+            }
+            catch (BiliException)
+            {
+                throw new BiliException(-1, "订单已创建，请重新进入直播间确认是否发送成功");
+            }
+        }
+        throw new BiliException(-1, "支付失败，请稍后重试");
     }
 
     // -----------------------------------------------------------------------

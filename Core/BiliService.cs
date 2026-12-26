@@ -587,6 +587,16 @@ public sealed class BiliService
         CancellationToken ct = default)
         => _bili.SendDanmakuAsync(roomId, text, mode, fontSize, color, ct);
 
+    /// <summary>该直播间的醒目留言档位（价格、时长、字数上限、官方配色）。需要登录。</summary>
+    public Task<SuperChatConfig> LiveSuperChatConfig(long roomId, long anchorUid, long parentAreaId, long areaId,
+        CancellationToken ct = default)
+        => _bili.SuperChatConfigAsync(roomId, anchorUid, parentAreaId, areaId, ct);
+
+    /// <summary>下单并发送醒目留言；费用从账号的电池余额中扣除。</summary>
+    public Task<SuperChatOrderResult> SendLiveSuperChat(long roomId, long anchorUid, long parentAreaId, long areaId,
+        SuperChatConfig config, SuperChatTier tier, string message, CancellationToken ct = default)
+        => _bili.SendSuperChatAsync(roomId, anchorUid, parentAreaId, areaId, config, tier, message, ct);
+
     /// <summary>当前房间进行中的天选时刻/天选福袋；没有时返回 null。</summary>
     public Task<LiveLottery?> LiveLotteryCheck(long roomId, CancellationToken ct = default)
         => _bili.LiveLotteryCheckAsync(roomId, ct);

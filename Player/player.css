@@ -1405,6 +1405,9 @@ body.theater .side-toggle { display: none; }
 .stage:not(.is-live) .live-refresh-btn { display: none; }
 .stage.is-live #cur-time,
 .stage.is-live .time-sep { display: none; }
+/* In a live room the danmaku list's own composer covers sending while the list is visible.
+   The control-bar composer only appears once the list has been collapsed away. */
+.stage.is-live:not(.live-chat-collapsed) .dm-composer { display: none; }
 
 /* Centered primary controls: the inline danmaku composer stays centered in the bar. */
 .control-center {
@@ -1417,10 +1420,10 @@ body.theater .side-toggle { display: none; }
   margin: 0 2px;
 }
 
-/* The composer follows the app accent and theme. Its capsule is dark glass in dark theme
-   and a light surface in light theme; the preview below stays dark so white danmaku reads well. */
+/* The composer follows the app accent and theme. Its capsule is translucent glass so the
+   video stays visible behind the field; the preview below stays dark so white danmaku reads well. */
 .dm-composer {
-  --dm-surface: rgba(16, 17, 24, 0.86);
+  --dm-surface: rgba(16, 17, 24, 0.42);
   --dm-text: #f6f7fb;
   --dm-muted: rgba(246, 247, 251, 0.58);
   --dm-icon: var(--accent);
@@ -1445,7 +1448,7 @@ body.theater .side-toggle { display: none; }
   transition: box-shadow 150ms var(--ease), background 150ms var(--ease);
 }
 :root[data-theme="light"] .dm-composer {
-  --dm-surface: rgba(255, 255, 255, 0.94);
+  --dm-surface: rgba(255, 255, 255, 0.52);
   --dm-text: #18191c;
   --dm-muted: rgba(24, 25, 28, 0.50);
   --dm-disabled: #e7e7e7;

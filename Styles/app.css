@@ -3496,6 +3496,14 @@ div.fav-folder-dialog .fav-picker-actions {
   scroll-behavior: smooth;
 }
 
+.chat-list-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .chat-line {
   display: flex;
   align-items: flex-start;
@@ -8793,6 +8801,7 @@ div.fav-folder-dialog .fav-picker-actions {
 
 /* live chat composer */
 .chat-send {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 9px 10px;
@@ -8807,10 +8816,14 @@ div.fav-folder-dialog .fav-picker-actions {
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--line);
-  background: var(--panel);
+  background: rgba(255, 255, 255, 0.09);
   color: var(--text);
   font-size: 13.5px;
   outline: none;
+}
+
+.theme-light .chat-input {
+  background: rgba(255, 255, 255, 0.42);
 }
 
 .chat-input:focus {
@@ -8830,6 +8843,528 @@ div.fav-folder-dialog .fav-picker-actions {
 
 .chat-send-btn:disabled {
   opacity: 0.5;
+}
+
+/* ---------- live super-chat composer ---------- */
+
+.chat-sc-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(251, 114, 153, 0.14);
+  border: 1px solid rgba(251, 114, 153, 0.42);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  transition: background 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.chat-sc-btn:hover {
+  background: rgba(251, 114, 153, 0.24);
+  transform: translateY(-1px);
+}
+
+/* ---------- live chat composer: danmaku style picker ---------- */
+.chat-style-btn {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-2);
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.chat-style-btn:hover,
+.chat-style-btn.on {
+  background: var(--accent-a18);
+  border-color: var(--accent-a30);
+  color: var(--accent);
+}
+
+.chat-style-glyph {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.chat-style-pop {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(24, 25, 32, 0.97);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  transform-origin: bottom center;
+}
+
+.theme-light .chat-style-pop {
+  background: rgba(255, 255, 255, 0.98);
+}
+
+.chat-style-pop.anim {
+  animation: chatStyleIn 0.2s var(--ease) both;
+}
+
+@keyframes chatStyleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.chat-style-close {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--text-3);
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.chat-style-close:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.chat-style-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.chat-style-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.chat-style-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.chat-style-chip.on {
+  background: var(--accent-a18);
+  border-color: var(--accent-a30);
+  color: var(--accent);
+}
+
+.chat-style-foot {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.theme-light .chat-style-btn {
+  background: rgba(18, 24, 44, 0.05);
+}
+
+.theme-light .chat-style-btn:hover,
+.theme-light .chat-style-btn.on {
+  background: var(--accent-a18);
+}
+
+.theme-light .chat-style-chip {
+  background: rgba(18, 24, 44, 0.045);
+}
+
+.theme-light .chat-style-chip:hover {
+  background: rgba(18, 24, 44, 0.09);
+}
+
+.sc-compose {
+  width: min(560px, calc(100vw - 72px));
+  max-height: min(88vh, 780px);
+  overflow-y: auto;
+  padding: 22px 24px 20px;
+}
+
+.sc-compose .modal-head {
+  margin-bottom: 10px;
+}
+
+.sc-compose .t-h2 {
+  margin: 0;
+}
+
+.sc-compose-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.sc-compose-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 10px;
+  background: rgba(251, 114, 153, 0.15);
+  color: var(--accent);
+}
+
+.sc-lede {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-3);
+}
+
+.sc-compose-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  padding: 30px 12px 26px;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.sc-compose-state .t-p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.sc-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 16px;
+}
+
+.sc-tier {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px 9px;
+  border-radius: 13px;
+  background: var(--sc-head, #edf5ff);
+  border: 2px solid transparent;
+  color: var(--sc-ink, #2a60b2);
+  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+.sc-tier:hover {
+  transform: translateY(-1px);
+}
+
+.sc-tier.selected {
+  border-color: var(--sc-body, #2a60b2);
+  box-shadow: 0 8px 18px -12px var(--sc-body, #2a60b2);
+}
+
+.sc-tier-price {
+  padding: 2px 11px;
+  border-radius: 99px;
+  background: var(--sc-price, #7497cd);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-tier-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.82;
+  white-space: nowrap;
+}
+
+.sc-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.sc-field-head .t-b {
+  font-size: 13.5px;
+}
+
+.sc-count {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-count.over {
+  color: #ff7a8a;
+  font-weight: 700;
+}
+
+.sc-input {
+  min-height: 84px;
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.sc-tier-custom {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 9px;
+  background: var(--panel-2);
+  border: 1px dashed var(--line-strong);
+  color: var(--text);
+}
+
+.sc-tier-custom .sc-tier-price {
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.sc-tier-custom .sc-tier-sub {
+  opacity: 0.7;
+}
+
+.sc-tier-custom.selected {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 8px 18px -12px var(--accent);
+}
+
+.sc-custom {
+  margin-bottom: 12px;
+}
+
+.sc-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+.sc-custom-row:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(251, 114, 153, 0.14);
+}
+
+.sc-custom-row.invalid {
+  border-color: rgba(255, 86, 104, 0.55);
+}
+
+.sc-custom-cur {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.sc-custom-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-custom-input::placeholder {
+  color: var(--text-3);
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.sc-custom-unit {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.sc-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.sc-error {
+  margin-top: 11px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 86, 104, 0.12);
+  border: 1px solid rgba(255, 86, 104, 0.32);
+  color: #ff7a8a;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.theme-light .sc-error {
+  color: #c03a50;
+}
+
+.sc-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.sc-actions .btn {
+  height: 36px;
+  min-width: 78px;
+}
+
+.sc-preview {
+  margin-bottom: 12px;
+  animation: none;
+}
+
+.sc-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.sc-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sc-fact-k {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.sc-fact-v {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.sc-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* SC composer rendered inside the danmaku-list column instead of over the player
+   WebView, so the video stays visible and the host never needs to freeze it. */
+.sc-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(28, 28, 36, 0.98), rgba(18, 18, 24, 0.98));
+  animation: scSheetIn 0.22s var(--ease) both;
+}
+
+.theme-light .sc-sheet {
+  background: linear-gradient(180deg, #fff, #f4f5f9);
+}
+
+.sc-sheet .sc-compose-sheet {
+  width: 100%;
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 13px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+.sc-sheet .sc-tiers {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sc-sheet .sc-facts {
+  gap: 6px;
+  padding: 9px 10px;
+}
+
+.sc-sheet .sc-actions .btn {
+  min-width: 68px;
+}
+
+@keyframes scSheetIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* danmaku settings popup */

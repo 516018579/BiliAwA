@@ -2429,6 +2429,19 @@
     return true;
   }
 
+  // One resume attempt can be rejected while the page is still coming back from the
+  // background, or the decoder can pause again right after. Live rooms therefore keep
+  // nudging themselves back to playing until they play, the viewer pauses them, or a
+  // load/error takes over.
+  var liveResumeWatch = 0;
+  function armLiveResumeWatch() {
+    if (liveResumeWatch) return;
+    liveResumeWatch = setInterval(function () {
+      if (!state.isLive || !state.loaded || state.liveUserPaused || state.error) return;
+      if (video.paused && !video.ended) resumeLiveIfNeeded();
+    }, 1500);
+  }
+
   function replayFromStart() {
     try { video.currentTime = 0; } catch (e) { /* noop */ }
     Heat.resetMark();
@@ -2761,6 +2774,7 @@
     el.title.textContent = state.title || '视频';
     el.subtitle.textContent = state.subtitle || '';
     el.stage.classList.toggle('is-live', state.isLive);
+    syncLiveComposer();
     if (!quiet) revealLiveChrome(false);
     if (state.isLive) {
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
@@ -2901,7 +2915,7 @@
         renderSponsorMarks(mediaDuration());
         updateAssistUI();
         break;
-      case 'sidebar': state.sidebarCollapsed = !!value; renderSideToggle(); break;
+      case 'sidebar': state.sidebarCollapsed = !!value; renderSideToggle(); syncLiveComposer(); break;
       case 'danmaku-append':
         if (Array.isArray(value)) appendDanmaku(value);
         else if (value && Array.isArray(value.list)) appendDanmaku(value.list);
@@ -5072,6 +5086,14 @@
     state.playing = false;
     Heat.finish();
     updateTransportUI();
+    if (state.isLive) {
+      /* A live stream that ends was cut or switched at the source: the viewer did not
+         finish watching it. Ask the room page for a fresh address instead of resting
+         on the centre play button. */
+      refreshLiveStream('直播流中断，正在重新连接…', true);
+      wake();
+      return;
+    }
     showCenterPlay(true);
     Bridge.send('ended');
     sendState(true);
@@ -5427,6 +5449,12 @@
     var label = collapsed ? '展开侧边栏' : '收起侧边栏';
     el.sideToggle.setAttribute('aria-label', label);
     el.sideToggle.setAttribute('data-tip', label);
+  }
+
+  /* The live chat panel owns the composer while it is visible; the
+     control-bar composer is only offered once that list is collapsed. */
+  function syncLiveComposer() {
+    el.stage.classList.toggle('live-chat-collapsed', state.isLive && !!state.sidebarCollapsed);
   }
 
   function bindControls() {
@@ -5795,9 +5823,9 @@
         return;
       }
 
-      // Live rooms have no pause: space must not suspend the stream (it also
-      // keeps focused player buttons from being activated by the space bar).
-      if (state.isLive && e.key === ' ') {
+      // Live rooms have no pause: neither space nor K may suspend the stream
+      // (space also keeps focused player buttons from being activated by the space bar).
+      if (state.isLive && (e.key === ' ' || e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         return;
       }
@@ -6171,6 +6199,7 @@
 
   function boot() {
     bindVideo();
+    armLiveResumeWatch();
     bindSeek();
     bindRangeWheel();
     bindControls();

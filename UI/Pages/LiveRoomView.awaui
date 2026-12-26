@@ -91,7 +91,8 @@ else
 
     @if (_roomId > 0)
     {
-      <LiveChatPanel Online="@(_online.Value)" />
+      <LiveChatPanel Online="@(_online.Value)" AnchorUid="@(_room.Value?.Uid ?? 0)"
+                     ParentAreaId="@(_room.Value?.ParentAreaId ?? 0)" AreaId="@(_room.Value?.AreaId ?? 0)" />
     }
 
     <DanmakuSettingsModal Open="@_dmOpen.Value" Live="@true" OnClose="CloseDanmakuPanel" />

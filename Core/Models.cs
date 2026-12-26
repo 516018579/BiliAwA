@@ -216,6 +216,10 @@ public sealed class LiveRoom
     /// <summary>Unix time (seconds) the current stream went live; 0 when unknown.</summary>
     public long LiveStart { get; set; }
     public string AreaName { get; set; } = "";
+    /// <summary>动漫/游戏等一级分区 id (parent_area_id), needed by live super-chat APIs.</summary>
+    public long ParentAreaId { get; set; }
+    /// <summary>直播分区 id (area_id), needed by live super-chat APIs.</summary>
+    public long AreaId { get; set; }
     public string Uname { get; set; } = "";
     public string Face { get; set; } = "";
     public long Uid { get; set; }
@@ -227,6 +231,45 @@ public sealed class LiveRoom
     /// <summary>Quality actually returned by the playurl API (may differ from the request).</summary>
     public long Qn { get; set; }
     public List<Quality> Qualities { get; set; } = new();
+}
+
+/// <summary>One price tier of a live room's 「醒目留言」 product (av/v1/SuperChat/config).</summary>
+public sealed class SuperChatTier
+{
+    public long Id { get; set; }
+    public int Level { get; set; }
+    /// <summary>Price in yuan (one 电池 = ¥0.1, so pay_gold = Price * 1000).</summary>
+    public long Price { get; set; }
+    public int Second { get; set; }
+    /// <summary>Maximum message length in characters.</summary>
+    public int Limit { get; set; } = 40;
+    public string HeadColor { get; set; } = "#EDF5FF";
+    public string BodyColor { get; set; } = "#2A60B2";
+    public string PriceColor { get; set; } = "#7497CD";
+}
+
+/// <summary>The room's super-chat (醒目留言) product and its available price tiers.</summary>
+public sealed class SuperChatConfig
+{
+    public string Title { get; set; } = "发送醒目留言";
+    public string Placeholder { get; set; } = "通过醒目留言传递自己的心意吧！";
+    public string ButtonText { get; set; } = "购买并发送";
+    public string GiftName { get; set; } = "醒目留言";
+    public long GoodsId { get; set; } = 12;
+    /// <summary>Battery-to-yuan scale; 1000 means one yuan costs 1000 电池-equivalent gold units.</summary>
+    public long Rate { get; set; } = 1000;
+    public bool Limited { get; set; }
+    public string LimitedTip { get; set; } = "";
+    public List<SuperChatTier> Tiers { get; set; } = new();
+}
+
+/// <summary>Outcome of a manual super-chat order. Ok covers both immediate delivery and review.</summary>
+public sealed class SuperChatOrderResult
+{
+    public bool Ok { get; set; }
+    public long OrderId { get; set; }
+    public int Status { get; set; }
+    public string Message { get; set; } = "";
 }
 
 public sealed class Comment

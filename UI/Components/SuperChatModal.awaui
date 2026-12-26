@@ -1,0 +1,394 @@
+@* 直播醒目留言（SC）发送弹窗。金额档位与配色直接内置为官方默认值，打开即可选档，
+   无需等待接口返回；支持官方「自定义金额」。下单复用官方 H5 的 createOrder 流程，
+   必须经过二次确认才会真正扣费。 *@
+@using AwAUI.Platform
+
+@* 弹窗直接显示在右侧弹幕列表区域内（而非覆盖在播放器的原生 WKWebView 之上），
+   这样播放器不被遮挡、也无需冻结成快照。 *@
+<div class="sc-sheet">
+  <div class="modal sc-compose sc-compose-sheet" role="dialog" aria-modal="true" aria-label="发送醒目留言">
+    <div class="modal-head">
+      <div class="sc-compose-title">
+        <span class="sc-compose-mark">
+          <Icon Document="@Icons.Get("Zap")" Size="15px" />
+        </span>
+        <text class="t-h2">@(_confirm.Value ? "确认发送醒目留言" : "发送醒目留言")</text>
+      </div>
+      <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" aria-label="关闭" @onclick="Close">
+        <Icon Document="@Icons.Get("X")" Size="15px" />
+      </AwAUI.UI.Button>
+    </div>
+
+    @if (_confirm.Value && ActiveTier() is { } tier)
+    {
+      <div class="sc-confirm">
+        <text class="t-p sc-lede">请核对金额与留言，确认后将从 B 站账号的电池余额中直接扣除费用。</text>
+        <div class="sc sc-preview" style="@TierStyle(tier)">
+          <div class="sc-head">
+            <text class="t-b">@SelfName</text>
+            <span>¥@tier.Price</span>
+          </div>
+          <text class="t-p">@ConfirmText</text>
+        </div>
+        <div class="sc-facts">
+          <div>
+            <text class="sc-fact-k">金额</text>
+            <text class="sc-fact-v">¥@tier.Price</text>
+          </div>
+          <div>
+            <text class="sc-fact-k">展示时长</text>
+            <text class="sc-fact-v">@Duration(tier.Second)</text>
+          </div>
+          <div>
+            <text class="sc-fact-k">支付方式</text>
+            <text class="sc-fact-v">B 站电池余额</text>
+          </div>
+        </div>
+        <text class="sc-note">发送后不可撤回，也不会退还电池。留言内容会经过 B 站审核后展示。</text>
+        @if (_sendError.Value.Length > 0)
+        {
+          <div class="sc-error" role="alert"><text>@_sendError.Value</text></div>
+        }
+        <div class="sc-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_sending.Value" @onclick="Back"><text>返回修改</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn primary" Disabled="@_sending.Value" @onclick="@(() => _ = PayAsync())">
+            @if (_sending.Value)
+            {
+              <span class="spin"><Icon Document="@Icons.Get("Loader2")" Size="13px" /></span>
+              <text>发送中…</text>
+            }
+            else
+            {
+              <text>确认支付 ¥@tier.Price</text>
+            }
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    }
+    else if (!_confirm.Value)
+    {
+      var shown = ActiveTier() ?? Config.Tiers[0];
+      var customInvalid = _custom.Value && _customAmount.Value.Length > 0 && ActiveTier() == null;
+      <text class="t-p sc-lede">选择金额档位，你的留言会以醒目留言的形式展示给主播和全直播间。</text>
+      <div class="sc-tiers" role="group" aria-label="醒目留言金额档位">
+        @foreach (var t in Config.Tiers)
+        {
+          var on = !_custom.Value && _tierId.Value == t.Id;
+          <AwAUI.UI.Button class="@("btn-el sc-tier" + (on ? " selected" : ""))" style="@TierStyle(t)"
+                           aria-pressed="@(on ? "true" : "false")"
+                           title="@($"¥{t.Price} · 展示 {Duration(t.Second)} · 最多 {t.Limit} 字")"
+                           @onclick="@(() => Pick(t))">
+            <span class="sc-tier-price">¥@t.Price</span>
+            <span class="sc-tier-sub">展示 @Duration(t.Second)</span>
+          </AwAUI.UI.Button>
+        }
+        <AwAUI.UI.Button class="@("btn-el sc-tier sc-tier-custom" + (_custom.Value ? " selected" : ""))"
+                         aria-pressed="@(_custom.Value ? "true" : "false")"
+                         title="自定义金额 · 最低 ¥30"
+                         @onclick="PickCustom">
+          <span class="sc-tier-price">自定义</span>
+          <span class="sc-tier-sub">最低 ¥30</span>
+        </AwAUI.UI.Button>
+      </div>
+      @if (_custom.Value)
+      {
+        <div class="sc-field sc-custom">
+          <div class="sc-field-head">
+            <text class="t-b">自定义金额</text>
+            <span class="@("sc-count" + (customInvalid ? " over" : ""))">@(customInvalid ? "请输入不低于 ¥30 的整数" : "最低 ¥30")</span>
+          </div>
+          <div class="@("sc-custom-row" + (customInvalid ? " invalid" : ""))">
+            <span class="sc-custom-cur">¥</span>
+            <input class="sc-custom-input" value="@_customAmount.Value" placeholder="30" aria-label="自定义金额（元）"
+                   @oninput="@(e => OnCustomAmount(e))" />
+            <span class="sc-custom-unit">元</span>
+          </div>
+          <text class="sc-hint">展示时长、字数上限与卡片配色按不超过该金额的最高档位计算。</text>
+        </div>
+      }
+      <div class="sc-field">
+        <div class="sc-field-head">
+          <text class="t-b">留言内容</text>
+          <span class="@("sc-count" + (TextLength > shown.Limit ? " over" : ""))">@TextLength / @shown.Limit</span>
+        </div>
+        <textarea class="textarea sc-input" rows="3" placeholder="@Config.Placeholder" aria-label="留言内容"
+                  value="@_text.Value" @oninput="@(e => OnText(e))"></textarea>
+      </div>
+      @if (_sendError.Value.Length > 0)
+      {
+        <div class="sc-error" role="alert"><text>@_sendError.Value</text></div>
+      }
+      <div class="sc-actions">
+        <AwAUI.UI.Button class="btn-el btn ghost" @onclick="Close"><text>取消</text></AwAUI.UI.Button>
+        <AwAUI.UI.Button class="btn-el btn primary" Disabled="@(!CanReview(ActiveTier()))" @onclick="AskConfirm">
+          <text>@Config.ButtonText</text>
+        </AwAUI.UI.Button>
+      </div>
+    }
+  </div>
+</div>
+
+@code {
+    /// <summary>Current live room id (the room context of the chat panel).</summary>
+    public long RoomId { get; set; }
+
+    /// <summary>Anchor uid / area ids of the room, supplied by the room view so the
+    /// composer can order without fetching the room info again.</summary>
+    public long AnchorUid { get; set; }
+    public long ParentAreaId { get; set; }
+    public long AreaId { get; set; }
+
+    /// <summary>Invoked when the modal should be unmounted by the host.</summary>
+    public Action? OnClose { get; set; }
+
+    private const long MinCustomPrice = 30;
+    private const long MaxCustomPrice = 999999;
+
+    // 官方 AV/SuperChat/config 的默认价目表（room 6 实测）：直接写死，打开弹窗即可选档。
+    private static readonly SuperChatConfig Config = BuildConfig();
+
+    private readonly State<long> _tierId = new(8);
+    private readonly State<bool> _custom = new(false);
+    private readonly State<string> _customAmount = new("");
+    private readonly State<string> _text = new("");
+    private readonly State<bool> _confirm = new(false);
+    private readonly State<bool> _sending = new(false);
+    private readonly State<string> _sendError = new("");
+
+    private long _anchorUid;
+    private long _parentAreaId;
+    private long _areaId;
+
+    private int TextLength => _text.Value.Length;
+    private string ConfirmText => _text.Value.Trim();
+    private string SelfName
+    {
+        get
+        {
+            var name = AppState.Auth.Value.User?.Name ?? "";
+            return name.Length > 0 ? name : "我";
+        }
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _anchorUid = AnchorUid;
+        _parentAreaId = ParentAreaId;
+        _areaId = AreaId;
+    }
+
+    private void Close()
+    {
+        if (_sending.Value) return;
+        OnClose?.Invoke();
+    }
+
+    /// <summary>Parsed custom amount in yuan; 0/negative when the text is not a valid amount.</summary>
+    private long CustomPrice()
+    {
+        var s = _customAmount.Value.Trim();
+        if (s.Length == 0) return 0;
+        return long.TryParse(s, out var v) ? v : -1;
+    }
+
+    private SuperChatTier? SelectedTier()
+    {
+        foreach (var t in Config.Tiers)
+        {
+            if (t.Id == _tierId.Value) return t;
+        }
+        return Config.Tiers[0];
+    }
+
+    /// <summary>The tier that will actually be ordered: either the picked preset, or a
+    /// custom-priced clone of the highest preset not exceeding the custom amount
+    /// (same rule as the official H5 page: level/time/limit/colors from that tier).</summary>
+    private SuperChatTier? ActiveTier()
+    {
+        if (!_custom.Value) return SelectedTier();
+        var price = CustomPrice();
+        if (price < MinCustomPrice || price > MaxCustomPrice) return null;
+        var baseTier = Config.Tiers[0];
+        foreach (var t in Config.Tiers)
+        {
+            if (t.Price <= price) baseTier = t;
+        }
+        return new SuperChatTier
+        {
+            Id = baseTier.Id,
+            Level = baseTier.Level,
+            Price = price,
+            Second = baseTier.Second,
+            Limit = baseTier.Limit,
+            HeadColor = baseTier.HeadColor,
+            BodyColor = baseTier.BodyColor,
+            PriceColor = baseTier.PriceColor,
+        };
+    }
+
+    private void Pick(SuperChatTier t)
+    {
+        _custom.Value = false;
+        _tierId.Value = t.Id;
+        _sendError.Value = "";
+    }
+
+    private void PickCustom()
+    {
+        _custom.Value = true;
+        _sendError.Value = "";
+    }
+
+    private void OnCustomAmount(InputEvent e)
+    {
+        var digits = new string((e.Value ?? "").Where(char.IsAsciiDigit).ToArray());
+        _customAmount.Value = digits.Length > 7 ? digits[..7] : digits;
+        if (_sendError.Value.Length > 0) _sendError.Value = "";
+    }
+
+    private void OnText(InputEvent e)
+    {
+        var v = e.Value ?? "";
+        _text.Value = v.Length > 2000 ? v[..2000] : v;
+        if (_sendError.Value.Length > 0) _sendError.Value = "";
+    }
+
+    private bool CanReview(SuperChatTier? tier)
+    {
+        if (tier == null) return false;
+        var n = _text.Value.Trim().Length;
+        return n > 0 && n <= tier.Limit;
+    }
+
+    private void AskConfirm()
+    {
+        if (_sending.Value) return;
+        var tier = ActiveTier();
+        if (tier == null)
+        {
+            _sendError.Value = "请输入不低于 ¥30 的整数金额（单位：元）";
+            return;
+        }
+        var n = _text.Value.Trim().Length;
+        if (n == 0)
+        {
+            _sendError.Value = "请输入留言内容";
+            return;
+        }
+        if (n > tier.Limit)
+        {
+            _sendError.Value = $"留言不能超过 {tier.Limit} 个字符（当前 {n} 字）";
+            return;
+        }
+        _sendError.Value = "";
+        _confirm.Value = true;
+    }
+
+    private void Back()
+    {
+        if (_sending.Value) return;
+        _confirm.Value = false;
+        _sendError.Value = "";
+    }
+
+    /// <summary>Room info was not supplied (e.g. the room view has not loaded it yet); fetch it lazily.</summary>
+    private async Task<bool> EnsureRoomInfoAsync()
+    {
+        if (_anchorUid > 0 && _areaId > 0) return true;
+        if (RoomId <= 0) return false;
+        var room = await AppServices.Bili.LiveInfo(RoomId);
+        if (!IsMounted) return false;
+        if (room.Uid <= 0) return false;
+        _anchorUid = room.Uid;
+        _parentAreaId = room.ParentAreaId;
+        _areaId = room.AreaId;
+        return true;
+    }
+
+    private async Task PayAsync()
+    {
+        if (_sending.Value) return;
+        var tier = ActiveTier();
+        if (tier == null) return;
+        var message = _text.Value.Trim();
+        if (message.Length == 0 || message.Length > tier.Limit) return;
+
+        _sending.Value = true;
+        _sendError.Value = "";
+        try
+        {
+            if (!await EnsureRoomInfoAsync())
+            {
+                if (IsMounted) _sendError.Value = "直播间信息不完整，请稍后重试";
+                return;
+            }
+            var r = await AppServices.Bili.SendLiveSuperChat(RoomId, _anchorUid, _parentAreaId, _areaId, Config, tier, message);
+            if (!IsMounted) return;
+            AppState.Toast(string.IsNullOrWhiteSpace(r.Message) ? "醒目留言已发送" : r.Message);
+            OnClose?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _sendError.Value = Friendly(ex);
+        }
+        finally
+        {
+            if (IsMounted) _sending.Value = false;
+        }
+    }
+
+    private static string Friendly(Exception ex)
+    {
+        if (ex is BiliException be && (be.Code == 3 || be.Code == -101))
+        {
+            return "请先登录后再发送醒目留言";
+        }
+        var m = (ex.Message ?? "").Trim();
+        return m.Length > 0 ? m : "醒目留言操作失败，请稍后重试";
+    }
+
+    private static string Duration(int seconds)
+    {
+        if (seconds >= 3600 && seconds % 3600 == 0) return $"{seconds / 3600} 小时";
+        if (seconds >= 3600) return $"{seconds / 3600} 小时 {seconds % 3600 / 60} 分钟";
+        if (seconds >= 60) return $"{seconds / 60} 分钟";
+        return $"{seconds} 秒";
+    }
+
+    private static SuperChatConfig BuildConfig()
+    {
+        var cfg = new SuperChatConfig();
+        cfg.Tiers.Add(new SuperChatTier { Id = 8, Level = 1, Price = 30, Second = 60, Limit = 40, HeadColor = "#EDF5FF", BodyColor = "#2A60B2", PriceColor = "#7497CD" });
+        cfg.Tiers.Add(new SuperChatTier { Id = 14, Level = 2, Price = 50, Second = 120, Limit = 50, HeadColor = "#DBFFFD", BodyColor = "#427D9E", PriceColor = "#7DA4BD" });
+        cfg.Tiers.Add(new SuperChatTier { Id = 3, Level = 3, Price = 100, Second = 300, Limit = 60, HeadColor = "#FFF1C5", BodyColor = "#E2B52B", PriceColor = "#ECCF75" });
+        cfg.Tiers.Add(new SuperChatTier { Id = 12, Level = 4, Price = 500, Second = 1800, Limit = 80, HeadColor = "#FFEAD2", BodyColor = "#E09443", PriceColor = "#E8AF79" });
+        cfg.Tiers.Add(new SuperChatTier { Id = 5, Level = 5, Price = 1000, Second = 3600, Limit = 90, HeadColor = "#FFE7E4", BodyColor = "#E54D4D", PriceColor = "#EE8B8B" });
+        cfg.Tiers.Add(new SuperChatTier { Id = 6, Level = 6, Price = 2000, Second = 7200, Limit = 100, HeadColor = "#FFD8D8", BodyColor = "#AB1A32", PriceColor = "#C86A7A" });
+        return cfg;
+    }
+
+    // 官方 SC 分档色（接口下发的字段优先，缺失时回落），与聊天气泡的配色保持一致。
+    private static (string Head, string Body, string Price, string Ink) ScPalette(long price)
+        => price <= 30 ? ("#edf5ff", "#2a60b2", "#7497cd", "#2a60b2")
+            : price <= 50 ? ("#dbfffd", "#427d9e", "#7da4bd", "#427d9e")
+            : price <= 100 ? ("#fff1c5", "#e2b52b", "#e2b52b", "#9a7500")
+            : price <= 500 ? ("#ffead2", "#e09443", "#e09443", "#9a5a10")
+            : price <= 1000 ? ("#ffe7e4", "#e54d4d", "#e54d4d", "#a32020")
+            : ("#ffd8d8", "#ab1a32", "#ab1a32", "#8a1026");
+
+    private static string ScHex(string? raw, string fallback)
+    {
+        var s = (raw ?? "").Trim();
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) s = "#" + s[2..];
+        if (s.Length is 4 or 7 or 9 && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit)) return s;
+        return fallback;
+    }
+
+    private static string TierStyle(SuperChatTier t)
+    {
+        var (head, body, price, ink) = ScPalette(t.Price);
+        return $"--sc-head:{ScHex(t.HeadColor, head)};--sc-body:{ScHex(t.BodyColor, body)};" +
+               $"--sc-price:{ScHex(t.PriceColor, price)};--sc-ink:{ink};--sc-text:#ffffff";
+    }
+}

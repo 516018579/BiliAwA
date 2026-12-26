@@ -49,6 +49,7 @@
       }
     </div>
   }
+  <div class="chat-list-wrap">
   <div class="chat-list" @ref="_list" @onwheel="OnChatWheel" @onpointerdown="OnChatPointerDown">
     @foreach (var line in _lines.Value)
     {
@@ -121,8 +122,23 @@
   {
     <AwAUI.UI.Button class="btn-el chat-jump" @onclick="JumpToLatest"><text>回到最新</text></AwAUI.UI.Button>
   }
+  @if (_scOpen.Value)
+  {
+    <SuperChatModal RoomId="@_roomId" AnchorUid="@AnchorUid" ParentAreaId="@ParentAreaId" AreaId="@AreaId" OnClose="CloseScComposer" />
+  }
+  </div>
 
   <div class="chat-send">
+    @if (!_scOpen.Value)
+    {
+      <AwAUI.UI.Button class="@("btn-el chat-style-btn" + (_styleOpen.Value ? " on" : ""))"
+                       title="@($"弹幕位置：{DmModeName}")"
+                       aria-label="@($"弹幕位置：{DmModeName}")"
+                       aria-haspopup="dialog" aria-expanded="@(_styleOpen.Value ? "true" : "false")"
+                       @onclick="ToggleStyle">
+        <span class="chat-style-glyph" aria-hidden="true">A</span>
+      </AwAUI.UI.Button>
+    }
     <input class="chat-input" value="@_draft.Value"
            placeholder="@(_loggedIn ? "发个弹幕见证当下…" : "登录后发弹幕")"
            @oninput="@(e => OnInput(e))"
@@ -140,6 +156,30 @@
         <text>发送</text>
       }
     </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="btn-el chat-sc-btn" title="发送醒目留言（SC）" aria-label="发送醒目留言" @onclick="OpenScComposer">
+      <Icon Document="@Icons.Get("Zap")" Size="13px" />
+      <text>SC</text>
+    </AwAUI.UI.Button>
+    @if (_styleOpen.Value)
+    {
+      <div class="@("chat-style-pop" + (MotionOn ? " anim" : ""))" role="dialog" aria-label="弹幕样式">
+        <div class="chat-style-head">
+          <span>弹幕位置</span>
+          <AwAUI.UI.Button class="btn-el chat-style-close" title="关闭" aria-label="关闭弹幕样式设置" @onclick="CloseStyle">
+            <Icon Document="@Icons.Get("X")" Size="13px" />
+          </AwAUI.UI.Button>
+        </div>
+        <div class="chat-style-chips" role="group" aria-label="弹幕位置">
+          @foreach (var c in DmModes)
+          {
+            <AwAUI.UI.Button class="@("btn-el chat-style-chip" + (_dmMode == c.Value ? " on" : ""))" @key="c.Value"
+                             aria-pressed="@(_dmMode == c.Value ? "true" : "false")"
+                             @onclick="@(() => SetDmMode(c.Value))">@c.Name</AwAUI.UI.Button>
+          }
+        </div>
+        <span class="chat-style-foot">发送后将以当前位置显示在画面中</span>
+      </div>
+    }
   </div>
 </div>
 
@@ -152,12 +192,25 @@
     // sticky-follow scrolling, superchat blocks and the danmaku composer.
     /// <summary>直播间当前在线观众数（-1 = 尚未获取到）。</summary>
     public long Online { get; set; } = -1;
+    /// <summary>Anchor uid and area ids, passed through to the super-chat composer.</summary>
+    public long AnchorUid { get; set; }
+    public long ParentAreaId { get; set; }
+    public long AreaId { get; set; }
 
     private const int MaxChat = 240;
     private const int MaxDraft = 20;
 
     private sealed record Line(string Key, LiveMsg Msg);
     private sealed record TopSc(string Key, LiveMsg Msg, long ExpiresAt, long LifetimeMs);
+    private sealed record DmOption(int Value, string Name);
+
+    // 直播弹幕只提供位置选择；字号与颜色沿用播放器弹幕的默认值。
+    private static readonly DmOption[] DmModes = { new(1, "滚动"), new(5, "顶部"), new(4, "底部") };
+    private const int DmSizeStandard = 25;
+    private const int DmColorWhite = 0xFFFFFF;
+
+    private readonly State<bool> _styleOpen = new(false);
+    private int _dmMode = 1;
 
     // 官方 SC 按金额分档：浅色头部 + 深色正文 + 价格胶囊色。接口下发的颜色字段优先，
     // 缺失时回落到分档表，保证测试/旧数据也有一致的配色。
@@ -222,6 +275,7 @@
     }
     private readonly State<string> _draft = new("");
     private readonly State<bool> _sending = new(false);
+    private readonly State<bool> _scOpen = new(false);
 
     private readonly List<Line> _pending = new();
     private readonly Ref<Element> _list = new();
@@ -312,6 +366,8 @@
     {
         var next = RoomIdFromRoute();
         if (next == _roomId) return;
+        _scOpen.Value = false;
+        _styleOpen.Value = false;
         var prev = _roomId;
         _roomId = next;
         if (prev > 0) AppServices.Bili.LiveStopChat(prev);
@@ -619,14 +675,35 @@
 
     // The SC detail floats over the chat; a press anywhere outside the strip and the card
     // itself puts it away (a press on a capsule is handled by its click toggle).
+    // The danmaku style popover likewise closes when pressing outside it or its button.
     private void OnPanelPointerDown(PointerEvent e)
     {
-        if (_openSc.Value.Length == 0) return;
-        for (var node = e.Target; node is not null; node = node.Parent)
+        if (_openSc.Value.Length > 0)
         {
-            if (node.HasClass("sc-top-wrap")) return;
+            var onSc = false;
+            for (var node = e.Target; node is not null; node = node.Parent)
+            {
+                if (node.HasClass("sc-top-wrap"))
+                {
+                    onSc = true;
+                    break;
+                }
+            }
+            if (!onSc) CloseSc();
         }
-        CloseSc();
+        if (_styleOpen.Value)
+        {
+            var onStyle = false;
+            for (var node = e.Target; node is not null; node = node.Parent)
+            {
+                if (node.HasClass("chat-style-pop") || node.HasClass("chat-style-btn"))
+                {
+                    onStyle = true;
+                    break;
+                }
+            }
+            if (!onStyle) _styleOpen.Value = false;
+        }
     }
 
     private void PinBottom(ScrollController ctl)
@@ -651,10 +728,41 @@
         _draft.Value = v.Length > MaxDraft ? v[..MaxDraft] : v;
     }
 
+    private string DmModeName => DmModes.First(c => c.Value == _dmMode).Name;
+
+    private void ToggleStyle() => _styleOpen.Value = !_styleOpen.Value;
+
+    private void CloseStyle() => _styleOpen.Value = false;
+
+    private void SetDmMode(int value)
+    {
+        _dmMode = value;
+        Invalidate();
+    }
+
     private void OnKey(KeyEvent e)
     {
+        if (Keys.IsEscape(e))
+        {
+            CloseStyle();
+            return;
+        }
         if (Keys.IsPlainEnter(e)) _ = SendAsync();
     }
+
+    private void OpenScComposer()
+    {
+        _styleOpen.Value = false;
+        if (_roomId <= 0) return;
+        if (!_loggedIn)
+        {
+            AppState.Toast("登录后才能发送醒目留言");
+            return;
+        }
+        _scOpen.Value = true;
+    }
+
+    private void CloseScComposer() => _scOpen.Value = false;
 
     private async Task SendAsync()
     {
@@ -670,7 +778,7 @@
         _sending.Value = true;
         try
         {
-            await AppServices.Bili.LiveSendDanmaku(_roomId, text, 1, 25, 0xFFFFFF);
+            await AppServices.Bili.LiveSendDanmaku(_roomId, text, _dmMode, DmSizeStandard, DmColorWhite);
             _draft.Value = "";
             _followTail = true;
             _pinPending = true;

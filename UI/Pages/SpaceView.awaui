@@ -120,12 +120,6 @@ else
             <text>正在加载更多</text>
           </div>
         }
-        @if (!_vLoading.Value && _vError.Value.Length == 0 && _videos.Value.Count > 0 && _vHasMore.Value)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreVideos">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!_vLoading.Value && _vError.Value.Length == 0 && _videos.Value.Count > 0 && !_vHasMore.Value)
         {
           <div class="end-tail">已经到底啦</div>
@@ -198,12 +192,6 @@ else
               </span>
               <text>正在加载更多</text>
             </div>
-          }
-          @if (!_colVideosLoading.Value && _colVideosError.Value.Length == 0 && _colVideos.Value.Count > 0 && _colVideosHasMore.Value)
-          {
-            <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreCollectionVideos">
-              <text>加载更多</text>
-            </AwAUI.UI.Button>
           }
           @if (!_colVideosLoading.Value && _colVideosError.Value.Length == 0 && _colVideos.Value.Count > 0 && !_colVideosHasMore.Value)
           {
@@ -291,12 +279,6 @@ else
               </span>
               <text>正在加载更多</text>
             </div>
-          }
-          @if (!_colLoading.Value && _colError.Value.Length == 0 && _collections.Value is { Count: > 0 } && _colHasMore.Value)
-          {
-            <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreCollections">
-              <text>加载更多</text>
-            </AwAUI.UI.Button>
           }
           @if (!_colLoading.Value && _colError.Value.Length == 0 && _collections.Value is { Count: > 0 } && !_colHasMore.Value)
           {
@@ -547,12 +529,6 @@ else
             <text>正在加载更多</text>
           </div>
         }
-        @if (!_dynLoading.Value && _dynError.Value.Length == 0 && _dyns.Value.Count > 0 && _dynHasMore.Value)
-        {
-          <AwAUI.UI.Button class="btn-el btn small load-more" @onclick="MoreDynamic">
-            <text>加载更多</text>
-          </AwAUI.UI.Button>
-        }
         @if (!_dynLoading.Value && _dynError.Value.Length == 0 && _dyns.Value.Count > 0 && !_dynHasMore.Value)
         {
           <div class="end-tail">已经到底啦</div>
@@ -634,6 +610,13 @@ else
     private ScrollController? _anchoringCtl;
     private bool _anchoringWasOn;
 
+    // 滚到接近底部就自动加载下一批；加载后若内容仍不足一屏，再补一次。
+    private const double LoadMoreDistance = 360;
+    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(90);
+    private IDisposable? _topUp;
+    private double _lastOffset;
+    private double _lastMaxOffset;
+
     private readonly State<List<SpaceCollection>?> _collections = new((List<SpaceCollection>?)null);
     private readonly State<bool> _colLoading = new(false);
     private readonly State<bool> _colInitial = new(true);
@@ -672,6 +655,7 @@ else
         _windowCtx = Ctx;
         _cts = new CancellationTokenSource();
         Ctx.Route.Changed += OnRoute;
+        AppState.MainScrolled += OnMainScrolled;
         Apply(Ctx.Route.Current.Value);
         Root?.RequestAfterLayout(DisableMainScrollAnchoring);
     }
@@ -680,6 +664,8 @@ else
     {
         RestoreMainScrollAnchoring();
         Ctx.Route.Changed -= OnRoute;
+        AppState.MainScrolled -= OnMainScrolled;
+        CancelTopUp();
         _cts?.Cancel();
         base.OnUnmount();
     }
@@ -706,6 +692,66 @@ else
     }
 
     private void OnRoute() => Apply(Ctx.Route.Current.Value);
+
+    private void OnMainScrolled(double offset, double maxOffset)
+    {
+        if (!IsMounted || Ctx.Route.Current.Value.Name != "space") return;
+        _lastOffset = offset;
+        _lastMaxOffset = maxOffset;
+        if (maxOffset - offset <= LoadMoreDistance) LoadMoreCurrent();
+    }
+
+    private void ScheduleTopUp()
+    {
+        if (_topUp != null) return;
+        _topUp = Root?.Clock?.Schedule(TopUpDelay, OnTopUpDue);
+    }
+
+    private void OnTopUpDue()
+    {
+        _topUp = null;
+        if (!IsMounted || Ctx.Route.Current.Value.Name != "space") return;
+        if (_pageRef.Current?.GetScrollContainer() is { } ctl)
+        {
+            _lastOffset = ctl.OffsetY;
+            _lastMaxOffset = ctl.MaxOffset.Y;
+        }
+        if (_lastMaxOffset - _lastOffset <= LoadMoreDistance) LoadMoreCurrent();
+    }
+
+    private void CancelTopUp()
+    {
+        _topUp?.Dispose();
+        _topUp = null;
+    }
+
+    private void LoadMoreCurrent()
+    {
+        var mid = _mid.Value;
+        if (mid <= 0) return;
+        switch (_tab.Value)
+        {
+            case "video":
+                if (!_vBusy && _vHasMore.Value && _vError.Value.Length == 0)
+                    _ = LoadVideosAsync(mid, false);
+                break;
+            case "collections":
+                if (_openCollection.Value is { } open)
+                {
+                    if (!_colVideosBusy && _colVideosHasMore.Value && _colVideosError.Value.Length == 0)
+                        _ = LoadCollectionVideosAsync(open, false);
+                }
+                else if (!_colBusy && _colHasMore.Value && _colError.Value.Length == 0)
+                {
+                    _ = LoadCollectionsAsync(mid, false);
+                }
+                break;
+            case "dynamic":
+                if (!_dynBusy && _dynHasMore.Value && _dynError.Value.Length == 0)
+                    _ = LoadDynamicAsync(mid, false);
+                break;
+        }
+    }
 
     private static long MidOf(Route route) =>
         long.TryParse(route.Part(1), out var mid) ? mid : 0;
@@ -821,6 +867,7 @@ else
                 _vLoading.Value = false;
                 _vInitial.Value = false;
             }
+            ScheduleTopUp();
         }
     }
 
@@ -866,6 +913,7 @@ else
                 _dynLoading.Value = false;
                 _dynInitial.Value = false;
             }
+            ScheduleTopUp();
         }
     }
 
@@ -881,21 +929,12 @@ else
         {
             _ = LoadCollectionsAsync(_mid.Value, true);
         }
-    }
-
-    private void MoreVideos()
-    {
-        if (_mid.Value > 0) _ = LoadVideosAsync(_mid.Value, false);
+        ScheduleTopUp();
     }
 
     private void RetryVideos()
     {
         if (_mid.Value > 0) _ = LoadVideosAsync(_mid.Value, true);
-    }
-
-    private void MoreDynamic()
-    {
-        if (_mid.Value > 0) _ = LoadDynamicAsync(_mid.Value, false);
     }
 
     private void RetryDynamic()
@@ -946,12 +985,8 @@ else
                 _colLoading.Value = false;
                 _colInitial.Value = false;
             }
+            ScheduleTopUp();
         }
-    }
-
-    private void MoreCollections()
-    {
-        if (_mid.Value > 0) _ = LoadCollectionsAsync(_mid.Value, false);
     }
 
     private void RetryCollections()
@@ -1021,12 +1056,8 @@ else
                 _colVideosBusy = false;
                 _colVideosLoading.Value = false;
             }
+            ScheduleTopUp();
         }
-    }
-
-    private void MoreCollectionVideos()
-    {
-        if (_openCollection.Value is { } c) _ = LoadCollectionVideosAsync(c, false);
     }
 
     private void RetryCollectionVideos()
