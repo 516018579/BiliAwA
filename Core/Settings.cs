@@ -146,6 +146,9 @@ public sealed class LiveSettings
     public bool BlockLotteryDanmaku { get; set; } = true;
     /// <summary>Join a 天选 automatically when it starts (no effect while logged out).</summary>
     public bool AutoJoinLottery { get; set; }
+    /// <summary>When auto-joining, only join lotteries in rooms whose anchor the account follows.
+    /// Other rooms still offer the manual participation popup.</summary>
+    public bool AutoJoinFollowedOnly { get; set; }
     /// <summary>Reuse the last manually chosen live quality when entering the next live room.</summary>
     public bool RememberQuality { get; set; } = true;
     /// <summary>Last live qn the user explicitly selected.</summary>
@@ -153,6 +156,10 @@ public sealed class LiveSettings
     /// <summary>Id of the last 天选 joined successfully, so re-entering the room or
     /// restarting does not send the join request (and an error toast) again.</summary>
     public long LastJoinedLotteryId { get; set; }
+    /// <summary>Where Super Chats are shown: "top" (the default, a price-only strip
+    /// above the chat list that expands on click, like the official site) or "room"
+    /// (inline in the chat list and over the video, the original behaviour).</summary>
+    public string SuperChatDisplay { get; set; } = "top";
 }
 
 /// <summary>Outer window size (DIPs) of one detached player window.</summary>
@@ -271,6 +278,7 @@ public sealed class SettingsModel
         s.Live ??= new LiveSettings();
         if (s.Live.Quality <= 0) s.Live.Quality = d.Live.Quality;
         if (s.Live.LastJoinedLotteryId < 0) s.Live.LastJoinedLotteryId = 0;
+        if (s.Live.SuperChatDisplay != "room") s.Live.SuperChatDisplay = "top";
         s.DetachedVideo ??= new WindowSizeSettings();
         s.DetachedLive ??= new WindowSizeSettings();
         NormalizeWindowSize(s.DetachedVideo, d.DetachedVideo.Width, d.DetachedVideo.Height);

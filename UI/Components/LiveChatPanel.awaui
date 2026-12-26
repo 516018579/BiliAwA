@@ -10,11 +10,43 @@
       <text>@RoomViewerText</text>
     </span>
   </div>
+  @if (TopMode && _topSc.Value.Count > 0)
+  {
+    <div class="sc-top" role="group" aria-label="醒目留言" @ref="_scTopRef" @onwheel="OnScTopWheel">
+      @foreach (var sc in _topSc.Value)
+      {
+        var scOpen = _openSc.Value.Contains(sc.Key);
+        <div class="@("sc-top-item" + (scOpen ? " open" : "") + (MotionOn ? " anim" : ""))" data-sc-key="@sc.Key" @key="sc.Key">
+          <AwAUI.UI.Button class="btn-el sc-top-head" aria-expanded="@(scOpen ? "true" : "false")"
+                           title="@($"醒目留言 ¥{sc.Msg.Price}，点击{(scOpen ? "收起" : "展开")}详情")"
+                           @onclick="@((PointerEvent e) => ToggleSc(sc, e))">
+            <span class="sc-top-fill" aria-hidden="true"></span>
+            @if (!string.IsNullOrWhiteSpace(sc.Msg.Face))
+            {
+              <img class="sc-top-face" src="@Fmt.Face(sc.Msg.Face)" alt="" />
+            }
+            <span class="sc-top-price">¥@sc.Msg.Price</span>
+            <span class="sc-top-chev"><Icon Document="@Icons.Get("ChevronDown")" Size="15px" /></span>
+          </AwAUI.UI.Button>
+          <div class="sc-top-clip">
+            <div class="sc-top-body">
+              <div class="sc-head">
+                <img src="@Fmt.Face(sc.Msg.Face)" alt="" />
+                <text class="t-b" title="@sc.Msg.Uname">@sc.Msg.Uname</text>
+                <span>¥@sc.Msg.Price</span>
+              </div>
+              <text class="t-p">@sc.Msg.Text</text>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  }
   <div class="chat-list" @ref="_list" @onwheel="OnChatWheel" @onpointerdown="OnChatPointerDown">
     @foreach (var line in _lines.Value)
     {
       var m = line.Msg;
-      if (m.Kind == "superchat")
+      if (m.Kind == "superchat" && !TopMode)
       {
         <div class="sc" @key="line.Key">
           <div class="sc-head">
@@ -35,7 +67,7 @@
           <text class="t-p">@m.Text</text>
         </div>
       }
-      else
+      else if (m.Kind != "superchat")
       {
         <div class="chat-line" @key="line.Key">
           @if (!string.IsNullOrEmpty(m.Face))
@@ -118,6 +150,7 @@
     private const int MaxDraft = 20;
 
     private sealed record Line(string Key, LiveMsg Msg);
+    private sealed record TopSc(string Key, LiveMsg Msg, long ExpiresAt, long LifetimeMs);
     private static double ImgW(LiveEmote e, double limit) => Math.Round(limit * e.Width / Math.Max(1, Math.Max(e.Width, e.Height)), 2);
 
     private static double ImgH(LiveEmote e, double limit) => Math.Round(limit * e.Height / Math.Max(1, Math.Max(e.Width, e.Height)), 2);
@@ -135,6 +168,18 @@
     }
 
     private readonly State<List<Line>> _lines = new(new List<Line>());
+    // Super Chats are tracked on their own timeline, whether or not the top strip is
+    // currently in use, so switching display mode shows the still-active ones at once.
+    private readonly State<List<TopSc>> _topSc = new(new List<TopSc>());
+    private readonly State<HashSet<string>> _openSc = new(new HashSet<string>());
+    private readonly Dictionary<string, Element> _scClips = new();
+    private readonly Dictionary<string, int> _scGens = new();
+    private int _scGenSeq;
+    private int _scEpoch;
+    private bool _topMode;
+    private const int MaxTopSc = 100;
+    private const int ScExpandMs = 260;
+    private const int ScCollapseMs = 220;
     private string RoomViewerText
     {
         get
@@ -148,6 +193,8 @@
 
     private readonly List<Line> _pending = new();
     private readonly Ref<Element> _list = new();
+    private readonly Ref<Element> _scTopRef = new();
+    private ScrollController? _scTopScroll;
 
     private Timer? _timer;
     private SynchronizationContext? _sync;
@@ -169,6 +216,8 @@
     private bool _subscribed;
 
     private static bool _loggedIn => AppState.Auth.Value.LoggedIn;
+    private static bool TopMode => AppState.Settings.Value.Live.SuperChatDisplay == "top";
+    private static bool MotionOn => AppState.Settings.Value.Motion;
 
     protected override void OnMount()
     {
@@ -176,6 +225,8 @@
         _windowCtx = Ctx;
         _layoutRoot = Root;
         if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        _topMode = TopMode;
+        AppState.SettingsChanged += OnSettingsChanged;
         _roomId = RoomIdFromRoute();
         if (_roomId <= 0) return;
         Ctx.Route.Changed += OnRouteChanged;
@@ -192,6 +243,11 @@
         if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
         _layoutRoot = null;
         BindScroll(null);
+        _scTopScroll = null;
+        AppState.SettingsChanged -= OnSettingsChanged;
+        _scEpoch++;
+        _scGens.Clear();
+        _scClips.Clear();
         if (_subscribed)
         {
             AppServices.LiveMessage -= OnLiveMessage;
@@ -232,6 +288,12 @@
         if (prev > 0) AppServices.Bili.LiveStopChat(prev);
         lock (_pending) _pending.Clear();
         _lines.Value = new List<Line>();
+        _topMode = TopMode;
+        _topSc.Value = new List<TopSc>();
+        _openSc.Value = new HashSet<string>();
+        _scEpoch++;
+        _scGens.Clear();
+        _scClips.Clear();
         _followTail = true;
         _userScroll = false;
         _syncingTail = true;
@@ -243,6 +305,22 @@
     private void OnAuthChanged()
     {
         if (IsMounted) Invalidate();
+    }
+
+    private void OnSettingsChanged()
+    {
+        if (!IsMounted) return;
+        var top = TopMode;
+        if (top != _topMode)
+        {
+            _topMode = top;
+            // Drop any in-flight height transitions and expanded state from the other mode.
+            _scEpoch++;
+            _scGens.Clear();
+            _scClips.Clear();
+            if (_openSc.Value.Count > 0) _openSc.Value = new HashSet<string>();
+        }
+        Invalidate();
     }
 
     private void OnLiveMessage(LiveMsg msg)
@@ -293,12 +371,278 @@
             _syncingTail = true;
             _pinPending = true;
         }
+        SyncTopSc(batch);
+        UpdateScCountdown();
+    }
+
+    // The official strip expires with the Super Chat's own duration (seconds, capped at
+    // two hours). Keep a separate newest-first list with its own cap so the normal 240
+    // line chat history pruning never cuts an active Super Chat out of the strip.
+    private static long ScLifetimeMs(LiveMsg m)
+    {
+        var seconds = m.Time;
+        if (seconds <= 0)
+        {
+            var price = Math.Max(0, m.Price);
+            seconds = price >= 2000 ? 7200 : price >= 1000 ? 3600 : price >= 500 ? 1800
+                : price >= 100 ? 300 : price >= 50 ? 120 : price >= 30 ? 60 : price >= 2 ? 5 : 60;
+        }
+        return Math.Clamp(seconds, 1, 7200) * 1000;
+    }
+
+    private void SyncTopSc(List<Line>? batch)
+    {
+        var now = Environment.TickCount64;
+        var current = _topSc.Value;
+        List<TopSc>? items = null;
+        HashSet<string>? openNext = null;
+        var changed = false;
+        void Drop(string key)
+        {
+            _scGens.Remove(key);
+            if (_scClips.Remove(key, out var clip)) clip.SetStyleOverride("height", null);
+            var open = _openSc.Value;
+            if (open.Contains(key))
+            {
+                openNext ??= new HashSet<string>(open);
+                openNext.Remove(key);
+            }
+            changed = true;
+        }
+        if (current.Count > 0 && current.Exists(s => s.ExpiresAt <= now))
+        {
+            items = new List<TopSc>(current.Count);
+            foreach (var sc in current)
+            {
+                if (sc.ExpiresAt > now) items.Add(sc);
+                else Drop(sc.Key);
+            }
+        }
+        if (batch is not null)
+        {
+            foreach (var line in batch)
+            {
+                if (line.Msg.Kind != "superchat") continue;
+                items ??= new List<TopSc>(current);
+                if (items.Exists(s => s.Key == line.Key)) continue;
+                var lifetime = ScLifetimeMs(line.Msg);
+                items.Insert(0, new TopSc(line.Key, line.Msg, now + lifetime, lifetime));
+                changed = true;
+            }
+        }
+        if (items is not null && items.Count > MaxTopSc)
+        {
+            for (var i = MaxTopSc; i < items.Count; i++) Drop(items[i].Key);
+            items.RemoveRange(MaxTopSc, items.Count - MaxTopSc);
+        }
+        if (openNext is not null) _openSc.Value = openNext;
+        if (changed && items is not null) _topSc.Value = items;
+    }
+
+    // The capsule background is a fill that drains left to right over the SC's remaining
+    // strip lifetime (the same one that removes the capsule). Updated from the 150 ms tick
+    // through inline width overrides, so chat-list re-renders never restart a countdown.
+    private void UpdateScCountdown()
+    {
+        if (_scTopRef.Current is not { } box) return;
+        var items = _topSc.Value;
+        if (items.Count == 0) return;
+        var now = Environment.TickCount64;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var sc in items)
+        {
+            var item = FindScItem(box, sc.Key);
+            var fill = item is null ? null : FindDescendant(item, "sc-top-fill");
+            if (fill is null) continue;
+            var remain = Math.Clamp((sc.ExpiresAt - now) / (double)sc.LifetimeMs, 0, 1);
+            fill.SetStyleOverride("width", (remain * 100).ToString("0.##", inv) + "%");
+        }
+    }
+
+    private void ToggleSc(TopSc sc, PointerEvent e)
+    {
+        var item = FindAncestor(e.Target, "sc-top-item");
+        var clip = item is null ? null : FindDescendant(item, "sc-top-clip");
+        var oldHeight = clip?.BoundingRect.Height ?? 0;
+        var open = _openSc.Value;
+        var expanding = !open.Contains(sc.Key);
+        var next = new HashSet<string>(open);
+        if (expanding)
+        {
+            // Only one capsule is open at a time: fold the previous one closed and bring
+            // the newly opened one fully into view in the horizontal strip.
+            next.Clear();
+            next.Add(sc.Key);
+            foreach (var otherKey in open)
+            {
+                if (otherKey == sc.Key) continue;
+                var otherItem = FindScItem(_scTopRef.Current, otherKey);
+                var otherClip = otherItem is null ? null : FindDescendant(otherItem, "sc-top-clip");
+                var otherHeight = otherClip?.BoundingRect.Height ?? 0;
+                if (otherClip is not null) otherClip.SetStyleOverride("height", Px(otherHeight));
+                AnimateSc(otherKey, otherClip, otherHeight, false);
+            }
+        }
+        else
+        {
+            next.Remove(sc.Key);
+        }
+        // Freeze the current height before the template swaps the open class, otherwise
+        // the CSS auto height would snap the box before the transition starts.
+        if (clip is not null) clip.SetStyleOverride("height", Px(oldHeight));
+        _openSc.Value = next;
+        AnimateSc(sc.Key, clip, oldHeight, expanding);
+        if (expanding) RevealSc(sc.Key);
+    }
+
+    // The capsule widens with a 260 ms CSS transition; once it has settled, scroll the strip
+    // just enough to show the whole card (a card near the right edge used to stay clipped).
+    private void RevealSc(string key)
+    {
+        var root = Root;
+        if (!MotionOn || root?.Clock is null)
+        {
+            root?.RequestAfterLayout(() => ScrollScIntoView(key));
+            return;
+        }
+        var epoch = _scEpoch;
+        void Done()
+        {
+            if (!IsMounted || epoch != _scEpoch) return;
+            ScrollScIntoView(key);
+        }
+        _ = root.Clock.Schedule(TimeSpan.FromMilliseconds(ScExpandMs + 20), Done);
+    }
+
+    private void ScrollScIntoView(string key)
+    {
+        if (_scTopScroll is not { } ctl || _scTopRef.Current is not { } box) return;
+        var item = FindScItem(box, key);
+        if (item is null) return;
+        var boxRect = box.BoundingRect;
+        var rect = item.BoundingRect;
+        var left = rect.X - boxRect.X + ctl.OffsetX;
+        var right = left + rect.Width;
+        double target;
+        if (left < ctl.OffsetX + 10) target = left - 10;
+        else if (right > ctl.OffsetX + boxRect.Width - 10) target = right + 10 - boxRect.Width;
+        else return;
+        target = Math.Clamp(target, 0, ctl.MaxOffset.X);
+        if (Math.Abs(target - ctl.OffsetX) < 0.5) return;
+        ctl.JumpTo(target, ctl.OffsetY);
+    }
+
+    private static Element? FindScItem(Element? node, string key)
+    {
+        if (node is null) return null;
+        if (node.HasClass("sc-top-item") && node.GetAttribute("data-sc-key") == key) return node;
+        foreach (var child in node.ElementChildren)
+        {
+            var hit = FindScItem(child, key);
+            if (hit is not null) return hit;
+        }
+        return null;
+    }
+
+    private void AnimateSc(string key, Element? clip, double oldHeight, bool expanding)
+    {
+        var generation = ++_scGenSeq;
+        _scGens[key] = generation;
+        var epoch = _scEpoch;
+        if (clip is null)
+        {
+            if (!expanding) FinishSc(key);
+            return;
+        }
+        _scClips[key] = clip;
+        if (Root is not { } root)
+        {
+            EndSc(key, clip, expanding);
+            return;
+        }
+        root.RequestAfterLayout(() =>
+        {
+            if (!IsMounted || epoch != _scEpoch || generation != ScGeneration(key)) return;
+            var inner = FindDescendant(clip, "sc-top-body");
+            var targetHeight = expanding ? inner?.BoundingRect.Height ?? 0 : 0;
+            if (Math.Abs(targetHeight - oldHeight) < 0.5)
+            {
+                EndSc(key, clip, expanding);
+                return;
+            }
+            if (!MotionOn || root.Clock is not { } clock)
+            {
+                EndSc(key, clip, expanding);
+                return;
+            }
+            var started = clock.Now;
+            var duration = expanding ? ScExpandMs : ScCollapseMs;
+            const double frameMs = 15;
+            void Frame()
+            {
+                if (!IsMounted || epoch != _scEpoch || generation != ScGeneration(key)) return;
+                var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+                var raw = Math.Clamp(elapsed / duration, 0, 1);
+                var eased = 1 - Math.Pow(1 - raw, 3);
+                var h = oldHeight + (targetHeight - oldHeight) * eased;
+                if (raw >= 1)
+                {
+                    EndSc(key, clip, expanding);
+                    return;
+                }
+                clip.SetStyleOverride("height", Px(h));
+                _ = clock.Schedule(TimeSpan.FromMilliseconds(frameMs), Frame);
+            }
+            clip.SetStyleOverride("height", Px(oldHeight));
+            Frame();
+        });
+    }
+
+    private int ScGeneration(string key)
+        => _scGens.TryGetValue(key, out var generation) ? generation : 0;
+
+    private void EndSc(string key, Element clip, bool expanding)
+    {
+        clip.SetStyleOverride("height", expanding ? null : "0px");
+        _scGens.Remove(key);
+        _scClips.Remove(key);
+    }
+
+    private void FinishSc(string key)
+    {
+        _scGens.Remove(key);
+        _scClips.Remove(key);
+    }
+
+    private static string Px(double value)
+        => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px";
+
+    private static Element? FindAncestor(Element? node, string cls)
+    {
+        while (node is not null)
+        {
+            if (node.HasClass(cls)) return node;
+            node = node.Parent;
+        }
+        return null;
+    }
+
+    private static Element? FindDescendant(Element root, string cls)
+    {
+        foreach (var child in root.ElementChildren)
+        {
+            if (child.HasClass(cls)) return child;
+            var hit = FindDescendant(child, cls);
+            if (hit is not null) return hit;
+        }
+        return null;
     }
 
     private void OnLayoutCompleted(UIRoot root)
     {
         if (!IsMounted) return;
         BindScroll(_list.Current?.ScrollController);
+        _scTopScroll = _scTopRef.Current?.ScrollController;
         // Only batches ask for a pin. Pinning on every layout would stomp on a wheel
         // gesture before its ScrollEvent reached OnScrolled.
         if (_pinPending)
@@ -355,6 +699,26 @@
     }
 
     private void OnChatWheel(WheelEvent e) => _userScroll = true;
+
+    // 胶囊条只在横向溢出时接管滚轮：往下滚看右边的卡片（与竖向滚动方向一致），
+    // 到头后交还给弹幕列表。
+    private void OnScTopWheel(WheelEvent e)
+    {
+        var ctl = _scTopScroll;
+        if (ctl is null) return;
+        var max = ctl.MaxOffset.X;
+        if (max <= 0) return;
+        var dx = e.DeltaX;
+        var dy = e.DeltaY;
+        // 触控板横向手势 / shift+滚轮由框架原生处理。
+        if (Math.Abs(dx) >= Math.Abs(dy) && dx != 0) return;
+        if (dy == 0) return;
+        var target = Math.Clamp(ctl.OffsetX + dy, 0, max);
+        if (Math.Abs(target - ctl.OffsetX) < 0.1) return;
+        ctl.JumpTo(target, ctl.OffsetY);
+        e.PreventDefault();
+        e.StopPropagation();
+    }
 
     private void OnChatPointerDown(PointerEvent e) => _userScroll = true;
 

@@ -28,6 +28,11 @@
         ("web", "网页"), ("client", "客户端"),
     };
 
+    private static readonly (string Key, string Label)[] SuperChatDisplayModes =
+    {
+        ("top", "默认"), ("room", "直播间内显示"),
+    };
+
     private static readonly (string Key, string Label)[] ScrollAnimations =
     {
         ("spring", "原有弹簧"), ("chromium", "Chromium 平滑"), ("multiplatform", "多平台平滑"), ("off", "关闭（原生）"),
@@ -1289,6 +1294,26 @@
 {
   <div class="panel">
     <div class="section-head">
+      <div class="t-h2">醒目留言（SC）</div>
+      <div class="hint">选择醒目留言在直播间的展示方式</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">显示方式</text>
+        <span>默认：和 B 站官方一样在弹幕列表顶部显示，多个醒目留言以胶囊横向排列（可横向滚动），默认只显示价格，点击后展开详细信息；直播间内显示：在弹幕列表中显示完整内容，并在视频画面上弹出卡片</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          @foreach (var mode in SuperChatDisplayModes)
+          {
+            <AwAUI.UI.Button @key="mode.Key" class="@("btn-el" + (Settings.Live.SuperChatDisplay == mode.Key ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "superChatDisplay", mode.Key)))">@mode.Label</AwAUI.UI.Button>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="section-head">
       <div class="t-h2">天选福袋</div>
       <div class="hint">直播间天选时刻与天选福袋</div>
     </div>
@@ -1308,6 +1333,15 @@
       </div>
       <div class="control">
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Live.AutoJoinLottery ? " on" : ""))" @onclick="@(() => Save(Bool("live", "autoJoinLottery", !Settings.Live.AutoJoinLottery)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">只参加关注的主播的天选</text>
+        <span>开启“自动参与天选”后生效：只自动参与已关注主播的天选，未关注的主播不会自动参与，仍可手动参与</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Live.AutoJoinFollowedOnly ? " on" : ""))" @onclick="@(() => Save(Bool("live", "autoJoinFollowedOnly", !Settings.Live.AutoJoinFollowedOnly)))"></AwAUI.UI.Button>
       </div>
     </div>
   </div>

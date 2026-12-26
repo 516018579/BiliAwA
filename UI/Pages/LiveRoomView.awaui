@@ -140,17 +140,21 @@ else
     private long _qn = 10000;
     private bool _refreshing;
     private long _autoJoinTriedId;
+    private bool _scTopMode;
 
     private bool Rounded => AppState.Settings.Value.Player.RoundedCorners;
     private float PlayerRadius => Rounded ? 24f : 0f;
     private string TitleText => _room.Value?.Title ?? "直播间";
     private bool IsOffline => _room.Value is { LiveStatus: 0 };
+    private static bool ScTopMode => AppState.Settings.Value.Live.SuperChatDisplay == "top";
 
     protected override void OnMount()
     {
         base.OnMount();
         _windowCtx = Ctx;
         Ctx.Route.Changed += OnRouteChanged;
+        _scTopMode = ScTopMode;
+        AppState.SettingsChanged += OnSettingsChanged;
         var roomId = RoomIdFromRoute();
         if (roomId <= 0) return;
         _roomId = roomId;
@@ -171,6 +175,7 @@ else
     protected override void OnUnmount()
     {
         Ctx.Route.Changed -= OnRouteChanged;
+        AppState.SettingsChanged -= OnSettingsChanged;
         AppServices.LiveMessage -= OnLiveMessage;
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         _danmakuTimer?.Dispose();
@@ -202,6 +207,7 @@ else
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         LiveLotteryFilter.Clear(_roomId);
         _roomId = next;
+        _scTopMode = ScTopMode;
         _room.Value = null;
         _play.Value = null;
         _error.Value = "";
@@ -212,6 +218,7 @@ else
         ResetLottery();
         _loadJson = "";
         Ctx.Player.ClearPendingLoad();
+        Ctx.Player.ClearLiveSuperChat();
         Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
         _qn = RememberedQuality();
         lock (_danmakuMu)
@@ -648,6 +655,9 @@ else
             }
         }
         if (batch is null) return;
+        // In top-strip mode the chat panel owns the Super Chat display; the stage dock
+        // stays empty so the same message is not shown twice.
+        if (_scTopMode) return;
 
         var json = new System.Text.StringBuilder(batch.Length * 160 + 2);
         json.Append('[');
@@ -672,6 +682,16 @@ else
         }
         json.Append(']');
         Ctx.Player.PushLiveSuperChat(json.ToString());
+    }
+
+    private void OnSettingsChanged()
+    {
+        var top = ScTopMode;
+        if (top == _scTopMode) return;
+        _scTopMode = top;
+        lock (_danmakuMu) _superChatPending.Clear();
+        // Switching display mode drops any cards still pinned on the stage.
+        Ctx.Player.ClearLiveSuperChat();
     }
 
     // Only provider pictures already validated by the socket parser are sent to the player.
@@ -1044,13 +1064,56 @@ else
 
     private void MaybeAutoJoinLottery()
     {
-        if (!AppState.Settings.Value.Live.AutoJoinLottery) return;
+        if (!AutoJoinActive) return;
         if (_lottery.Value is not { } lot || _autoJoinTriedId == lot.Id) return;
         if (_lotteryJoined || _lotteryJoining || _lotteryBusy) return;
         if (LotteryExpired(lot) || lot.Awarded) return;
-        if (!AppState.Auth.Value.LoggedIn) return;
         // One silent attempt per lottery; a failure is toasted once and not retried every tick.
         _autoJoinTriedId = lot.Id;
+        if (AppState.Settings.Value.Live.AutoJoinFollowedOnly)
+        {
+            // The relation lookup is async; an unfollowed anchor falls back to the manual popup.
+            _ = AutoJoinLotteryIfFollowedAsync(lot);
+            return;
+        }
         _ = JoinLotteryAsync(lot, auto: true);
+    }
+
+    /// <summary>Auto-join restricted to followed anchors: check the room anchor's relation first;
+    /// an unfollowed (or unverifiable) anchor falls back to the normal manual participation popup.</summary>
+    private async Task AutoJoinLotteryIfFollowedAsync(LiveLottery lot)
+    {
+        var anchor = _room.Value?.Uid ?? 0;
+        var follows = false;
+        try
+        {
+            follows = anchor > 0 && await AppServices.Bili.IsFollowing(anchor);
+        }
+        catch
+        {
+            // A failed relation read must never bypass the followed-anchors-only restriction.
+        }
+        if (!IsMounted || _lottery.Value?.Id != lot.Id) return;
+        if (!AutoJoinActive || (AppState.Settings.Value.Live.AutoJoinFollowedOnly && !follows))
+        {
+            OfferManualLottery(lot);
+            return;
+        }
+        if (_lotteryJoined || _lotteryJoining || _lotteryBusy) return;
+        if (LotteryExpired(lot) || lot.Awarded) return;
+        _ = JoinLotteryAsync(lot, auto: true);
+    }
+
+    /// <summary>Shows the ordinary participation popup when auto-join does not apply to this
+    /// lottery, so an unfollowed anchor's lottery can still be joined by hand.</summary>
+    private void OfferManualLottery(LiveLottery lot)
+    {
+        if (!IsMounted || _lottery.Value is not { } current || current.Id != lot.Id) return;
+        if (_lotteryJoined || _lotteryJoining || _lotteryBusy) return;
+        if (LotteryExpired(current) || current.Ended || current.Awarded) return;
+        if (_lotteryOpen) return;
+        _lotteryOpen = true;
+        PushLotteryToPlayer(current, open: true, joined: _lotteryJoined, busy: _lotteryBusy);
+        Invalidate();
     }
 }

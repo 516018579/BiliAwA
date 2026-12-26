@@ -106,6 +106,10 @@ public sealed class PlayerChannel
     public void PushLiveSuperChat(string superChatJson) =>
         Host?.Send($"{{\"type\":\"cmd\",\"name\":\"live-superchat\",\"value\":{superChatJson}}}");
 
+    /// <summary>Removes every Super Chat card still pinned on the stage.</summary>
+    public void ClearLiveSuperChat() =>
+        Host?.Send("{\"type\":\"cmd\",\"name\":\"live-superchat-clear\"}");
+
     /// <summary>
     /// Hands the current 天选福袋 state (or {"active":false}) to the player page. The latest
     /// envelope is remembered so a page that is still booting or reloads still receives it.

@@ -2365,7 +2365,7 @@
       if (!state.loaded || video.paused || state.buffering === false) return;
       if (state.recoveries >= 2) { fail('网络连接不稳定，请重试'); return; }
       state.recoveries += 1;
-      toast('连接中断，正在重试…');
+      if (!state.isLive) toast('连接中断，正在重试…');
       retry();
     }, 9000);
   }
@@ -2883,6 +2883,7 @@
         else if (value && typeof value === 'object') Danmaku.pushLive(value);
         break;
       case 'live-superchat': LiveSuperChat.push(value); break;
+      case 'live-superchat-clear': LiveSuperChat.clear(); break;
       case 'live-lottery': LiveLottery.set(value); break;
       // Panels belong to the player surface; a press anywhere in the host shell dismisses them.
       case 'dismiss-popovers': closePops(); return;
@@ -3176,8 +3177,32 @@
     }
   }
 
+  /* A live room heals itself: the address is re-resolved and retried on fixed timers.
+     A failure must not cover the stage with the error dialog or send a toast to the
+     native page. Report it only in the unobtrusive buffering line (spinner + text)
+     and keep the automatic recovery loop running. */
+  function failLive(msg) {
+    state.error = msg;
+    state.quietLoad = false;
+    cancelSeekWait();
+    dismissBoot();
+    clearStallWatchdog();
+    el.errorOverlay.hidden = true;
+    el.errorMsg.textContent = msg;
+    state.buffering = true;
+    el.loadingText.textContent = msg;
+    el.loading.hidden = false;
+    el.loading.classList.remove('seek-loading');
+    SpeedMeter.sync();
+    showCenterPlay(false);
+    if (!state.liveRefreshPending && !state.liveRetryTimer) scheduleLiveRefresh(LIVE_AUTO_RETRY_MS);
+    wake();
+    if (DEBUG) log('live error', msg);
+  }
+
   function fail(message) {
     var msg = message || '播放失败';
+    if (state.isLive) { failLive(msg); return; }
     state.error = msg;
     if (state.quietLoad) {
       try { video.removeAttribute('poster'); } catch (e) { /* noop */ }
