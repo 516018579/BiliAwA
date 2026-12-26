@@ -130,6 +130,7 @@ public static class DetachedWindows
     /// </summary>
     public static bool OpenLiveInNewWindow(long roomId)
     {
+        if (UiThread.Defer(() => OpenLiveInNewWindow(roomId))) return true;
         if (roomId <= 0) return false;
         var manager = Application.Current?.WindowManager;
         if (manager is null || !manager.SupportsMultipleWindows) return false;

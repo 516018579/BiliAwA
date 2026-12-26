@@ -84,6 +84,7 @@ public sealed class RouteScope
 
     public void Navigate(string to)
     {
+        if (UiThread.Defer(() => Navigate(to))) return;
         var next = Prepare(to);
         // In multi-window mode a video/live click in the main window opens (or focuses) the
         // detached player window instead of replacing the main window's page.
@@ -104,12 +105,14 @@ public sealed class RouteScope
 
     public void Replace(string to)
     {
+        if (UiThread.Defer(() => Replace(to))) return;
         Current.Value = Prepare(to);
         Changed?.Invoke();
     }
 
     public void Back()
     {
+        if (UiThread.Defer(Back)) return;
         if (_stack.Count == 0)
         {
             if (IsPopup) return;

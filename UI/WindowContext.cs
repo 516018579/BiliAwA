@@ -51,5 +51,9 @@ public sealed class WindowRoot : Component
 {
     public WindowContext Context { get; set; } = WindowContext.Main;
 
-    protected override Node Build() => Provide(Context, new Shell());
+    protected override Node Build()
+    {
+        UiThread.Capture();
+        return Provide(Context, new Shell());
+    }
 }
