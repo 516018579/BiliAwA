@@ -104,7 +104,7 @@
       },
       subtitle: {
         enabled: false, lan: '', bilingual: false, secondLan: '', fontScale: 100, opacity: 87,
-        color: '16777215', shadow: 0, position: 'bottom-center', scale: true, fade: false,
+        color: '16777215', shadow: 0, position: 'bottom-center', scale: true, bold: false, fade: false,
       },
     };
   }
@@ -204,7 +204,7 @@
     ccEmpty: $('cc-empty'), ccBilingual: $('cc-bilingual'), ccSecond: $('cc-second'), ccSecondList: $('cc-second-list'),
     ccAdvanced: $('cc-advanced'), ccMore: $('cc-more'), ccMoreLabel: $('cc-more-label'),
     ccMain: $('cc-main'), ccSizes: $('cc-sizes'), ccColors: $('cc-colors'), ccShadows: $('cc-shadows'),
-    ccPositions: $('cc-positions'), ccScale: $('cc-scale'), ccFade: $('cc-fade'), ccReset: $('cc-reset'),
+    ccPositions: $('cc-positions'), ccScale: $('cc-scale'), ccBold: $('cc-bold'), ccFade: $('cc-fade'), ccReset: $('cc-reset'),
     ccOpacity: $('cc-opacity'), ccOpacityVal: $('cc-opacity-val'),
   };
 
@@ -416,11 +416,37 @@
     function arm(card, lifetime) {
       timers.set(card, setTimeout(function () { retire(card); }, lifetime));
     }
+    // Official Super Chat colors: light header, coloured body, price pill. The socket's
+    // API colors (forwarded by the app) win; otherwise fall back to the CNY tier table.
+    function hexOr(raw, fallback) {
+      return typeof raw === 'string' && /^#[0-9a-f]{3,8}$/i.test(raw.trim()) ? raw.trim() : fallback;
+    }
+    function scColors(m, price) {
+      var tier = price <= 30 ? ['#edf5ff', '#2a60b2', '#7497cd', '#2a60b2']
+        : price <= 50 ? ['#dbfffd', '#427d9e', '#7da4bd', '#427d9e']
+        : price <= 100 ? ['#fff1c5', '#e2b52b', '#e2b52b', '#9a7500']
+        : price <= 500 ? ['#ffead2', '#e09443', '#e09443', '#9a5a10']
+        : price <= 1000 ? ['#ffe7e4', '#e54d4d', '#e54d4d', '#a32020']
+        : ['#ffd8d8', '#ab1a32', '#ab1a32', '#8a1026'];
+      return {
+        head: hexOr(m.bgHead, tier[0]),
+        body: hexOr(m.bgBody, tier[1]),
+        price: hexOr(m.bgPrice, tier[2]),
+        ink: tier[3],
+        text: hexOr(m.textColor, '#ffffff')
+      };
+    }
     function makeCard(m, lifetime) {
       var card = document.createElement('article');
       var price = Math.max(0, Math.floor(num(m.price, 0)));
-      card.className = 'live-sc-card' + (price >= 100 ? ' high' : '');
+      card.className = 'live-sc-card';
       card.style.setProperty('--sc-duration', lifetime + 'ms');
+      var colors = scColors(m, price);
+      card.style.setProperty('--sc-head', colors.head);
+      card.style.setProperty('--sc-body', colors.body);
+      card.style.setProperty('--sc-price', colors.price);
+      card.style.setProperty('--sc-ink', colors.ink);
+      card.style.setProperty('--sc-text', colors.text);
 
       var head = document.createElement('div');
       head.className = 'live-sc-head';
@@ -1492,6 +1518,7 @@
       el.subtitleLayer.style.setProperty('--sub-scale', String(scale));
       el.subtitleLayer.style.setProperty('--sub-bg-opacity', String(opacity));
       el.subtitleLayer.style.setProperty('--sub-color', colorHex(s.color));
+      el.subtitleLayer.style.setProperty('--sub-weight', s.bold ? '700' : '400');
       el.subtitleLayer.setAttribute('data-shadow', String(Math.round(clamp(num(s.shadow, 0), 0, 3))));
       el.subtitleLayer.setAttribute('data-position', validPosition(s.position));
       el.subtitleLayer.setAttribute('data-fade', s.fade ? '1' : '0');
@@ -1593,6 +1620,7 @@
       markGroup(el.ccShadows, 'data-shadow', String(Math.round(clamp(num(s.shadow, 0), 0, 3))));
       markGroup(el.ccPositions, 'data-position', validPosition(s.position));
       if (el.ccScale) el.ccScale.setAttribute('aria-checked', String(s.scale !== false));
+      if (el.ccBold) el.ccBold.setAttribute('aria-checked', String(!!s.bold));
       if (el.ccFade) el.ccFade.setAttribute('aria-checked', String(!!s.fade));
 
       var op = Math.round(clamp(num(s.opacity, 87), 10, 100));
@@ -1695,6 +1723,7 @@
             shadow: Math.round(clamp(num(s.shadow, 0), 0, 3)),
             position: validPosition(s.position),
             scale: s.scale !== false,
+            bold: !!s.bold,
             fade: !!s.fade,
           },
         });
@@ -1718,6 +1747,7 @@
       s.shadow = 0;
       s.position = 'bottom-center';
       s.scale = true;
+      s.bold = false;
       s.fade = false;
       queueSettings();
       refresh();
@@ -3008,6 +3038,7 @@
       if (typeof sb.position === 'string' && /^(top|bottom)-(left|center|right)$/.test(sb.position))
         st.subtitle.position = sb.position;
       if (sb.scale !== undefined) st.subtitle.scale = !!sb.scale;
+      if (sb.bold !== undefined) st.subtitle.bold = !!sb.bold;
       if (sb.fade !== undefined) st.subtitle.fade = !!sb.fade;
     }
 
@@ -5510,6 +5541,10 @@
     if (el.ccScale) el.ccScale.addEventListener('click', function (e) {
       e.stopPropagation();
       Subtitles.setStyle('scale', state.settings.subtitle.scale === false);
+    });
+    if (el.ccBold) el.ccBold.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Subtitles.setStyle('bold', !state.settings.subtitle.bold);
     });
     if (el.ccFade) el.ccFade.addEventListener('click', function (e) {
       e.stopPropagation();

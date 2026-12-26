@@ -673,6 +673,14 @@ else
                 .Append(m.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(",\"duration\":")
                 .Append(m.Time.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(",\"bgHead\":")
+                .Append(JsonText.Quote(m.ScHeadColor))
+                .Append(",\"bgBody\":")
+                .Append(JsonText.Quote(m.ScBodyColor))
+                .Append(",\"bgPrice\":")
+                .Append(JsonText.Quote(m.ScPriceColor))
+                .Append(",\"textColor\":")
+                .Append(JsonText.Quote(m.ScTextColor))
                 .Append(",\"face\":");
             if (IsPicture(m.Face))
                 json.Append(JsonText.Quote(AppServices.Media.Image(m.Face!)));

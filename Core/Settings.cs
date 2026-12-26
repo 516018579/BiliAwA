@@ -81,6 +81,8 @@ public sealed class SubtitleSettings
     public string Position { get; set; } = "bottom-center";
     /// <summary>等比缩放：字号随画面高度缩放。</summary>
     public bool Scale { get; set; } = true;
+    /// <summary>粗体字幕：关闭为常规字重，开启为粗体。</summary>
+    public bool Bold { get; set; }
     /// <summary>淡入淡出。</summary>
     public bool Fade { get; set; }
 }

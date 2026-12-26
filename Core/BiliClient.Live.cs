@@ -1000,6 +1000,10 @@ public partial class BiliClient
                     Text = d.Value.Str("message"),
                     Price = d.Value.Long("price"),
                     Time = SuperChatDuration(d.Value),
+                    ScHeadColor = d.Value.Str("background_color"),
+                    ScBodyColor = d.Value.Str("background_bottom_color"),
+                    ScPriceColor = d.Value.Str("background_price_color"),
+                    ScTextColor = d.Value.Str("message_font_color"),
                 });
                 break;
             }

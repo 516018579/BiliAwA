@@ -8,15 +8,24 @@
             <div class="vw-main" @onscroll="OnVideoMainScroll">
                 <div class="vw-stage">
                     @* The host is mounted immediately so WebKit's process and the surface exist before
-                       the stream resolves; the overlay covers the idle player until then. *@
+                       the stream resolves; the overlay covers the idle player until then. A locked
+                       充电专属视频 does not mount it at all: the native WebView paints above the
+                       shell and would cover the notice with its own boot veil forever. *@
                     <div class="@(Rounded ? "player" : "player flat-corners")">
-                        <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
-                        @if (_error.Value is { Length: > 0 } err)
+                        @if (_detail.Value is { IsUpowerExclusive: true, IsUpowerPlay: false })
                         {
-                            <div class="player-loading">
-                                <text class="t-b">视频加载失败</text>
-                                <text class="muted">@err</text>
-                            </div>
+                            <VideoChargeNotice Detail="@_detail.Value" />
+                        }
+                        else
+                        {
+                            <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
+                            @if (_error.Value is { Length: > 0 } err)
+                            {
+                                <div class="player-loading">
+                                    <text class="t-b">视频加载失败</text>
+                                    <text class="muted">@err</text>
+                                </div>
+                            }
                         }
                     </div>
                 </div>
@@ -118,13 +127,20 @@ else
     <div class="page video-page">
         <div class="video-main">
             <div class="@(Rounded ? "player" : "player flat-corners")">
-                <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
-                @if (_error.Value is { Length: > 0 } err)
+                @if (_detail.Value is { IsUpowerExclusive: true, IsUpowerPlay: false })
                 {
-                    <div class="player-loading">
-                        <text class="t-b">视频加载失败</text>
-                        <text class="muted">@err</text>
-                    </div>
+                    <VideoChargeNotice Detail="@_detail.Value" />
+                }
+                else
+                {
+                    <PlayerHost Message="@OnPlayerMessage" SideRail="@true" CornerRadius="@PlayerRadius" />
+                    @if (_error.Value is { Length: > 0 } err)
+                    {
+                        <div class="player-loading">
+                            <text class="t-b">视频加载失败</text>
+                            <text class="muted">@err</text>
+                        </div>
+                    }
                 }
             </div>
 
@@ -402,6 +418,15 @@ else
             }
             if (!Current()) return;
             _seekTo = seek;
+            // An exclusive charging video has no playable stream until the
+            // account unlocks it: show the charge card instead of calling Play
+            // (which would surface a misleading load error).
+            if (d.IsUpowerExclusive && !d.IsUpowerPlay)
+            {
+                _playing.Value = false;
+                _ = LoadCommentsAsync(1, ct);
+                return;
+            }
             BeginPlay(view, bvid, d.Cid, qn, seek, ct);
             // Comments are keyed by aid, which only exists after the detail call returns.
             _ = LoadCommentsAsync(1, ct);
@@ -634,6 +659,7 @@ else
     /// <summary>Starts resolving the stream that the current fields describe, superseding any older request.</summary>
     private void BeginPlay(int view, string bvid, long cid, long qn, double seekTo, CancellationToken ct)
     {
+        if (_detail.Value is { IsUpowerExclusive: true, IsUpowerPlay: false }) return;
         if (view != _viewGeneration || ct.IsCancellationRequested) return;
         var key = $"{bvid}:{cid}:{qn}";
         if (key == _loadedKey) return;

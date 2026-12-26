@@ -2875,6 +2875,139 @@ div.fav-folder-dialog .fav-picker-actions {
   background: var(--panel-2);
 }
 
+/* ---------- exclusive 充电 video notice (player overlay) ------------------- */
+.player-loading.charge-veil {
+  /* Own overlay above the player host's entry gate: the stream never starts for a
+     locked 充电 video, so the native page keeps its loading veil forever. */
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  padding: 14px;
+  gap: 0;
+  color: #f4f5f9;
+  background:
+    radial-gradient(120% 120% at 18% 0%, rgba(251, 114, 153, 0.18), transparent 58%),
+    radial-gradient(90% 100% at 100% 100%, rgba(122, 162, 255, 0.16), transparent 60%),
+    #0d0e14;
+}
+.charge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  max-width: min(540px, 88%);
+  padding: 18px 26px 16px;
+  border-radius: 22px;
+  background: rgba(22, 24, 34, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  text-align: center;
+}
+.charge-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 11px 3px 9px;
+  border-radius: 99px;
+  background: rgba(251, 114, 153, 0.16);
+  color: #ff9dbb;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.4px;
+}
+.charge-head {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #fff;
+}
+.charge-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 14px;
+  border-radius: 12px;
+  background: rgba(251, 114, 153, 0.14);
+  color: #ffd0de;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.charge-price text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.charge-price-plain {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #d2d5df;
+}
+.charge-owner {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #a9adba;
+}
+.charge-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 9px 22px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: 0 8px 22px rgba(251, 114, 153, 0.32);
+  transition: transform 0.18s var(--ease), filter 0.18s var(--ease);
+}
+.charge-go:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.charge-go:active {
+  transform: scale(0.97);
+}
+.charge-note {
+  max-width: 340px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(244, 245, 249, 0.5);
+}
+@media (max-width: 1100px) {
+  .charge-card {
+    gap: 5px;
+    padding: 11px 18px 10px;
+    border-radius: 16px;
+  }
+  .charge-head {
+    font-size: 16px;
+  }
+  .charge-price {
+    padding: 3px 10px;
+    font-size: 13px;
+  }
+  .charge-go {
+    margin-top: 2px;
+    padding: 6px 16px;
+    font-size: 13px;
+  }
+  .charge-owner,
+  .charge-note,
+  .charge-price-plain {
+    font-size: 11.5px;
+  }
+}
+
 /* Live rooms only show the loading ring and caption, not an opaque panel over the stage. */
 .live-main > .player.player-loading {
   background: transparent;
@@ -3425,9 +3558,11 @@ div.fav-folder-dialog .fav-picker-actions {
 
 .sc {
   border-radius: 12px;
-  padding: 9px 11px;
-  background: linear-gradient(150deg, var(--accent-a16), transparent 70%);
+  padding: 0;
+  overflow: hidden;
+  background: var(--sc-body, #2a60b2);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 18px -14px rgba(0, 0, 0, 0.6);
   animation: popIn 0.35s var(--ease-spring) both;
 }
 
@@ -3435,8 +3570,10 @@ div.fav-folder-dialog .fav-picker-actions {
   display: flex;
   align-items: center;
   gap: 7px;
+  padding: 7px 11px;
   font-size: 13.5px;
-  color: var(--text-2);
+  color: var(--sc-ink, #2a60b2);
+  background: var(--sc-head, #edf5ff);
 }
 
 .sc-head img {
@@ -3447,30 +3584,44 @@ div.fav-folder-dialog .fav-picker-actions {
 }
 
 .sc-head .t-b {
-  color: var(--accent);
+  color: var(--sc-ink, #2a60b2);
   font-size: 14px;
+  font-weight: 600;
 }
 
 .sc-head span {
   margin-left: auto;
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--sc-price, #7497cd);
+  color: #fff;
+  font-size: 12.5px;
   font-weight: 700;
-  color: var(--accent);
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
 .sc .t-p {
-  margin: 6px 0 0;
+  margin: 0;
+  padding: 8px 11px 10px;
   font-size: 13.5px;
   line-height: 1.55;
-  color: var(--text);
+  color: var(--sc-text, #fff);
   word-break: break-word;
 }
 
 /* 超管警告：同样的醒目留言卡片，但用红色强调。 */
 .sc.sc-warning {
+  padding: 9px 11px;
   background: linear-gradient(150deg, rgba(255, 64, 82, 0.32), rgba(255, 64, 82, 0.08) 72%);
   border-color: rgba(255, 88, 100, 0.66);
   box-shadow: 0 0 0 1px rgba(255, 88, 100, 0.16), 0 10px 24px -14px rgba(255, 50, 64, 0.75);
+}
+
+.sc.sc-warning .sc-head {
+  padding: 0;
+  background: transparent;
 }
 
 .sc-warning .sc-head {
@@ -3483,6 +3634,8 @@ div.fav-folder-dialog .fav-picker-actions {
 }
 
 .sc-warning .t-p {
+  margin: 6px 0 0;
+  padding: 0;
   color: #ffe6e8;
 }
 
@@ -3499,7 +3652,12 @@ div.fav-folder-dialog .fav-picker-actions {
   color: #7a1220;
 }
 
-/* 弹幕列表顶部的醒目留言：默认只露出价格，多个按胶囊一排横向滚动，点击后由组件逐帧展开详情。 */
+/* 弹幕列表顶部的醒目留言：默认只露出价格，多个按胶囊一排横向滚动，点击后在胶囊下方浮出详情卡片。 */
+.sc-top-wrap {
+  position: relative;
+  flex: none;
+}
+
 .sc-top {
   flex: none;
   display: flex;
@@ -3522,22 +3680,22 @@ div.fav-folder-dialog .fav-picker-actions {
   flex: 0 0 auto;
   width: 108px;
   border-radius: 15px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: linear-gradient(150deg, var(--accent-a16), transparent 72%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--sc-body, #2a60b2);
+  box-shadow: 0 5px 14px -10px rgba(0, 0, 0, 0.7);
   overflow: hidden;
 }
 
 .sc-top-item.anim {
-  transition: width 0.26s var(--ease), border-radius 0.26s var(--ease);
-}
-
-.theme-light .sc-top-item {
-  border-color: rgba(0, 0, 0, 0.07);
+  transition: border-color 0.2s var(--ease);
 }
 
 .sc-top-item.open {
-  width: min(288px, 100%);
-  border-radius: 12px;
+  border-color: rgba(255, 255, 255, 0.82);
+}
+
+.theme-light .sc-top-item.open {
+  border-color: rgba(255, 255, 255, 0.82);
 }
 
 .sc-top-head {
@@ -3551,7 +3709,7 @@ div.fav-folder-dialog .fav-picker-actions {
   padding: 0 10px;
   border-radius: 15px;
   overflow: hidden;
-  color: var(--accent);
+  color: #fff;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
@@ -3564,7 +3722,7 @@ div.fav-folder-dialog .fav-picker-actions {
   top: 0;
   bottom: 0;
   width: 100%;
-  background: linear-gradient(90deg, var(--accent-a30), var(--accent-a12));
+  background: rgba(255, 255, 255, 0.22);
   pointer-events: none;
 }
 
@@ -3572,19 +3730,8 @@ div.fav-folder-dialog .fav-picker-actions {
   transition: width 0.15s linear;
 }
 
-.sc-top-item.open .sc-top-head {
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 0 12px;
-  border-radius: 11px;
-}
-
-.sc-top-item.open .sc-top-chev {
-  margin-left: auto;
-}
-
 .sc-top-head:hover {
-  background: var(--accent-a8);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .sc-top-face {
@@ -3605,7 +3752,7 @@ div.fav-folder-dialog .fav-picker-actions {
 .sc-top-chev {
   position: relative;
   display: inline-flex;
-  color: var(--accent);
+  color: rgba(255, 255, 255, 0.88);
   opacity: 0.85;
 }
 
@@ -3617,42 +3764,79 @@ div.fav-folder-dialog .fav-picker-actions {
   transform: rotate(180deg);
 }
 
-.sc-top-clip {
-  height: 0;
+/* 详情卡片悬浮在胶囊条下方、盖在弹幕列表上：胶囊不扩宽，列表也不被挤动。 */
+.sc-pop {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: calc(100% - 2px);
+  z-index: 30;
+  padding: 0;
   overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--sc-body, #2a60b2);
+  box-shadow: var(--shadow-sm), 0 10px 24px -16px rgba(0, 0, 0, 0.7);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
+  transform-origin: top center;
+  pointer-events: none;
 }
 
-.sc-top-item.open .sc-top-clip {
-  height: auto;
+.sc-pop.anim {
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease), visibility 0s linear 0.18s;
 }
 
-/* 固定详情宽度：胶囊横向展开时正文不随宽度逐帧重排，高度过渡稳定。 */
-.sc-top-body {
-  width: 288px;
-  min-width: 0;
-  padding: 1px 12px 10px;
+.sc-pop.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
-.sc-top-body .sc-head img {
+.sc-pop.open.anim {
+  animation: scPopIn 0.2s var(--ease) both;
+}
+
+@keyframes scPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sc-pop .sc-head img {
   flex: none;
 }
 
-.sc-top-body .sc-head .t-b {
+.sc-pop .sc-head {
+  padding: 8px 12px;
+}
+
+.sc-pop .sc-head .t-b {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sc-top-body .sc-head span {
+.sc-pop .sc-head span {
   flex: none;
 }
 
-.sc-top-body .t-p {
-  margin: 6px 0 0;
+.sc-pop .t-p {
+  display: block;
+  margin: 0;
+  padding: 9px 12px 11px;
   font-size: 13.5px;
   line-height: 1.55;
-  color: var(--text);
+  color: var(--sc-text, #fff);
   white-space: pre-wrap;
   word-break: break-word;
 }

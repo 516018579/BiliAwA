@@ -255,7 +255,7 @@ body {
   background: rgba(0, 0, 0, var(--sub-bg-opacity, 0.87));
   color: var(--sub-color, #fff);
   font-size: calc(var(--sub-base, 24px) * var(--sub-scale, 1));
-  font-weight: 600;
+  font-weight: var(--sub-weight, 400);
   line-height: 1.5;
   letter-spacing: 0.01em;
   white-space: pre-wrap;
@@ -287,7 +287,7 @@ body {
 .sub-secondary {
   padding: 1px 10px 2px;
   font-size: calc(var(--sub-base, 24px) * var(--sub-scale, 1) * 0.78);
-  font-weight: 500;
+  font-weight: var(--sub-weight, 400);
 }
 
 .live-badge {
@@ -397,25 +397,18 @@ body {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 7px 9px 8px;
+  gap: 0;
+  padding: 0;
   border-radius: 10px;
-  border: 1px solid rgba(255, 188, 166, 0.3);
-  background: linear-gradient(135deg, rgba(38, 25, 44, 0.92), rgba(45, 24, 36, 0.9) 55%, rgba(25, 18, 30, 0.93));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--sc-body, #2a60b2);
   box-shadow: 0 7px 18px -10px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  color: #fff;
-  -webkit-backdrop-filter: blur(8px) saturate(125%);
-  backdrop-filter: blur(8px) saturate(125%);
+  color: var(--sc-text, #fff);
   animation: live-sc-in 240ms var(--ease) both;
 }
 
-.live-sc-card.high {
-  border-color: rgba(255, 208, 128, 0.48);
-  background: linear-gradient(135deg, rgba(54, 31, 33, 0.93), rgba(66, 35, 29, 0.9) 55%, rgba(29, 22, 28, 0.94));
-}
-
-/* The tinted background drains from left to right with the same clock as the
-   expiry timer; the hairline at the bottom keeps the remaining share legible. */
+/* A translucent white veil drains from left to right with the same clock as the
+   expiry timer; the brighter hairline at the bottom keeps the remaining share legible. */
 .live-sc-card::before,
 .live-sc-card::after {
   content: '';
@@ -430,23 +423,15 @@ body {
 .live-sc-card::before {
   top: 0;
   bottom: 0;
-  z-index: 0;
-  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.38), rgba(255, 145, 112, 0.22));
+  z-index: 3;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05));
 }
 
 .live-sc-card::after {
   bottom: 0;
   height: 2px;
-  z-index: 2;
-  background: linear-gradient(90deg, var(--accent-hi), #ffc08a);
-}
-
-.live-sc-card.high::before {
-  background: linear-gradient(90deg, rgba(255, 208, 128, 0.34), rgba(255, 170, 92, 0.14));
-}
-
-.live-sc-card.high::after {
-  background: linear-gradient(90deg, #ffe08f, #ffb45f);
+  z-index: 4;
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .live-sc-card > * {
@@ -469,6 +454,9 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 6px 9px 5px;
+  background: var(--sc-head, #edf5ff);
+  color: var(--sc-ink, #2a60b2);
   line-height: 16px;
 }
 
@@ -489,7 +477,7 @@ body {
   text-overflow: ellipsis;
   font-size: 12.5px;
   font-weight: 600;
-  color: rgba(255, 244, 240, 0.96);
+  color: var(--sc-ink, #2a60b2);
 }
 
 .live-sc-price {
@@ -500,21 +488,17 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.015em;
-  color: #fff6da;
-  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.75), rgba(255, 146, 92, 0.72));
-}
-
-.live-sc-card.high .live-sc-price {
-  color: #44260e;
-  background: linear-gradient(135deg, #ffe08f, #ffb45f);
+  color: #fff;
+  background: var(--sc-price, #7497cd);
 }
 
 .live-sc-text {
   margin: 0;
+  padding: 6px 9px 8px;
   font-size: 13.5px;
   line-height: 1.5;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.95);
+  color: var(--sc-text, #fff);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;

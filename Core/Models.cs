@@ -119,6 +119,24 @@ public sealed class VideoDetail
     public List<string> Tags { get; set; } = new();
     /// <summary>UGC collection (合集) this video belongs to, when the detail API provides one.</summary>
     public VideoCollection? Collection { get; set; }
+    /// <summary>True for an exclusive 充电 (upower) video.</summary>
+    public bool IsUpowerExclusive { get; set; }
+    /// <summary>True when the signed-in account has already unlocked the exclusive video.</summary>
+    public bool IsUpowerPlay { get; set; }
+    /// <summary>Paywall card details for an exclusive video the account cannot watch yet.</summary>
+    public VideoChargeInfo? Charge { get; set; }
+}
+
+/// <summary>The elec/show card shown when an exclusive charging video is locked.</summary>
+public sealed class VideoChargeInfo
+{
+    /// <summary>Full sentence from the API, e.g. 该视频为「晚夏小梦包月会员」专属视频.</summary>
+    public string Title { get; set; } = "";
+    /// <summary>The price/tier hint, e.g. 开通「18元档包月充电」即可观看.</summary>
+    public string SubTitle { get; set; } = "";
+    public string ButtonText { get; set; } = "去开通";
+    public string PaywallUrl { get; set; } = "";
+    public string Intro { get; set; } = "";
 }
 
 /// <summary>The signed-in account's actions on one archive. It is unrelated to
@@ -730,6 +748,11 @@ public sealed class LiveMsg
     public bool IsVip { get; set; }
     public long Price { get; set; }
     public long Time { get; set; }
+    /// <summary>Official Super Chat colors (SUPER_CHAT_MESSAGE); empty = derive from the price tier.</summary>
+    public string ScHeadColor { get; set; } = "";
+    public string ScBodyColor { get; set; } = "";
+    public string ScPriceColor { get; set; } = "";
+    public string ScTextColor { get; set; } = "";
     public long Online { get; set; }
     /// <summary>Set for lottery-start / lottery-end / lottery-award frames.</summary>
     public LiveLottery? Lottery { get; set; }

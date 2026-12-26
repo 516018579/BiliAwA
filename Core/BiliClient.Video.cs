@@ -245,6 +245,8 @@ public partial class BiliClient
             Desc = data.Str("desc"),
             Cover = J.AbsUrl(data.Str("pic")),
             Pubdate = data.Long("pubdate"),
+            IsUpowerExclusive = data.Bool("is_upower_exclusive"),
+            IsUpowerPlay = data.Bool("is_upower_play"),
             Owner = new Owner
             {
                 Mid = data.Prop("owner").Long("mid"),
@@ -330,7 +332,51 @@ public partial class BiliClient
             }
             if (sb.Length > 0) detail.Desc = sb.ToString();
         }
+        // Exclusive 充电 videos carry no playable stream until the account unlocks
+        // them; the paywall card (price tier + UP's package name) only comes from
+        // elec/show, so ask for it just in this case (other videos answer 62001).
+        if (detail.IsUpowerExclusive && !detail.IsUpowerPlay)
+        {
+            detail.Charge = await LoadChargeInfoAsync(detail, ct).ConfigureAwait(false);
+        }
         return detail;
+    }
+
+    private async Task<VideoChargeInfo?> LoadChargeInfoAsync(VideoDetail detail, CancellationToken ct)
+    {
+        try
+        {
+            var data = await GetAsync("https://api.bilibili.com/x/web-interface/elec/show",
+                new Dictionary<string, string>
+                {
+                    ["mid"] = detail.Owner.Mid.ToString(),
+                    ["bvid"] = detail.Bvid,
+                },
+                $"https://www.bilibili.com/video/{detail.Bvid}/", ct).ConfigureAwait(false);
+            if (data.Prop("show_info").Prop("high_level") is not { ValueKind: JsonValueKind.Object } level)
+                return null;
+            var jump = level.Prop("jump_url");
+            var info = new VideoChargeInfo
+            {
+                Title = level.Str("title"),
+                SubTitle = level.Str("sub_title"),
+                ButtonText = level.StrOr("button_text", "去开通"),
+                PaywallUrl = jump.Str("paywall_link"),
+                Intro = level.Str("intro"),
+            };
+            if (info.PaywallUrl.Length == 0) info.PaywallUrl = jump.Str("up_link");
+            if (info.ButtonText.Length == 0) info.ButtonText = "去开通";
+            return info;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // A missing card must not hide the exclusive notice itself.
+            return null;
+        }
     }
 
     // -----------------------------------------------------------------------

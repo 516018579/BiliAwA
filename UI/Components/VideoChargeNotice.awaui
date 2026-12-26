@@ -1,0 +1,55 @@
+@* Covers the player when an exclusive 充电 video is still locked for this account.
+   The card says why the stream cannot start, shows the charge tier/price and opens
+   the official charge page; it replaces the generic load-error overlay. *@
+@if (Detail is { IsUpowerExclusive: true, IsUpowerPlay: false } d)
+{
+    var charge = d.Charge;
+    var payUrl = charge?.PaywallUrl ?? "";
+    var buttonText = string.IsNullOrWhiteSpace(charge?.ButtonText) ? "去开通" : charge!.ButtonText;
+    <div class="player-loading charge-veil" role="status" aria-label="充电专属视频">
+        <div class="charge-card">
+            <div class="charge-badge">
+                <Icon Document="@Icons.Get("Zap")" Size="15px" />
+                <text>充电专属</text>
+            </div>
+            <text class="charge-head">该视频为充电专属视频</text>
+            @if (!string.IsNullOrWhiteSpace(charge?.SubTitle))
+            {
+                <div class="charge-price" title="@charge!.SubTitle">
+                    <Icon Document="@Icons.Get("Coins")" Size="16px" />
+                    <text>@charge.SubTitle</text>
+                </div>
+            }
+            else
+            {
+                <text class="charge-price-plain">开通 UP 主的充电档位后即可观看</text>
+            }
+            @if (!string.IsNullOrWhiteSpace(charge?.Title))
+            {
+                <text class="charge-owner" title="@charge!.Title">@charge.Title</text>
+            }
+            @if (payUrl.Length > 0)
+            {
+                <AwAUI.UI.Button class="btn-el charge-go" title="@buttonText" @onclick="OpenCharge">
+                    <text>@buttonText</text>
+                    <Icon Document="@Icons.Get("ExternalLink")" Size="14px" />
+                </AwAUI.UI.Button>
+                <text class="charge-note">将在浏览器打开 B 站官方充电页面，本应用不会代收任何费用</text>
+            }
+            else
+            {
+                <text class="charge-note">暂未获取到充电页面，请在 B 站客户端或网页端开通后观看</text>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    public VideoDetail? Detail { get; set; }
+
+    private void OpenCharge()
+    {
+        var url = Detail?.Charge?.PaywallUrl;
+        if (!string.IsNullOrWhiteSpace(url)) BiliAwA.UI.SystemLauncher.OpenUrl(url, Root);
+    }
+}
