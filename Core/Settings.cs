@@ -158,9 +158,10 @@ public sealed class LiveSettings
     /// <summary>Id of the last 天选 joined successfully, so re-entering the room or
     /// restarting does not send the join request (and an error toast) again.</summary>
     public long LastJoinedLotteryId { get; set; }
-    /// <summary>Where Super Chats are shown: "top" (the default, a price-only strip
-    /// above the chat list that expands on click, like the official site) or "room"
-    /// (inline in the chat list and over the video, the original behaviour).</summary>
+    /// <summary>Where Super Chats are shown: "top" (the default, a strip of price
+    /// capsules above the chat list that expands on click, like the official site)
+    /// or "room" (over the video, the original behaviour). Both keep the inline
+    /// card in the scrolling chat list.</summary>
     public string SuperChatDisplay { get; set; } = "top";
 }
 

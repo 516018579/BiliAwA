@@ -54,7 +54,7 @@
     @foreach (var line in _lines.Value)
     {
       var m = line.Msg;
-      if (m.Kind == "superchat" && !TopMode)
+      if (m.Kind == "superchat")
       {
         <div class="sc" @key="line.Key" style="@ScStyle(m)">
           <div class="sc-head">
