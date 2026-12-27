@@ -81,12 +81,6 @@ else
             <span class="hint">仅显示该 UP 主的动态</span>
           </div>
         }
-        <div class="dyn-toolbar">
-          <AwAUI.UI.Button class="btn-el btn primary small dyn-compose-open" title="发布动态" @onclick="@(() => OpenCompose())">
-            <Icon Document="@Icons.Get("Pencil")" Size="13px" />
-            <text>发布动态</text>
-          </AwAUI.UI.Button>
-        </div>
         <div class="dyn-list" @ref="_listRef" @onscroll="OnScroll">
           @foreach (var item in ShownItems)
           {
@@ -200,6 +194,10 @@ else
       </div>
     </div>
 
+    <AwAUI.UI.Button class="btn-el fab fab-publish" title="发布动态" aria-label="发布动态" @onclick="@(() => OpenCompose())">
+      <Icon Document="@Icons.Get("Pencil")" Size="17px" />
+    </AwAUI.UI.Button>
+    <div class="fab-tip" role="tooltip">发布动态</div>
     <RefreshFab Title="刷新动态" OnRefresh="DynamicRefresh.Bump" />
 
     @if (_composeOpen.Value)
