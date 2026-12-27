@@ -437,6 +437,11 @@ public partial class BiliClient
     }
 
     public async Task<MessageImageUpload> MessageUploadImageAsync(byte[] bytes, string fileName, string mime, CancellationToken ct = default)
+        => await UploadBfsImageAsync(bytes, fileName, mime, "im", ct).ConfigureAwait(false);
+
+    /// <summary>Shared upload_bfs helper for private-message images (biz=im) and dynamic pictures (biz=new_dyn).</summary>
+    private async Task<MessageImageUpload> UploadBfsImageAsync(byte[] bytes, string fileName, string mime, string biz,
+        CancellationToken ct = default)
     {
         mime = (mime ?? "").ToLowerInvariant();
         if (mime == "image/jpg") mime = "image/jpeg";
@@ -451,7 +456,8 @@ public partial class BiliClient
         if (fileName.Length == 0) fileName = "image";
         if (Path.GetExtension(fileName).Length == 0)
             fileName += mime switch { "image/png" => ".png", "image/gif" => ".gif", "image/webp" => ".webp", _ => ".jpg" };
-        var fields = new Dictionary<string, string> { ["biz"] = "im", ["csrf"] = csrf, ["csrf_token"] = csrf };
+        var fields = new Dictionary<string, string> { ["biz"] = biz, ["csrf"] = csrf, ["csrf_token"] = csrf };
+        if (biz == "new_dyn") fields["category"] = "daily";
         var data = await PostFileAsync("https://api.bilibili.com/x/dynamic/feed/draw/upload_bfs", fields, "file_up",
             fileName, mime, bytes, "https://www.bilibili.com/", ct).ConfigureAwait(false);
         var url = WebUrl(data.Str("image_url"));

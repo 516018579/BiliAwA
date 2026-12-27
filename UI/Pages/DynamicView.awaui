@@ -81,6 +81,12 @@ else
             <span class="hint">仅显示该 UP 主的动态</span>
           </div>
         }
+        <div class="dyn-toolbar">
+          <AwAUI.UI.Button class="btn-el btn primary small dyn-compose-open" title="发布动态" @onclick="@(() => OpenCompose())">
+            <Icon Document="@Icons.Get("Pencil")" Size="13px" />
+            <text>发布动态</text>
+          </AwAUI.UI.Button>
+        </div>
         <div class="dyn-list" @ref="_listRef" @onscroll="OnScroll">
           @foreach (var item in ShownItems)
           {
@@ -195,6 +201,67 @@ else
     </div>
 
     <RefreshFab Title="刷新动态" OnRefresh="DynamicRefresh.Bump" />
+
+    @if (_composeOpen.Value)
+    {
+      <div class="modal-veil">
+        <div class="modal-veil-hit" @onclick="@(() => CloseCompose())"></div>
+        <div class="modal compose dyn-post-modal">
+          <AwAUI.UI.Button class="btn-el compose-close" title="关闭" @onclick="@(() => CloseCompose())">
+            <Icon Document="@Icons.Get("X")" Size="16px" />
+          </AwAUI.UI.Button>
+          <text class="t-h2">发布动态</text>
+          <text class="t-p sub">分享你的新鲜事</text>
+          <textarea class="textarea compose-input dyn-post-text" rows="5" maxlength="1000"
+                    placeholder="说点什么…" value="@_composeText.Value"
+                    @oninput="@(e => _composeText.Value = e.Value ?? "")"
+                    @onkeydown="@(e => OnComposeKey(e))"></textarea>
+          @if (_composePics.Value.Count > 0)
+          {
+            <div class="dyn-post-pics">
+              @foreach (var pic in _composePics.Value)
+              {
+                var p = pic;
+                <div class="dyn-post-pic" @key="@($"pic-{p.Id}")">
+                  @if (p.Uploading)
+                  {
+                    <span class="spin"><Icon Document="@Icons.Get("Loader2")" Size="16px" /></span>
+                  }
+                  else
+                  {
+                    <img src="@p.Url" alt="" />
+                  }
+                  <AwAUI.UI.Button class="btn-el dyn-post-pic-del" title="移除图片" @onclick="@(() => RemovePic(p.Id))">
+                    <Icon Document="@Icons.Get("X")" Size="12px" />
+                  </AwAUI.UI.Button>
+                </div>
+              }
+            </div>
+          }
+          <div class="dyn-post-tools">
+            <AwAUI.UI.Button class="btn-el btn small dyn-post-pick" title="添加图片" @onclick="@(() => _ = PickDynImagesAsync())">
+              <Icon Document="@Icons.Get("Image")" Size="14px" />
+              <text>添加图片</text>
+            </AwAUI.UI.Button>
+            <span class="hint">@_composePics.Value.Count/9</span>
+          </div>
+          @if (_composeErr.Value.Length > 0)
+          {
+            <div class="dyn-post-err">@_composeErr.Value</div>
+          }
+          <div class="compose-bar">
+            <span class="hint">@_composeText.Value.Length/1000 · @(OperatingSystem.IsMacOS() ? "⌘↩" : "Ctrl+Enter") 发布</span>
+            <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => _ = SubmitPostAsync())">
+              @if (_posting.Value)
+              {
+                <span class="spin"><Icon Document="@Icons.Get("Loader2")" Size="13px" /></span>
+              }
+              <text>发布</text>
+            </AwAUI.UI.Button>
+          </div>
+        </div>
+      </div>
+    }
   </div>
 }
 
@@ -216,6 +283,15 @@ else
 
     private readonly State<List<LiveFollow>?> _live = new((List<LiveFollow>?)null);
     private readonly Ref<Element> _listRef = new();
+
+    private readonly State<bool> _composeOpen = new(false);
+    private readonly State<string> _composeText = new("");
+    private readonly State<List<DynPostImage>> _composePics = new(new List<DynPostImage>());
+    private readonly State<bool> _posting = new(false);
+    private readonly State<string> _composeErr = new("");
+    private int _picSeq;
+
+    private sealed record DynPostImage(int Id, string Name, string Url, int Width, int Height, double Size, bool Uploading);
 
     private CancellationTokenSource? _cts;
     private string _offset = "";
@@ -439,6 +515,152 @@ else
         _only.Value = f;
         // restart paging against the new source
         _ = ResetAsync();
+    }
+
+    private void OpenCompose()
+    {
+        if (!AppState.Auth.Value.LoggedIn) return;
+        _composeText.Value = "";
+        _composePics.Value = new List<DynPostImage>();
+        _composeErr.Value = "";
+        _composeOpen.Value = true;
+    }
+
+    private void CloseCompose()
+    {
+        if (_posting.Value) return;
+        _composeOpen.Value = false;
+    }
+
+    private void OnComposeKey(KeyEvent e)
+    {
+        if (Keys.IsEnter(e) && e.HasPrimaryModifier) _ = SubmitPostAsync();
+    }
+
+    private static string MimeForImage(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        _ => "",
+    };
+
+    private async Task PickDynImagesAsync()
+    {
+        if (_posting.Value) return;
+        if (_composePics.Value.Count >= 9) { AppState.Toast("最多选择 9 张图片"); return; }
+        var picker = HostWindow?.Platform.Files;
+        if (picker is null || !picker.IsSupported) { AppState.Toast("当前平台不支持选择图片"); return; }
+        var picked = new List<AwAUI.Platform.StorageFile>();
+        try
+        {
+            var options = new AwAUI.Platform.FilePickerOptions
+            {
+                Title = "选择要发布的图片",
+                AllowMultiple = true,
+            };
+            var imageType = new AwAUI.Platform.FilePickerFileType("图片");
+            foreach (var pattern in new[] { "*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp" }) imageType.Patterns.Add(pattern);
+            foreach (var mimeType in new[] { "image/jpeg", "image/png", "image/gif", "image/webp" }) imageType.MimeTypes.Add(mimeType);
+            foreach (var uti in new[] { "public.jpeg", "public.png", "com.compuserve.gif", "org.webmproject.webp" }) imageType.AppleUniformTypeIdentifiers.Add(uti);
+            options.FileTypes.Add(imageType);
+            var files = await picker.OpenFilesAsync(options);
+            if (files != null) picked.AddRange(files);
+        }
+        catch (Exception ex) { AppState.Toast("无法打开图片选择器：" + ex.Message); return; }
+        foreach (var file in picked)
+        {
+            if (_composePics.Value.Count >= 9) { AppState.Toast("最多选择 9 张图片"); break; }
+            await UploadDynImageAsync(file);
+        }
+    }
+
+    private async Task UploadDynImageAsync(AwAUI.Platform.StorageFile file)
+    {
+        var name = file.Name;
+        var mime = MimeForImage(name);
+        if (mime.Length == 0) { AppState.Toast("请选择 JPG、PNG、GIF 或 WebP 图片"); return; }
+        byte[] bytes;
+        var ct = _cts?.Token ?? CancellationToken.None;
+        try
+        {
+            var size = await file.GetSizeAsync();
+            if (size <= 0) throw new BiliException(-1, "图片内容为空");
+            if (size > 20 * 1024 * 1024) throw new BiliException(-1, "图片大小不能超过 20 MB");
+            if (mime == "image/gif" && size > 1024 * 1024) throw new BiliException(-1, "GIF 图片不能超过 1 MB");
+            await using var stream = await file.OpenReadAsync();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, ct);
+            bytes = ms.ToArray();
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) { AppState.Toast("读取图片失败：" + ex.Message); return; }
+        var pending = new DynPostImage(++_picSeq, name, "", 0, 0, 0, true);
+        var list = new List<DynPostImage>(_composePics.Value) { pending };
+        _composePics.Value = list;
+        try
+        {
+            var up = await BiliAwA.Core.AppServices.Bili.DynUploadImage(bytes, name, mime, ct);
+            ReplacePic(pending.Id, pending with
+            {
+                Url = up.Url, Width = up.Width, Height = up.Height, Size = up.Size, Uploading = false,
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _composePics.Value = _composePics.Value.Where(x => x.Id != pending.Id).ToList();
+            AppState.Toast("图片上传失败：" + (string.IsNullOrEmpty(ex.Message) ? "请重试" : ex.Message));
+        }
+    }
+
+    private void ReplacePic(int id, DynPostImage next)
+    {
+        var list = new List<DynPostImage>(_composePics.Value);
+        var i = list.FindIndex(x => x.Id == id);
+        if (i < 0) return;
+        list[i] = next;
+        _composePics.Value = list;
+    }
+
+    private void RemovePic(int id)
+    {
+        if (_posting.Value) return;
+        _composePics.Value = _composePics.Value.Where(x => x.Id != id).ToList();
+    }
+
+    private async Task SubmitPostAsync()
+    {
+        if (_posting.Value) return;
+        var text = _composeText.Value.Trim();
+        var pics = _composePics.Value;
+        if (pics.Any(x => x.Uploading)) { AppState.Toast("图片还在上传，请稍候"); return; }
+        if (text.Length == 0 && pics.Count == 0) { AppState.Toast("请输入动态内容"); return; }
+        if (text.Length > 1000) { AppState.Toast("内容最多 1000 字"); return; }
+        _posting.Value = true;
+        _composeErr.Value = "";
+        try
+        {
+            var images = new List<MessageImageUpload>();
+            foreach (var p in pics)
+                images.Add(new MessageImageUpload { Url = p.Url, Width = p.Width, Height = p.Height, Size = p.Size });
+            await BiliAwA.Core.AppServices.Bili.DynPublish(text, images, _cts?.Token ?? CancellationToken.None);
+            _composeOpen.Value = false;
+            _composeText.Value = "";
+            _composePics.Value = new List<DynPostImage>();
+            AppState.Toast("动态已发布");
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _composeErr.Value = string.IsNullOrEmpty(ex.Message) ? "发布失败，请重试" : ex.Message;
+        }
+        finally
+        {
+            _posting.Value = false;
+        }
     }
 
     private async Task RefreshAsync()

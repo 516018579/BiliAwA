@@ -1,0 +1,64 @@
+@* Private messages popup opened from the sidebar: conversation list + chat content. *@
+<div class="modal-veil msg-veil" @onclick="Close">
+  <div class="modal msg-modal" @onclick="Stop">
+    <div class="msg-modal-head">
+      <div class="msg-modal-title">
+        <Icon Document="@Icons.Get("MuseMail")" Size="18px" />
+        <text class="t-h2">私信</text>
+      </div>
+      <div class="seg mine-tabs msg-tabs" data-window-region="client">
+        @foreach (var (key, label, icon) in Tabs)
+        {
+          var count = Count(key);
+          <AwAUI.UI.Button class="@("btn-el mine-tab" + (AppState.MessageCategory.Value == key ? " on" : ""))"
+                           title="@label" aria-label="@label" @key="key"
+                           @onclick="@(() => AppState.RequestMessageCategory(key))">
+            <Icon Document="@Icons.Get(icon)" Size="13px" />
+            <span class="mine-tab-label">@label</span>
+            @if (count > 0)
+            {
+              <span class="mine-tab-count">@(count > 99 ? "99+" : count.ToString())</span>
+            }
+          </AwAUI.UI.Button>
+        }
+        <TabGlide />
+      </div>
+      <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" @onclick="Close">
+        <Icon Document="@Icons.Get("X")" Size="14px" />
+      </AwAUI.UI.Button>
+    </div>
+    <div class="msg-modal-body">
+      <MessagesView />
+    </div>
+  </div>
+</div>
+
+@code {
+    private static readonly (string Key, string Label, string Icon)[] Tabs =
+    {
+        ("chat", "聊天列表", "MessageSquare"),
+        ("reply", "回复我的", "MessageCircle"),
+        ("at", "@我的", "AtSign"),
+        ("like", "收到的赞", "Heart"),
+    };
+
+    private static long Count(string key) => key switch
+    {
+        "chat" => AppState.MessageSessions.Value?.Sum(s => s.Unread) ?? 0,
+        "reply" => AppState.MessageUnread.Value.Reply,
+        "at" => AppState.MessageUnread.Value.At,
+        "like" => AppState.MessageUnread.Value.Like,
+        _ => 0,
+    };
+
+    private void Close() => AppState.MessagesOpen.Value = false;
+
+    private void Stop(PointerEvent e) => e.StopPropagation();
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        // The popup opens on the conversation list by default.
+        if (AppState.MessageCategory.Value != "chat") AppState.MessageCategory.Value = "chat";
+    }
+}

@@ -140,7 +140,7 @@
       }
       @if (o.Images.Count > 0)
       {
-        <div class="dyn-images small">
+        <div class="@OrigImageGridClass">
           @for (var i = 0; i < OrigImages.Count; i++)
           {
             var idx = i;
@@ -317,7 +317,17 @@
 
     private List<string> ShownImages => Item.Images.Take(9).ToList();
 
-    private List<string> OrigImages => Item.Orig?.Images.Take(3).ToList() ?? new List<string>();
+    private List<string> OrigImages => Item.Orig?.Images ?? new List<string>();
+
+    private string OrigImageGridClass
+    {
+        get
+        {
+            var n = Item.Orig?.Images.Count ?? 0;
+            var extra = n == 1 ? " one" : n == 2 ? " two" : n == 4 ? " four" : "";
+            return "dyn-images small" + extra;
+        }
+    }
 
     private string ImageGridClass
     {

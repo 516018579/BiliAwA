@@ -76,6 +76,11 @@
 
   <MessagePopup />
 
+  @if (!_popup && AppState.MessagesOpen.Value)
+  {
+    <MessagesModal />
+  }
+
   @if (AppState.LoginOpen.Value)
   {
     <LoginModal />
@@ -180,6 +185,9 @@
         ScrollMotion.Cancel();
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         var next = Ctx.Route.Current.Value;
+        // Navigating away (for example through a new-message notification) closes the
+        // in-window message popup so the page underneath is visible again.
+        AppState.MessagesOpen.Value = false;
         // A detached live window is reused when another live room is opened. Keep its
         // theater layout across that room switch instead of falling back to the stage.
         var keepTheater = IsLiveRoom(_route.Value) && IsLiveRoom(next);

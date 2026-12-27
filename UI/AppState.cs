@@ -24,6 +24,8 @@ public static class AppState
     public static State<AuthStatus> Auth { get; } = new(new AuthStatus());
     public static State<bool> Ready { get; } = new(false);
     public static State<bool> LoginOpen { get; } = new(false);
+    /// <summary>In-window private-message popup opened from the sidebar.</summary>
+    public static State<bool> MessagesOpen { get; } = new(false);
     public static State<List<ToastItem>> Toasts { get; } = new(new List<ToastItem>());
     public static State<bool> Unread { get; } = new(false);
     /// <summary>Dynamic feed filter shared with the title bar segment control.</summary>

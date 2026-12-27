@@ -630,6 +630,14 @@ public sealed class BiliService
     public Task DynRepost(string dynId, string content, CancellationToken ct = default)
         => _bili.DynRepostAsync(dynId, content, ct);
 
+    public Task<MessageImageUpload> DynUploadImage(byte[] bytes, string fileName, string mime,
+        CancellationToken ct = default)
+        => _bili.DynUploadImageAsync(bytes, fileName, mime, ct);
+
+    public Task<string> DynPublish(string text, IReadOnlyList<MessageImageUpload> images,
+        CancellationToken ct = default)
+        => _bili.DynPublishAsync(text, images, ct);
+
     public Task DynReply(string oid, int type, string message, CancellationToken ct = default,
         Dictionary<string, long>? mentions = null)
         => _bili.DynReplyAsync(oid, type, message, ct, mentions);

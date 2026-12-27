@@ -40,6 +40,22 @@
           </AwAUI.UI.Button>
         }
       </div>
+      @if (Images.Count > 1)
+      {
+        <div class="cm-lightbox-thumbs" role="tablist" aria-label="全部图片缩略图">
+          @for (var i = 0; i < Images.Count; i++)
+          {
+            var thumbIndex = i;
+            <AwAUI.UI.Button class="@("btn-el cm-lightbox-thumb" + (thumbIndex == viewerIndex ? " active" : ""))"
+                             title="@($"查看第 {thumbIndex + 1} 张图片")"
+                             aria-label="@($"第 {thumbIndex + 1} 张图片")"
+                             @key="@($"thumb-{thumbIndex}")"
+                             @onclick="@((e) => { e.StopPropagation(); PickThumb(thumbIndex); })">
+              <img src="@Fmt.Img(Images[thumbIndex], 160)" alt="@($"第 {thumbIndex + 1} 张缩略图")" draggable="false" />
+            </AwAUI.UI.Button>
+          }
+        </div>
+      }
     </div>
   </div>
 }
@@ -125,6 +141,12 @@
     {
         if (Images.Count <= 1) return;
         SetIndex((ViewIndex + 1) % Images.Count);
+    }
+
+    private void PickThumb(int index)
+    {
+        if (index < 0 || index >= Images.Count || index == ViewIndex) return;
+        SetIndex(index);
     }
 
     private void SetIndex(int index)
@@ -246,7 +268,8 @@
                 if (!IsLetterboxPoint(e)) return;
                 break;
             }
-            if (node.HasClass("cm-lightbox-head") || node.HasClass("cm-lightbox-nav")) return;
+            if (node.HasClass("cm-lightbox-head") || node.HasClass("cm-lightbox-nav") || node.HasClass("cm-lightbox-thumbs"))
+                return;
         }
         Close();
     }

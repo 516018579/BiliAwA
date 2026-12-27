@@ -26,21 +26,60 @@ public static class AppServices
 
     public static BiliService Bili { get; private set; } = null!;
 
-    private static string DefaultDataDir()
+    /// <summary>
+    /// Data lives in a <c>data</c> folder next to the executable, so the whole
+    /// program (including cookies and settings) stays portable with its folder.
+    /// </summary>
+    private static string DefaultDataDir() => Path.Combine(AppContext.BaseDirectory, "data");
+
+    /// <summary>The per-user location used by builds before the data dir moved beside the app.</summary>
+    private static string LegacyDataDir()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            // %LOCALAPPDATA%\BiliAwA — cookies, settings, cache and logs stay per user.
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "BiliAwA");
-        }
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (OperatingSystem.IsMacOS())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             return Path.Combine(home, "Library", "Application Support", "BiliAwA");
+        }
         return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BiliAwA");
+    }
+
+    /// <summary>
+    /// One-time move from the legacy per-user folder: when the new data dir has
+    /// no settings yet, copy the old files over (the old folder is left as-is).
+    /// </summary>
+    private static void MigrateLegacyData()
+    {
+        try
+        {
+            var legacy = LegacyDataDir();
+            if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(DataDir), StringComparison.Ordinal)) return;
+            if (File.Exists(Path.Combine(DataDir, "settings.json"))) return;
+            if (!File.Exists(Path.Combine(legacy, "settings.json"))) return;
+            CopyDirectory(legacy, DataDir);
+            Debug.WriteLine($"[app] migrated legacy data {legacy} -> {DataDir}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"[app] cannot migrate legacy data: {ex.Message}");
+        }
+    }
+
+    private static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.EnumerateDirectories(from))
+        {
+            // runtime/ holds the old AwAUI instance lock — never copy it.
+            if (string.Equals(Path.GetFileName(dir), "runtime", StringComparison.OrdinalIgnoreCase)) continue;
+            CopyDirectory(dir, Path.Combine(to, Path.GetFileName(dir)));
+        }
+        foreach (var file in Directory.EnumerateFiles(from))
+        {
+            var dest = Path.Combine(to, Path.GetFileName(file));
+            if (!File.Exists(dest)) File.Copy(file, dest);
+        }
     }
 
     /// <summary>Creates the data dir and wires the object graph. Safe to call twice.</summary>
@@ -53,6 +92,7 @@ public static class AppServices
             try
             {
                 Directory.CreateDirectory(DataDir);
+                MigrateLegacyData();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

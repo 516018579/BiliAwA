@@ -497,6 +497,61 @@ public partial class BiliClient
         }, RefererDynamic + dynId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Uploads one picture for a new dynamic (upload_bfs with biz=new_dyn).</summary>
+    public Task<MessageImageUpload> DynUploadImageAsync(byte[] bytes, string fileName, string mime,
+        CancellationToken ct = default)
+        => UploadBfsImageAsync(bytes, fileName, mime, "new_dyn", ct);
+
+    /// <summary>Publishes a new dynamic. Text-only posts use scene 1, picture posts use scene 2.</summary>
+    public async Task<string> DynPublishAsync(string text, IReadOnlyList<MessageImageUpload> images,
+        CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        text = (text ?? "").Trim();
+        if (text.Length == 0 && images.Count == 0) throw new BiliException(-1, "请输入动态内容");
+        if (images.Count > 9) throw new BiliException(-1, "最多选择 9 张图片");
+        var contents = new JsonArray();
+        if (text.Length > 0) contents.Add(new JsonObject { ["raw_text"] = text });
+        var pics = new JsonArray();
+        foreach (var img in images)
+        {
+            var src = WebUrl(img.Url);
+            if (src is null || img.Width <= 0 || img.Height <= 0)
+                throw new BiliException(-1, "图片信息无效，请重新选择");
+            pics.Add(new JsonObject
+            {
+                ["img_src"] = src,
+                ["img_width"] = img.Width,
+                ["img_height"] = img.Height,
+                ["img_size"] = img.Size,
+            });
+        }
+        var payload = new JsonObject
+        {
+            ["dyn_req"] = new JsonObject
+            {
+                ["content"] = new JsonObject { ["contents"] = contents },
+                ["scene"] = images.Count > 0 ? 2 : 1,
+                ["pics"] = pics,
+                ["option"] = new JsonObject(),
+                ["meta"] = new JsonObject
+                {
+                    ["app_meta"] = new JsonObject
+                    {
+                        ["from"] = "create.dynamic.web",
+                        ["mobi_app"] = "web",
+                    },
+                },
+            },
+        };
+        // The csrf token has to sit in the query string: sending it only in the JSON body
+        // makes the endpoint answer -111.
+        var url = "https://api.bilibili.com/x/dynamic/feed/create/dyn?csrf=" + GoEscape(csrf);
+        var data = await PostJsonDataAsync(url, payload, RefererDynamic, ct).ConfigureAwait(false);
+        return data.Str("dyn_id_str");
+    }
+
     public async Task<DynamicReserveUpdate> DynReserveAsync(string dynId, string reserveId, int curStatus,
         long total, CancellationToken ct = default)
     {

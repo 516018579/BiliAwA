@@ -90,7 +90,8 @@
             {
                 return;
             }
-            if (_paused || !AppState.Settings.Value.Messages.Popup) continue;
+            // The in-window message popup already shows the conversation list.
+            if (_paused || AppState.MessagesOpen.Value || !AppState.Settings.Value.Messages.Popup) continue;
             if (!AppState.Auth.Value.LoggedIn) continue;
             try
             {

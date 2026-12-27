@@ -81,6 +81,8 @@
     private readonly State<bool> _confirmReset = new(false);
     private readonly State<bool> _fontPicker = new(false);
     private readonly State<string> _fontQuery = new("");
+    // 外观主题页内的三个标签：外观 / 动画 / 窗口布局
+    private readonly State<string> _appearanceTab = new("theme");
     private readonly State<long> _cacheBytes = new(-1);
     private readonly State<bool> _cacheBusy = new(false);
     private readonly State<bool> _sponsorTesting = new(false);
@@ -757,6 +759,17 @@
 
 @if (Section == "appearance")
 {
+  <div class="dm-settings-tabs">
+    <div class="seg" role="group" aria-label="外观主题分类">
+      <AwAUI.UI.Button class="@("btn-el" + (_appearanceTab.Value == "theme" ? " on" : ""))" aria-pressed="@(_appearanceTab.Value == "theme" ? "true" : "false")" @onclick="@(() => _appearanceTab.Value = "theme")"><text>外观</text></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="@("btn-el" + (_appearanceTab.Value == "anim" ? " on" : ""))" aria-pressed="@(_appearanceTab.Value == "anim" ? "true" : "false")" @onclick="@(() => _appearanceTab.Value = "anim")"><text>动画</text></AwAUI.UI.Button>
+      <AwAUI.UI.Button class="@("btn-el" + (_appearanceTab.Value == "window" ? " on" : ""))" aria-pressed="@(_appearanceTab.Value == "window" ? "true" : "false")" @onclick="@(() => _appearanceTab.Value = "window")"><text>窗口布局</text></AwAUI.UI.Button>
+      <TabGlide />
+    </div>
+  </div>
+
+  @if (_appearanceTab.Value == "theme")
+  {
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">外观</div>
@@ -772,6 +785,7 @@
           {
             <AwAUI.UI.Button @key="theme.Key" class="@("btn-el" + (Settings.Theme == theme.Key ? " on" : ""))" @onclick="@((PointerEvent e) => SaveTheme(theme.Key, e))">@theme.Label</AwAUI.UI.Button>
           }
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -882,6 +896,14 @@
         </div>
       </div>
     </div>
+  </div>
+  }
+  else if (_appearanceTab.Value == "anim")
+  {
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">动画</div>
+    </div>
 
     <div class="field">
       <div class="label">
@@ -908,6 +930,7 @@
           {
             <AwAUI.UI.Button @key="item.Key" class="@("btn-el" + (Settings.ScrollAnimation == item.Key ? " on" : ""))" @onclick="@(() => Save(Str("scrollAnimation", item.Key)))">@item.Label</AwAUI.UI.Button>
           }
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -925,6 +948,7 @@
             {
               <AwAUI.UI.Button @key="curve.Key" class="@("btn-el" + (Settings.ChromiumScrollCurve == curve.Key ? " on" : ""))" @onclick="@(() => Save(Str("chromiumScrollCurve", curve.Key)))">@curve.Label</AwAUI.UI.Button>
             }
+          <TabGlide />
           </div>
         </div>
       </div>
@@ -990,10 +1014,10 @@
 
     <text class="hint">@ScrollModeHint</text>
   </div>
-}
+  }
+  else
+  {
 
-@if (Section == "window")
-{
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">窗口与播放布局</div>
@@ -1010,6 +1034,7 @@
           {
             <AwAUI.UI.Button @key="mode.Key" class="@("btn-el" + (Settings.WindowMode == mode.Key ? " on" : ""))" @onclick="@(() => Save(Str("windowMode", mode.Key)))">@mode.Label</AwAUI.UI.Button>
           }
+          <TabGlide />
         </div>
       </div>
     </div>
@@ -1024,11 +1049,26 @@
           {
             <AwAUI.UI.Button @key="layout.Key" class="@("btn-el" + (Settings.VideoLayout == layout.Key ? " on" : ""))" @onclick="@(() => Save(Str("videoLayout", layout.Key)))">@layout.Label</AwAUI.UI.Button>
           }
+          <TabGlide />
         </div>
       </div>
     </div>
     <text class="hint">多窗口模式下，视频与直播会在独立窗口中打开；重复点击同一内容会聚焦已打开的窗口。</text>
+
+    <div class="section-head" style="margin-top:22px">
+      <div class="t-h2">私信</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">新消息弹窗</text>
+        <span>开启后新私信会在当前界面右下角弹出，不再自动切换到私信页</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Messages.Popup ? " on" : ""))" @onclick="@(() => Save(Bool("messages", "popup", !Settings.Messages.Popup)))"></AwAUI.UI.Button>
+      </div>
+    </div>
   </div>
+  }
 }
 
 
@@ -1308,6 +1348,7 @@
           {
             <AwAUI.UI.Button @key="mode.Key" class="@("btn-el" + (Settings.Live.SuperChatDisplay == mode.Key ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "superChatDisplay", mode.Key)))">@mode.Label</AwAUI.UI.Button>
           }
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1379,6 +1420,7 @@
             <AwAUI.UI.Button @key="80" class="@("btn-el" + (Settings.Player.Quality == 80 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 80, true)))">1080P</AwAUI.UI.Button>
             <AwAUI.UI.Button @key="64" class="@("btn-el" + (Settings.Player.Quality == 64 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 64, true)))">720P</AwAUI.UI.Button>
             <AwAUI.UI.Button @key="32" class="@("btn-el" + (Settings.Player.Quality == 32 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "quality", 32, true)))">480P</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1426,6 +1468,7 @@
         <div class="seg">
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayMode == "auto" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playMode", "auto")))">自动切集</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayMode == "pause" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playMode", "pause")))">播完暂停</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1451,6 +1494,7 @@
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.25) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.25, false)))">1.25x</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.5) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.5, false)))">1.5x</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 2.0) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 2.0, false)))">2x</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1481,6 +1525,7 @@
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "auto" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "auto")))">自动</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "4:3" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "4:3")))">4:3</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.AspectRatio == "16:9" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "aspectRatio", "16:9")))">16:9</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1495,6 +1540,7 @@
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "av1" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "av1")))">AV1</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "hevc" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "hevc")))">HEVC</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.PlayStrategy == "avc" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "playStrategy", "avc")))">AVC</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1508,6 +1554,7 @@
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "standard" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "standard")))">标准</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "high" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "high")))">高动态</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeBalance == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeBalance", "off")))">关闭</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1616,25 +1663,6 @@
 }
 
 
-@if (Section == "messages")
-{
-  <div class="panel">
-    <div class="section-head">
-      <div class="t-h2">私信</div>
-    </div>
-    <div class="field">
-      <div class="label">
-        <text class="t-b">新消息弹窗</text>
-        <span>开启后新私信会在当前界面右下角弹出，不再自动切换到私信页</span>
-      </div>
-      <div class="control">
-        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Messages.Popup ? " on" : ""))" @onclick="@(() => Save(Bool("messages", "popup", !Settings.Messages.Popup)))"></AwAUI.UI.Button>
-      </div>
-    </div>
-  </div>
-}
-
-
 @if (Section == "cdn")
 {
   <div class="panel">
@@ -1650,6 +1678,7 @@
         <div class="seg">
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Cdn.Mode == "auto" ? " on" : ""))" @onclick="@(() => Save("{\"cdn\":{\"mode\":\"auto\"}}"))">自动</AwAUI.UI.Button>
           <AwAUI.UI.Button class="@("btn-el" + (Settings.Cdn.Mode == "manual" ? " on" : ""))" @onclick="@(() => Save("{\"cdn\":{\"mode\":\"manual\"}}"))">手动锁定</AwAUI.UI.Button>
+        <TabGlide />
         </div>
       </div>
     </div>
@@ -1819,6 +1848,7 @@
             var size = limit;
             <AwAUI.UI.Button @key="size" class="@("btn-el" + (Settings.WebViewCache.MaxSizeMB == size ? " on" : ""))" @onclick="@(() => Save(NumJson("webViewCache", "maxSizeMB", size, true)))">@CacheLimitLabel(size)</AwAUI.UI.Button>
           }
+        <TabGlide />
         </div>
       </div>
     </div>

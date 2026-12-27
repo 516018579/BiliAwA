@@ -430,8 +430,8 @@ else
                 }
                 @if (orig.Images is { Count: > 0 } origImages)
                 {
-                  <div class="dyn-images small">
-                    @foreach (var src in origImages.Take(3).ToList())
+                  <div class="@("dyn-images small" + ImageShape(origImages.Count))">
+                    @foreach (var src in origImages)
                     {
                       <div class="dyn-img" @key="src">
                         <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />

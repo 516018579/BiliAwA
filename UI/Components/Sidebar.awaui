@@ -12,7 +12,7 @@
   <div class="grow"></div>
 
   <div class="nav-group">
-    <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("messages") ? " active" : ""))" title="私信" @onclick="@(() => Go("/messages"))">
+    <AwAUI.UI.Button class="@("btn-el nav-item" + (Is("messages") || AppState.MessagesOpen.Value ? " active" : ""))" title="私信" @onclick="ToggleMessages">
       <Icon Document="@Icons.Get("MuseMail")" Size="30px" />
       <span>私信</span>
       @if (_unread.Value > 0)
@@ -110,10 +110,13 @@
 
     private void Go(string to)
     {
+        AppState.MessagesOpen.Value = false;
         Ctx.Route.Navigate(to);
         // The dynamic timeline still refreshes after it has been idle.
         if (to == "/dynamic") DynamicRefresh.RefreshIfStale();
     }
+
+    private void ToggleMessages() => AppState.MessagesOpen.Value = !AppState.MessagesOpen.Value;
 
     private void ToggleTheme(PointerEvent e)
     {
