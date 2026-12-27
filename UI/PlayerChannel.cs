@@ -44,7 +44,7 @@ public sealed class PlayerChannel
     /// </summary>
     public void PushStreamRefreshFailed(string message) =>
         Host?.Send("{\"type\":\"cmd\",\"name\":\"stream-refresh-failed\",\"value\":" +
-                   System.Text.Json.JsonSerializer.Serialize(message ?? "") + "}");
+                   JsonText.Quote(message) + "}");
 
     /// <summary>
     /// Stops the old stream as soon as another video is opened. Waiting for its replacement
@@ -86,7 +86,7 @@ public sealed class PlayerChannel
     /// <summary>Returns the result of a danmaku the page posted, so its composer can clear or retry.</summary>
     public void PushDanmakuSendResult(bool ok, string requestId)
     {
-        var id = System.Text.Json.JsonSerializer.Serialize(requestId ?? "");
+        var id = JsonText.Quote(requestId);
         Host?.Send("{\"type\":\"cmd\",\"name\":\"danmaku-send-result\",\"value\":{\"ok\":" +
                    (ok ? "true" : "false") + ",\"requestId\":" + id + "}}");
     }

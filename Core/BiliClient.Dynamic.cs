@@ -516,14 +516,14 @@ public partial class BiliClient
         if (text.Length == 0 && images.Count == 0) throw new BiliException(-1, "请输入动态内容");
         if (images.Count > 9) throw new BiliException(-1, "最多选择 9 张图片");
         var contents = new JsonArray();
-        if (text.Length > 0) contents.Add(new JsonObject { ["raw_text"] = text });
+        if (text.Length > 0) contents.Add((JsonNode)new JsonObject { ["raw_text"] = text });
         var pics = new JsonArray();
         foreach (var img in images)
         {
             var src = WebUrl(img.Url);
             if (src is null || img.Width <= 0 || img.Height <= 0)
                 throw new BiliException(-1, "图片信息无效，请重新选择");
-            pics.Add(new JsonObject
+            pics.Add((JsonNode)new JsonObject
             {
                 ["img_src"] = src,
                 ["img_width"] = img.Width,

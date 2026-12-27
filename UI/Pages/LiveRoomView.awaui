@@ -135,6 +135,7 @@ else
     private readonly Queue<LiveMsg> _danmakuPending = new();
     private readonly Queue<LiveMsg> _superChatPending = new();
     private const int MaxPendingDanmaku = 240;
+    private const int MaxDanmakuPerFlush = 90;
     private const int MaxPendingSuperChat = 100;
     private SynchronizationContext? _danmakuSync;
     private Timer? _danmakuTimer;
@@ -161,7 +162,7 @@ else
         _roomId = roomId;
         _danmakuSync = SynchronizationContext.Current;
         AppServices.LiveMessage += OnLiveMessage;
-        _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 40, 40);
+        _danmakuTimer = new Timer(_ => FlushOutgoing(), null, 90, 90);
         _lotteryTimer = new Timer(_ => TickLottery(), null, 500, 500);
         Ctx.Player.ClearPendingLoad();
         Ctx.Player.SetSidebarCollapsed(_chatCollapsed.Value);
@@ -586,8 +587,11 @@ else
         {
             if (_danmakuPending.Count > 0)
             {
-                batch = _danmakuPending.ToArray();
-                _danmakuPending.Clear();
+                // Cap the batch so a burst never serializes hundreds of items into one
+                // WebView2 message; the remainder stays queued for the next tick.
+                var n = Math.Min(_danmakuPending.Count, MaxDanmakuPerFlush);
+                batch = new LiveMsg[n];
+                for (var k = 0; k < n; k++) batch[k] = _danmakuPending.Dequeue();
             }
         }
         if (batch is null) return;

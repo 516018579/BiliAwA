@@ -785,10 +785,19 @@
     var all = [], active = [], cursor = 0;
     /* Live rooms have no seekable timeline. Arrivals wait in liveQueue and are spawned
        directly on the next animation frame, using the wall clock as their motion origin. */
-    var liveQueue = [], MAX_LIVE_QUEUE = 240;
+    var liveQueue = [], MAX_LIVE_QUEUE = 240, LIVE_MAX_SPAWN_PER_FRAME = 4;
     var lastT = -1, dirty = true, cleared = true;
+    /* Paint pacing state for high-refresh displays; see paintAllowed(). */
+    var frameGapMs = 16.7, lastTickAt = -1, lastPaintAt = -1e9, jankUntil = 0;
     var lanes = { scroll: [], top: [], bottom: [] };
     var widths = new Map(), merged = new Map();
+    /* Comment text is rasterised once into an offscreen sprite and then blitted on every
+       frame. Stroking glyph outlines is by far the most expensive canvas operation in the
+       software-composited player: re-stroking every comment each frame saturates the
+       renderer main thread (8-30ms per frame once 25+ comments are on screen), while
+       cached sprites keep the identical stroke + fill look for a fraction of the cost. */
+    var sprites = new Map(), spritePixels = 0, SPRITE_MAX = 360, SPRITE_PIXELS = 12e6;
+    function clearSprites() { sprites.clear(); spritePixels = 0; }
     var FONT = '-apple-system, "SF Pro Text", "PingFang SC", sans-serif';
     /* Downloaded sticker/emote pictures, shared by every live item. Loading one out of band
        only marks the canvas dirty; it never blocks arrival, motion or expiry of the message. */
@@ -832,6 +841,7 @@
       if (W === r.width && H === r.height && dpr === nextDpr &&
           canvas.width === cw && canvas.height === ch &&
           canvas.style.left === r.left + 'px' && canvas.style.top === r.top + 'px') return;
+      if (nextDpr !== dpr) clearSprites();
       var oldW = W;
       dpr = nextDpr;
       W = r.width; H = r.height;
@@ -1041,8 +1051,12 @@
           for (var q = 0; q < span; q++) {
             var L = lanes.scroll[j + q];
             if (lanes.top[j + q] && lanes.top[j + q].freeAt > t) { open = false; break; } /* a fixed item holds this row */
-            /* free after the rider ahead is fully on screen; a faster newcomer must wait until it exits */
-            if (!(t >= L.exitAt || (L.freeAt <= t && vx <= L.vx + 0.001))) { open = false; break; }
+            /* free after the rider ahead is fully on screen; a faster newcomer must wait until it exits.
+               A slower/newcomer that overtakes the previous tail before it leaves is the same
+               check expressed as a catch-up time, so a fast lane cannot slip through. */
+            var mustWaitForCatchUp = L.vx > 0.001 && t < L.exitAt && vx > L.vx + 0.001 &&
+              t + w / (vx - L.vx) < L.exitAt;
+            if (!(t >= L.exitAt || (L.freeAt <= t && vx <= L.vx + 0.001 && !mustWaitForCatchUp))) { open = false; break; }
           }
           if (open) { li = j; break; }
         }
@@ -1073,14 +1087,64 @@
       ctx.textBaseline = 'top';
       ctx.lineJoin = 'round';
       ctx.miterLimit = 2;
-      function paintText(text, x, y, px, color) {
-        ctx.font = fontOf(px);
+      /* Canvas state survives between items, so only assign a font / fill / stroke
+         when it actually changes. Most items share the default size and colour. */
+      var curFont = '', curFill = '', curStroke = -1;
+      /* One immutable bitmap per (size, colour, text): rgba premultiplied, already stroked.
+         Padded so the outline is never clipped, and cached at device resolution so the
+         blit stays 1:1 pixel crisp. Returns null for oversized comments, which fall back
+         to direct text drawing. */
+      function spriteOf(text, px, color) {
+        var key = px + '|' + color + '|' + text;
+        var rec = sprites.get(key);
+        if (rec) return rec;
+        var pad = cfg.stroke > 0.05 ? Math.ceil(cfg.stroke / 2) + 1 : 1;
+        var w = Math.ceil(measure(text, px)) + pad * 2, h = px + pad * 2;
+        var cw = Math.ceil(w * dpr), ch = Math.ceil(h * dpr);
+        if (!(cw > 0) || !(ch > 0) || cw * ch > 8e6) return null;
+        var cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        var c2 = cv.getContext('2d');
+        c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c2.textBaseline = 'top';
+        c2.lineJoin = 'round';
+        c2.miterLimit = 2;
+        c2.font = fontOf(px);
         if (cfg.stroke > 0.05) {
-          ctx.lineWidth = cfg.stroke;
-          ctx.strokeStyle = 'rgba(0,0,0,0.78)';
+          c2.lineWidth = cfg.stroke;
+          c2.strokeStyle = 'rgba(0,0,0,0.78)';
+          c2.strokeText(text, pad, pad);
+        }
+        c2.fillStyle = color;
+        c2.fillText(text, pad, pad);
+        rec = { canvas: cv, w: w, h: h, pad: pad, px: cw * ch };
+        sprites.set(key, rec); spritePixels += rec.px;
+        while (sprites.size > SPRITE_MAX || spritePixels > SPRITE_PIXELS) {
+          var oldest = sprites.keys().next().value;
+          var gone = sprites.get(oldest);
+          if (!gone || gone === rec) break;
+          spritePixels -= gone.px; sprites.delete(oldest);
+        }
+        return rec;
+      }
+      function paintText(text, x, y, px, color) {
+        var sp = spriteOf(text, px, color);
+        if (sp) {
+          /* Device-pixel aligned blit (identity transform) keeps cached text as sharp as
+             directly drawn text; the fractional scroll position snaps to 1/dpr px. */
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.drawImage(sp.canvas, Math.round((x - sp.pad) * dpr), Math.round((y - sp.pad) * dpr));
+          ctx.restore();
+          return;
+        }
+        var font = fontOf(px);
+        if (font !== curFont) { ctx.font = font; curFont = font; }
+        if (cfg.stroke > 0.05) {
+          if (cfg.stroke !== curStroke) { ctx.lineWidth = cfg.stroke; ctx.strokeStyle = 'rgba(0,0,0,0.78)'; curStroke = cfg.stroke; }
           ctx.strokeText(text, x, y);
         }
-        ctx.fillStyle = color;
+        if (color !== curFill) { ctx.fillStyle = color; curFill = color; }
         ctx.fillText(text, x, y);
       }
       for (var i = 0; i < active.length; i++) {
@@ -1148,6 +1212,23 @@
       if (liveQueue.length > MAX_LIVE_QUEUE) liveQueue.splice(0, liveQueue.length - MAX_LIVE_QUEUE);
     }
 
+    /* On a 120 Hz (or faster) panel requestAnimationFrame fires twice per frame of the
+       60 fps video. Painting the full-size 4K canvas on every tick costs twice the GPU
+       raster work for little visible gain, but dropping to 60 fps permanently would
+       waste the panel while the machine is idle and smooth. So: paint every tick by
+       default; once tick() sees a late callback (the compositor missed vsync, e.g.
+       another program is hogging CPU/GPU) hold repaints to roughly every second tick
+       for two seconds. Motion follows the wall clock, so speed is unaffected and the
+       lighter overlay frees GPU time while the rest of the page recovers.
+       Time-based rather than frame-parity: a late callback is already past the interval
+       and is painted at once; only on-time ticks are skipped. */
+    function paintAllowed() {
+      var n = nowMs();
+      if (frameGapMs < 9.5 && n < jankUntil && n - lastPaintAt < frameGapMs * 1.5) return false;
+      lastPaintAt = n;
+      return true;
+    }
+
     function tickLive(t) {
       if (!cfg.enabled) {
         liveQueue.length = 0;
@@ -1156,7 +1237,14 @@
       }
       cleared = false;
       if (!W || !H) return;
-      while (liveQueue.length > 0) spawn(liveQueue.shift(), t);
+      /* A live burst can deliver dozens of messages in one socket batch. Spawn at most
+         a few per frame so rows fill evenly instead of piling every item on the first
+         frame and dropping the overflow. */
+      var spawned = 0;
+      while (liveQueue.length > 0 && spawned < LIVE_MAX_SPAWN_PER_FRAME) {
+        spawn(liveQueue.shift(), t);
+        spawned++;
+      }
       for (var i = active.length - 1; i >= 0; i--) {
         var it = active[i];
         if (it.scroll) {
@@ -1166,11 +1254,19 @@
         }
       }
       /* Overlay motion follows the wall clock even while a live stream buffers or is paused. */
-      if (active.length || dirty) { draw(t); dirty = false; }
+      if ((active.length || dirty) && paintAllowed()) { draw(t); dirty = false; }
     }
 
     function tick(t, playing) {
-      if (state.isLive) { tickLive(nowMs() / 1000); return; }
+      var n = nowMs();
+      if (lastTickAt >= 0) {
+        var gap = n - lastTickAt;
+        if (gap > 1 && gap < 25) frameGapMs += (gap - frameGapMs) * 0.1;
+        /* A late tick on a fast panel means the compositor missed one or more vsyncs. */
+        if (gap > frameGapMs * 1.6 && gap < 120) jankUntil = n + 2000;
+      }
+      lastTickAt = n;
+      if (state.isLive) { tickLive(n / 1000); return; }
       if (!cfg.enabled) {
         if (!cleared) { active = []; ctx.clearRect(0, 0, W, H); cleared = true; }
         return;
@@ -1197,6 +1293,8 @@
         }
       }
       if (!playing && !dirty) return;
+      /* While playing, pace repaints like live; paused/seek repaints (dirty) go out at once. */
+      if (playing && !paintAllowed()) return;
       draw(t);
       dirty = false;
     }
@@ -1265,6 +1363,7 @@
         }
       }
       widths.clear();
+      clearSprites();
       dirty = true;
     }
     function setEnabled(on) {
