@@ -204,11 +204,25 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     if (!v || !p) return;
     var b = v.getBoundingClientRect(), r = p.getBoundingClientRect();
     if (b.width < 1 || b.height < 1) return;
+    var x = b.left - r.left, y = b.top - r.top, w = b.width, h = b.height;
+    // The canvas replaces the picture the <video> would draw, not its whole element box.
+    // With object-fit: contain (the default) the picture keeps its own aspect ratio and is
+    // centred inside the box; with fill (the 视频比例 override) it stretches to the box.
+    var fit = window.getComputedStyle ? window.getComputedStyle(v).objectFit : 'contain';
+    var vw = v.videoWidth, vh = v.videoHeight;
+    if (vw > 0 && vh > 0 && fit !== 'fill') {
+      var k = fit === 'cover' ? Math.max(w / vw, h / vh) : Math.min(w / vw, h / vh);
+      var pw = vw * k, ph = vh * k;
+      x += (w - pw) / 2;
+      y += (h - ph) / 2;
+      w = pw;
+      h = ph;
+    }
     var s = this.canvas.style;
-    s.left = (b.left - r.left) + 'px';
-    s.top = (b.top - r.top) + 'px';
-    s.width = b.width + 'px';
-    s.height = b.height + 'px';
+    s.left = x + 'px';
+    s.top = y + 'px';
+    s.width = w + 'px';
+    s.height = h + 'px';
   };
 
   Enhancer.prototype.start = async function () {
@@ -273,7 +287,13 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     if (this.sr) {
       if (w * h > 1920 * 1080) return { w: w, h: h, inW: w, inH: h, outW: w, outH: h, upscale: false, key: w + 'x' + h + '@native' };
       var box = this.video.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var shown = Math.max(box.width * dpr / w, box.height * dpr / h);
+      // "contain" letterboxes a picture whose ratio differs from the element box (e.g. a
+      // 4:3 or portrait video in the 16:9 player): the displayed picture uses the smaller
+      // of the two fits, not the element box's larger side.
+      var fit = window.getComputedStyle ? window.getComputedStyle(this.video).objectFit : 'contain';
+      var shown = fit === 'fill'
+        ? Math.max(box.width * dpr / w, box.height * dpr / h)
+        : Math.min(box.width * dpr / w, box.height * dpr / h);
       var scale = Math.max(1, Math.min(3, Number(this.opts.scale) || 2));
       factor = Math.min(scale, Math.max(1, shown), Math.sqrt(MAX_PIXELS / (w * h)));
       if (this.anime) {

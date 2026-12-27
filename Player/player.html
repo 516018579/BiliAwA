@@ -360,6 +360,24 @@
             <button type="button" class="play-chip on" id="play-mode-pause" role="radio" aria-checked="true" data-group="playMode" data-value="pause">播完暂停</button>
           </div>
         </div>
+        <div class="play-local-note" id="play-local-note">以下画质增强仅对当前视频生效，不改动全局设置</div>
+        <div class="play-choice play-local-enhance" role="radiogroup" aria-label="超分辨率（仅当前视频）">
+          <span class="play-choice-label">超分辨率</span>
+          <div class="play-chips">
+            <button type="button" class="play-chip" id="play-sr-off" role="radio" aria-checked="true" data-group="superResolution" data-value="off">关闭</button>
+            <button type="button" class="play-chip" id="play-sr-performance" role="radio" aria-checked="false" data-group="superResolution" data-value="performance">性能</button>
+            <button type="button" class="play-chip" id="play-sr-quality" role="radio" aria-checked="false" data-group="superResolution" data-value="quality">质量</button>
+          </div>
+        </div>
+        <div class="play-choice play-local-enhance" role="radiogroup" aria-label="补帧（仅当前视频）">
+          <span class="play-choice-label">补帧</span>
+          <div class="play-chips">
+            <button type="button" class="play-chip" id="play-fi-off" role="radio" aria-checked="true" data-group="interp" data-value="off">关闭</button>
+            <button type="button" class="play-chip" id="play-fi-60" role="radio" aria-checked="false" data-group="interp" data-value="60">60帧</button>
+            <button type="button" class="play-chip" id="play-fi-120" role="radio" aria-checked="false" data-group="interp" data-value="120">120帧</button>
+            <button type="button" class="play-chip" id="play-fi-144" role="radio" aria-checked="false" data-group="interp" data-value="144">144帧</button>
+          </div>
+        </div>
         </div>
         <div class="play-advanced" id="play-advanced" hidden>
           <div class="play-setting">

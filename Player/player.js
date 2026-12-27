@@ -122,6 +122,10 @@
     cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
     duration: 0, qualities: [], qn: 0, chapters: [], sponsors: [], heat: null, storyboard: null,
     isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [], animeHint: false,
+    // Super resolution / frame interpolation chosen from the play popover apply to the
+    // current video only: they never go back to the host (global) settings and are
+    // kept while the same video reloads (quality switch, retry, part reload).
+    videoOverrides: null, videoOverrideKey: '',
     // True only after an explicit user pause; a live stream that pauses on its own
     // resumes automatically unless the viewer chose to pause it.
     liveUserPaused: false,
@@ -2752,6 +2756,11 @@
     state.bvid = (typeof p.bvid === 'string') ? p.bvid : '';
     state.aid = Math.max(0, num(p.aid, 0));
     state.page = Math.max(1, Math.round(num(p.page, 1)));
+    var videoKey = state.isLive ? '' : state.bvid + '|' + state.page;
+    if (videoKey !== state.videoOverrideKey) {
+      state.videoOverrideKey = videoKey;
+      state.videoOverrides = null;
+    }
     // A reconnect of the same live room keeps its pinned SC history; every other
     // load (another room or back to VOD) starts with an empty dock.
     var keepLiveState = state.isLive && wasLive && state.roomId === previousRoomId;
@@ -3060,6 +3069,11 @@
     if (s.superResolutionScale !== undefined) st.superResolutionScale = Math.round(clamp(num(s.superResolutionScale, 2), 2, 3));
     if (s.frameInterpolation === 'off' || s.frameInterpolation === 'flow') st.frameInterpolation = s.frameInterpolation;
     if (s.frameInterpolationFps === 60 || s.frameInterpolationFps === 120 || s.frameInterpolationFps === 144) st.frameInterpolationFps = s.frameInterpolationFps;
+    if (state.videoOverrides) {
+      if (state.videoOverrides.superResolution) st.superResolution = state.videoOverrides.superResolution;
+      if (state.videoOverrides.frameInterpolation) st.frameInterpolation = state.videoOverrides.frameInterpolation;
+      if (state.videoOverrides.frameInterpolationFps) st.frameInterpolationFps = state.videoOverrides.frameInterpolationFps;
+    }
     if (s.muted !== undefined) st.muted = !!s.muted;
     if (s.danmaku && typeof s.danmaku === 'object') Object.assign(st.danmaku, sanitizeDanmaku(s.danmaku));
     if (s.assist && typeof s.assist === 'object') Object.assign(st.assist, sanitizeAssist(s.assist));
@@ -3429,6 +3443,8 @@
     markPlayChoice('aspectRatio', st.aspectRatio);
     markPlayChoice('playStrategy', st.playStrategy);
     markPlayChoice('volumeBalance', st.volumeBalance);
+    markPlayChoice('superResolution', st.superResolution);
+    markPlayChoice('interp', st.frameInterpolation === 'flow' ? String(st.frameInterpolationFps) : 'off');
   }
 
   function markPlayChoice(group, value) {
@@ -3761,6 +3777,31 @@
 
   function setPlayChoice(key, value) {
     var st = state.settings;
+    if (key === 'superResolution') {
+      if (state.isLive || (value !== 'off' && value !== 'performance' && value !== 'quality')) return;
+      if (st.superResolution === value) return;
+      st.superResolution = value;
+      if (!state.videoOverrides) state.videoOverrides = {};
+      state.videoOverrides.superResolution = value;
+      syncPlaySettingsUI();
+      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
+      return;
+    }
+    if (key === 'interp') {
+      if (state.isLive) return;
+      var fps = value === 'off' ? 0 : Math.round(num(value, 0));
+      if (value !== 'off' && fps !== 60 && fps !== 120 && fps !== 144) return;
+      var mode = value === 'off' ? 'off' : 'flow';
+      if (st.frameInterpolation === mode && (mode === 'off' || st.frameInterpolationFps === fps)) return;
+      st.frameInterpolation = mode;
+      if (mode === 'flow') st.frameInterpolationFps = fps;
+      if (!state.videoOverrides) state.videoOverrides = {};
+      state.videoOverrides.frameInterpolation = st.frameInterpolation;
+      state.videoOverrides.frameInterpolationFps = st.frameInterpolationFps;
+      syncPlaySettingsUI();
+      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
+      return;
+    }
     if (st[key] === value) return;
     st[key] = value;
     syncPlaySettingsUI();

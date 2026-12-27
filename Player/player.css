@@ -2083,6 +2083,9 @@ input[type="range"]::-moz-range-thumb {
 .play-chip.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .play-chip.on:hover { background: var(--accent); color: var(--accent-ink); }
 .play-main { display: flex; flex-direction: column; min-width: 0; }
+.play-local-note { padding: 5px 10px 1px; font-size: 11px; line-height: 1.4; color: var(--ink-dim); }
+.stage.is-live .play-local-enhance,
+.stage.is-live .play-local-note { display: none; }
 /* 更多设置 replaces the default list in place; only the advanced tuning stays visible. */
 .popover-play.expanded .play-main { display: none; }
 .play-advanced { display: flex; flex-direction: column; min-width: 0; }
