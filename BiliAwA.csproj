@@ -65,6 +65,8 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Player/player.html" />
+    <EmbeddedResource Include="Player/enhance.js" />
+    <EmbeddedResource Include="Player/anime4k-webgpu.js" />
     <EmbeddedResource Include="Player/player.js" />
     <EmbeddedResource Include="Player/player.css" />
     <EmbeddedResource Include="Player/dash.all.min.js" />

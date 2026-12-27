@@ -39,6 +39,14 @@ public sealed class PlayerChannel
     }
 
     /// <summary>
+    /// Tells a player waiting on retry() that re-resolving the VOD failed, so it can show
+    /// its own error overlay (with its retry button) instead of waiting for the timeout.
+    /// </summary>
+    public void PushStreamRefreshFailed(string message) =>
+        Host?.Send("{\"type\":\"cmd\",\"name\":\"stream-refresh-failed\",\"value\":" +
+                   System.Text.Json.JsonSerializer.Serialize(message ?? "") + "}");
+
+    /// <summary>
     /// Stops the old stream as soon as another video is opened. Waiting for its replacement
     /// must not leave the previous video playing under the new title and comments.
     /// </summary>

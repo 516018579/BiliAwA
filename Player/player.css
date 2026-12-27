@@ -142,6 +142,18 @@ body {
   border-radius: 0;
 }
 
+/* WebGPU 画质增强的输出层：贴在视频框上，位于视频之上、弹幕与控件之下。
+   player.js 里的 enhance.js 会同步 left/top/width/height 到视频元素的实时矩形。 */
+.enhance-canvas {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+  background: transparent;
+  visibility: hidden;
+}
+.stage.mirror .enhance-canvas { transform: scaleX(-1); }
+
 .video::-webkit-media-controls,
 .video::-webkit-media-controls-panel,
 .video::-webkit-media-controls-play-button,

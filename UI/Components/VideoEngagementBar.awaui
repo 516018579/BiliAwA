@@ -27,6 +27,9 @@
       @if (_busy.Value == "fav") { <span class="ve-spin" aria-hidden="true"></span> } else { <Icon Document="@Icons.Get("BiliFav")" Size="17px" /> }
       <span class="ve-count">@Fmt.Count(Math.Max(0, Stat.Fav + _favDelta.Value))</span>
     </AwAUI.UI.Button>
+    <AwAUI.UI.Button class="@DmClass" title="弹幕列表" aria-label="弹幕列表" aria-expanded="@BoolText(_panel.Value == "danmaku")" @onclick="ToggleDanmaku">
+      <Icon Document="@Icons.Get("RailDanmaku")" Size="17px" />
+    </AwAUI.UI.Button>
   </div>
   @if (_panel.Value == "coin")
   {
@@ -117,11 +120,60 @@
       </div>
     </AwAUI.UI.Portal>
   }
+  @if (_panel.Value == "danmaku")
+  {
+    <!-- Same narrow right-edge flight as the favorite chooser: the portal box stays
+         completely to the right of the native player, so AwAUI never sees the player
+         as occluded and never snapshots it while the list is open. -->
+    <AwAUI.UI.Portal>
+      <div class="@("ve-dm-layer " + AppState.AccentClass)" role="presentation">
+        <div class="ve-dm-backdrop" @onclick="ClosePanel"></div>
+        <div class="ve-dm-panel" role="dialog" aria-modal="true" aria-label="弹幕列表">
+          <div class="ve-dm-head">
+            <div class="ve-dm-head-copy">
+              <text class="ve-dm-title">弹幕列表</text>
+              <text class="ve-dm-sub">@(Stat.Danmaku > 0 ? "共 " + Fmt.Count(Stat.Danmaku) + " 条弹幕" : "当前视频的弹幕")</text>
+            </div>
+            <AwAUI.UI.Button class="btn-el ve-dm-close" title="关闭弹幕列表" aria-label="关闭弹幕列表" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+          </div>
+          @if (_dmLoading.Value)
+          {
+            <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在加载弹幕…</text></div>
+          }
+          else if (_dmFailed.Value)
+          {
+            <div class="ve-dm-state">
+              <text>弹幕加载失败</text>
+              <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => _ = LoadDanmakuAsync())"><text>重试</text></AwAUI.UI.Button>
+            </div>
+          }
+          else if (_dm.Count == 0)
+          {
+            <div class="ve-dm-state"><text>还没有弹幕</text></div>
+          }
+          else
+          {
+            <div class="ve-dm-list" @onscroll="OnDanmakuScroll" role="list" aria-label="弹幕">
+              @for (var i = 0; i < DmVisibleCount; i++)
+              {
+                var dm = _dm[i];
+                <div class="ve-dm-row" @key="i">
+                  <span class="ve-dm-time">@DmTime(dm.Time)</span>
+                  <span class="ve-dm-text" title="@dm.Text">@dm.Text</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </AwAUI.UI.Portal>
+  }
 </div>
 
 @code {
     public long Aid { get; set; }
     public string Bvid { get; set; } = "";
+    public long Cid { get; set; }
     public Stat Stat { get; set; } = new();
     /// <summary>Opens the video on bilibili.com (toolbar action placed before Like).</summary>
     public Action? OnOpenWeb { get; set; }
@@ -139,6 +191,12 @@
     private readonly State<bool> _coinAlsoLike = new(true);
     private readonly State<bool> _foldersLoading = new(false);
     private readonly State<int> _folderRev = new(0);
+    private readonly State<bool> _dmLoading = new(false);
+    private readonly State<bool> _dmFailed = new(false);
+    private readonly State<int> _dmShown = new(0);
+    private List<BiliAwA.Core.Danmaku> _dm = new();
+    private long _dmCid;
+    private const int DmPageSize = 300;
     private readonly Ref<Element> _likeBtnRef = new();
     private readonly Ref<Element> _coinBtnRef = new();
     private readonly Ref<Element> _coinTrayRef = new();
@@ -170,6 +228,8 @@
     private string LikeClass => _liked.Value ? "btn-el ve-btn on like" : "btn-el ve-btn like";
     private string CoinClass => _coined.Value > 0 || _panel.Value == "coin" ? "btn-el ve-btn coin on" : "btn-el ve-btn coin";
     private string FavClass => _favorited.Value ? "btn-el ve-btn on fav" : "btn-el ve-btn fav";
+    private string DmClass => _panel.Value == "danmaku" ? "btn-el ve-btn ve-dm-btn on" : "btn-el ve-btn ve-dm-btn";
+    private int DmVisibleCount => Math.Min(_dm.Count, _dmShown.Value);
     private bool IsTripleDone => _liked.Value && _coined.Value > 0 && _favorited.Value;
     private string LikeTitle => _liked.Value ? "取消点赞" : "点赞这个视频";
     private string CoinTitle => IsTripleDone ? "已一键三连：点赞、投币并收藏" : _coined.Value >= 2 ? "已投满 2 枚 · 长按投币一键三连补齐" : "投币（长按一键三连）";
@@ -524,6 +584,60 @@
     }
 
     private void ClosePanel() { if (_busy.Value.Length == 0) _panel.Value = ""; }
+
+    private static string DmTime(double time)
+    {
+        var sec = (long)Math.Max(0, time);
+        var h = sec / 3600;
+        var m = sec % 3600 / 60;
+        var s = sec % 60;
+        return h > 0 ? h + ":" + m.ToString("00") + ":" + s.ToString("00") : m.ToString("00") + ":" + s.ToString("00");
+    }
+
+    private void ToggleDanmaku()
+    {
+        if (_panel.Value == "danmaku") { _panel.Value = ""; return; }
+        if (Cid <= 0) { AppState.Toast("弹幕尚未加载完成，请稍后再试"); return; }
+        _panel.Value = "danmaku";
+        if (DmNeedsLoad) _ = LoadDanmakuAsync();
+    }
+
+    private bool DmNeedsLoad => _dmCid != Cid || (_dm.Count == 0 && !_dmLoading.Value);
+
+    private async Task LoadDanmakuAsync()
+    {
+        var cid = Cid;
+        if (cid <= 0) return;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        _dmCid = cid;
+        _dmLoading.Value = true;
+        _dmFailed.Value = false;
+        try
+        {
+            var rows = await BiliAwA.Core.AppServices.Bili.Danmaku(cid, token);
+            if (!IsMounted || token.IsCancellationRequested || cid != Cid) return;
+            _dm = rows;
+            _dmShown.Value = Math.Min(rows.Count, DmPageSize);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (BiliAwA.Core.BiliException) { if (IsMounted && cid == Cid) _dmFailed.Value = true; }
+        catch { if (IsMounted && cid == Cid) _dmFailed.Value = true; }
+        finally
+        {
+            if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmLoading.Value = false;
+        }
+    }
+
+    // The list mounts a window of rows at a time: a popular video can have tens of
+    // thousands of danmaku, and laying them all out at once makes the flyout janky.
+    private void OnDanmakuScroll(ScrollEvent e)
+    {
+        if (e.Controller is not { } ctl) return;
+        if (ctl.MaxOffset.Y - ctl.OffsetY > 280) return;
+        if (_dmShown.Value >= _dm.Count) return;
+        _dmShown.Value = Math.Min(_dm.Count, _dmShown.Value + DmPageSize);
+    }
 
     // Closing the chooser from a pointer-down elsewhere must not let the following click
     // on the favorite trigger immediately reopen the panel (or toggle the favorite off).

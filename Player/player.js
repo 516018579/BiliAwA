@@ -94,6 +94,7 @@
       volume: 0.8, muted: false, speed: 1, autoPlay: true, skipOpEd: true, rememberTime: true, roundedCorners: true, motion: true,
       mirror: false, loopSingle: false, loopList: false, playMode: 'pause', aspectRatio: 'auto',
       playStrategy: 'default', volumeBalance: 'standard',
+      superResolution: 'off', superResolutionModel: 'auto', superResolutionScale: 2, frameInterpolation: 'off', frameInterpolationFps: 120,
       danmaku: {
         enabled: true, opacity: 0.9, fontSize: 25, speed: 6, density: 75, area: 60,
         showScroll: true, showTop: true, showBottom: true, bold: false, stroke: 1.2, mergeSame: true,
@@ -120,13 +121,14 @@
     kind: 'dash', url: '', audioUrl: null, title: '', subtitle: '', poster: '', cdnNode: '自动选择', cdnHost: '', bvid: '', aid: 0, page: 1, liveStart: 0,
     cdn: { currentKey: 'auto', currentLabel: '自动选择', nodes: [], results: [], testing: '', error: '', status: '', overseasOpen: false },
     duration: 0, qualities: [], qn: 0, chapters: [], sponsors: [], heat: null, storyboard: null,
-    isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [],
+    isLive: false, roomId: null, startTime: 0, pendingStart: 0, danmakuList: [], animeHint: false,
     // True only after an explicit user pause; a live stream that pauses on its own
     // resumes automatically unless the viewer chose to pause it.
     liveUserPaused: false,
 
     loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
     viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
+    refreshPending: false, refreshTimer: 0, refreshResume: false,
     teardownAt: 0, recoveries: 0, liveAutoRecovering: false, liveRefreshPending: false,
     liveRefreshTimer: 0, liveRetryTimer: 0,
     autoStarted: false, autoPlayPending: false, startedAt: 0,
@@ -2118,7 +2120,10 @@
     // Keep technical details (including signed stream URLs) in the dev console,
     // and show the viewer an actionable message instead.
     if (msg) warn('dash error:', msg, e);
-    if ((!state.loaded || state.resumeSeekPending) && state.recoveries < 2 && !state.retryScheduled) {
+    // A paused VOD can outlive its signed stream address; recover from an error at any
+    // point instead of only before the first frame. retry() now asks the host for a
+    // fresh address. Live keeps its own refresh loop and only retries here before load.
+    if ((!state.isLive || !state.loaded || state.resumeSeekPending) && state.recoveries < 2 && !state.retryScheduled) {
       state.recoveries += 1;
       state.retryScheduled = true;
       toast('视频连接中断，正在重试…');
@@ -2661,6 +2666,15 @@
   function handleLoad(p) {
     if (!p || typeof p !== 'object') return;
 
+    /* A stream refresh requested by retry() must keep the automatic-retry budget (else a
+       dead address loops forever) and the intent to resume playing. Any other load is a
+       new playback episode with a fresh budget. */
+    if (state.refreshTimer) { clearTimeout(state.refreshTimer); state.refreshTimer = 0; }
+    var streamRefresh = !!state.refreshPending;
+    state.refreshPending = false;
+    var refreshResume = !!state.refreshResume;
+    state.refreshResume = false;
+
     clearLiveAutoRetry();
     clearTimeout(state.liveRefreshTimer);
     state.liveRefreshTimer = 0;
@@ -2720,7 +2734,7 @@
     state.viewerCount = 0;
     renderViewerCount();
     state.error = null;
-    state.recoveries = 0;
+    if (!streamRefresh) state.recoveries = 0;
     state.autoStarted = false;
     state.assist.key = null;
     state.assist.since = 0;
@@ -2769,6 +2783,7 @@
       }
     }
     state.qn = resolveQuality(num(p.currentQn, 0), state.qualities);
+    state.animeHint = !!p.anime;
     if (p.settings && typeof p.settings === 'object') applySettings(p.settings, true);
 
     el.title.textContent = state.title || '视频';
@@ -2805,7 +2820,7 @@
     state.volume = state.settings.volume;
     state.rate = state.isLive ? 1 : state.settings.speed;
     // A live stream has no paused resting state: always start/reconnect it playing.
-    state.autoPlayPending = state.isLive || !!state.settings.autoPlay;
+    state.autoPlayPending = state.isLive || !!state.settings.autoPlay || refreshResume;
     try { video.playbackRate = state.rate; } catch (e) { /* noop */ }
 
     Danmaku.resize();
@@ -2887,6 +2902,13 @@
     if (typeof name !== 'string') return;
     switch (name) {
       case 'prepare-video-load': prepareVideoLoad(); return;
+      case 'stream-refresh-failed':
+        if (state.refreshPending) {
+          state.refreshPending = false;
+          if (state.refreshTimer) { clearTimeout(state.refreshTimer); state.refreshTimer = 0; }
+          fail(typeof value === 'string' && value ? value : '获取播放地址失败，请重试');
+        }
+        return;
       case 'play': play(); break;
       case 'pause': pause(); break;
       case 'toggle': toggle(); break;
@@ -3033,6 +3055,11 @@
     if (s.aspectRatio === 'auto' || s.aspectRatio === '4:3' || s.aspectRatio === '16:9') st.aspectRatio = s.aspectRatio;
     if (s.playStrategy === 'default' || s.playStrategy === 'av1' || s.playStrategy === 'hevc' || s.playStrategy === 'avc') st.playStrategy = s.playStrategy;
     if (s.volumeBalance === 'standard' || s.volumeBalance === 'high' || s.volumeBalance === 'off') st.volumeBalance = s.volumeBalance;
+    if (s.superResolution === 'off' || s.superResolution === 'performance' || s.superResolution === 'quality') st.superResolution = s.superResolution;
+    if (s.superResolutionModel === 'auto' || s.superResolutionModel === 'general' || s.superResolutionModel === 'anime') st.superResolutionModel = s.superResolutionModel;
+    if (s.superResolutionScale !== undefined) st.superResolutionScale = Math.round(clamp(num(s.superResolutionScale, 2), 2, 3));
+    if (s.frameInterpolation === 'off' || s.frameInterpolation === 'flow') st.frameInterpolation = s.frameInterpolation;
+    if (s.frameInterpolationFps === 60 || s.frameInterpolationFps === 120 || s.frameInterpolationFps === 144) st.frameInterpolationFps = s.frameInterpolationFps;
     if (s.muted !== undefined) st.muted = !!s.muted;
     if (s.danmaku && typeof s.danmaku === 'object') Object.assign(st.danmaku, sanitizeDanmaku(s.danmaku));
     if (s.assist && typeof s.assist === 'object') Object.assign(st.assist, sanitizeAssist(s.assist));
@@ -3080,6 +3107,7 @@
     renderSponsorMarks(mediaDuration());
     scheduleLayout();
     Subtitles.settingsChanged();
+    if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
   }
 
   /* ---- 10. ui ------------------------------------------------------------ */
@@ -3330,6 +3358,24 @@
     Bridge.send('refresh-live', { auto: !!auto });
   }
 
+  var STREAM_REFRESH_TIMEOUT_MS = 12000;
+
+  /* A VOD address is signed and can expire while the video is paused. Reopening that
+     URL fails forever, so ask the native page to resolve the current part again and
+     hand back a complete load message (playback resumes from the same position). */
+  function requestFreshStream(at) {
+    if (state.refreshPending) return;
+    state.refreshPending = true;
+    clearTimeout(state.refreshTimer);
+    state.refreshTimer = setTimeout(function () {
+      state.refreshTimer = 0;
+      if (!state.refreshPending) return;
+      state.refreshPending = false;
+      fail('获取播放地址超时，请重试');
+    }, STREAM_REFRESH_TIMEOUT_MS);
+    Bridge.send('refresh-stream', { time: Math.max(0, num(at, 0)) });
+  }
+
   function retry() {
     if (!state.url) { fail('缺少播放地址'); return; }
     var at = state.pendingStart > 0 ? state.pendingStart
@@ -3345,7 +3391,9 @@
     if (state.switching) { state.switching = false; el.loadingText.textContent = '加载中…'; }
     Danmaku.seekTo(Math.max(0, at));
     setBuffering(true, '重新连接…');
-    setupSource();
+    if (state.isLive) { setupSource(); return; }
+    state.refreshResume = state.autoPlayPending;
+    requestFreshStream(Math.max(0, at));
   }
 
   function updateVolumeUI() {
@@ -5138,6 +5186,7 @@
     video.addEventListener('playing', function () {
       setBuffering(false);
       clearStallWatchdog();
+      state.recoveries = 0;
       /* Older WebKit without frame callbacks: give the visible renderer time to
          present its first frame behind the entry surface. */
       if (typeof video.requestVideoFrameCallback !== 'function') {
@@ -5610,8 +5659,11 @@
     el.theaterBtn.addEventListener('click', function () { setTheater(); });
     el.fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); });
     el.retryBtn.addEventListener('click', function () {
-      if (state.isLive) refreshLiveStream('正在刷新直播流…');
-      else retry();
+      if (state.isLive) { refreshLiveStream('正在刷新直播流…'); return; }
+      /* A manual retry gets a fresh budget: automatic attempts already stopped at the
+         limit that showed the error overlay. */
+      state.recoveries = 0;
+      retry();
     });
 
     el.skipPill.addEventListener('click', function () {
@@ -6293,4 +6345,5 @@
   };
 
   boot();
+
 })();

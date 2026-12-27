@@ -1608,6 +1608,84 @@
   </div>
 }
 
+@if (Section == "player-quality")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">画质增强</div>
+      <div class="hint">使用 WebGPU 在播放时实时处理画面，直播不启用；设备不支持时保留原生播放</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">超分辨率</text>
+        <span>把低于屏幕显示分辨率的画面放大并锐化，1080P 以上不处理</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolution == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolution", "off")))">关闭</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolution == "performance" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolution", "performance")))">性能</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolution == "quality" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolution", "quality")))">质量</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">超分模型</text>
+        <span>自动：动画/番剧/国创等用 Anime4K，其余用通用模型；通用：自适应锐化，适合实拍画面；Anime4K：动画线条与色块专用，体积更大</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolutionModel == "auto" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolutionModel", "auto")))">自动</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolutionModel == "general" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolutionModel", "general")))">通用</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolutionModel == "anime" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "superResolutionModel", "anime")))">Anime4K</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">超分倍率</text>
+        <span>实际倍率还受播放窗口大小限制；Anime4K 固定 2×（质量模式 540P 以下可放大到窗口大小）</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolutionScale == 2 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "superResolutionScale", 2, true)))">2×</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SuperResolutionScale == 3 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "superResolutionScale", 3, true)))">3×</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">补帧</text>
+        <span>运动补偿插帧，只在输出帧率高于片源帧率时生效</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.FrameInterpolation == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "frameInterpolation", "off")))">关闭</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.FrameInterpolation == "flow" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "frameInterpolation", "flow")))">光流补帧</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">补帧上限</text>
+        <span>输出帧率不会超过该值，也不会超过屏幕刷新率</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.FrameInterpolationFps == 60 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "frameInterpolationFps", 60, true)))">60</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.FrameInterpolationFps == 120 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "frameInterpolationFps", 120, true)))">120</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.FrameInterpolationFps == 144 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "frameInterpolationFps", 144, true)))">144</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
 
 @if (Section == "assist")
 {

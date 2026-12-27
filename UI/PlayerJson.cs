@@ -24,6 +24,8 @@ internal sealed class PlayerPayloadDto
     public string Bvid { get; set; } = "";
     public int Page { get; set; } = 1;
     public long Aid { get; set; }
+    /// <summary>Animation-like video; the automatic super-resolution model then uses Anime4K.</summary>
+    public bool Anime { get; set; }
     public string Url { get; set; } = "";
     public string? AudioUrl { get; set; }
     public string Title { get; set; } = "";
@@ -138,6 +140,11 @@ internal sealed class PlayerSettingsDto
     public string AspectRatio { get; set; } = "";
     public string PlayStrategy { get; set; } = "";
     public string VolumeBalance { get; set; } = "";
+    public string SuperResolution { get; set; } = "off";
+    public string SuperResolutionModel { get; set; } = "auto";
+    public int SuperResolutionScale { get; set; } = 2;
+    public string FrameInterpolation { get; set; } = "off";
+    public int FrameInterpolationFps { get; set; } = 120;
     public PlayerDanmakuDto Danmaku { get; set; } = new();
     public PlayerAssistDto Assist { get; set; } = new();
     public PlayerSubtitleDto Subtitle { get; set; } = new();

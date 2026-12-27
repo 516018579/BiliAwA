@@ -235,6 +235,9 @@ public partial class BiliClient
     {
         var data = await GetAsync("https://api.bilibili.com/x/web-interface/view",
             new Dictionary<string, string> { ["bvid"] = bvid }, RefererMain, ct).ConfigureAwait(false);
+        // Tags only refine the automatic super-resolution choice (animation wording such as
+        // MAD/手书/虚拟UP), so fetch them in parallel with the detail instead of delaying it.
+        var tagsTask = TagNamesAsync(bvid, ct);
 
         var detail = new VideoDetail
         {
@@ -245,6 +248,8 @@ public partial class BiliClient
             Desc = data.Str("desc"),
             Cover = J.AbsUrl(data.Str("pic")),
             Pubdate = data.Long("pubdate"),
+            Tid = data.Long("tid"),
+            Tname = data.Str("tname"),
             IsUpowerExclusive = data.Bool("is_upower_exclusive"),
             IsUpowerPlay = data.Bool("is_upower_play"),
             Owner = new Owner
@@ -339,7 +344,29 @@ public partial class BiliClient
         {
             detail.Charge = await LoadChargeInfoAsync(detail, ct).ConfigureAwait(false);
         }
+        try
+        {
+            detail.IsAnime = AnimeClassifier.IsAnime(detail.Tid, detail.Tname, await tagsTask.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Tags are optional; a failure simply falls back to the zone-only decision.
+        }
         return detail;
+    }
+
+    /// <summary>User-facing tags of a video, used by the automatic super-resolution model.</summary>
+    private async Task<List<string>> TagNamesAsync(string bvid, CancellationToken ct)
+    {
+        var data = await GetAsync("https://api.bilibili.com/x/tag/archive/tags",
+            new Dictionary<string, string> { ["bvid"] = bvid }, RefererMain, ct).ConfigureAwait(false);
+        var names = new List<string>();
+        foreach (var tag in data.Items()) names.Add(tag.Str("tag_name"));
+        return names;
     }
 
     private async Task<VideoChargeInfo?> LoadChargeInfoAsync(VideoDetail detail, CancellationToken ct)

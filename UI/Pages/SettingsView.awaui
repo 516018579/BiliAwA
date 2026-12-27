@@ -22,6 +22,16 @@
           </div>
         </div>
       }
+      @if (_tab.Value == "player")
+      {
+        <div class="dm-settings-tabs">
+          <div class="seg" role="group" aria-label="播放设置分类">
+            <AwAUI.UI.Button class="@("btn-el" + (_playerTab.Value == "play" ? " on" : ""))" aria-pressed="@(_playerTab.Value == "play" ? "true" : "false")" @onclick="@(() => GoPlayer("play"))"><text>播放</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (_playerTab.Value == "quality" ? " on" : ""))" aria-pressed="@(_playerTab.Value == "quality" ? "true" : "false")" @onclick="@(() => GoPlayer("quality"))"><text>画质</text></AwAUI.UI.Button>
+            <TabGlide />
+          </div>
+        </div>
+      }
       <SettingsForm Section="@FormSection" @key="FormSection" />
     </div>
   </div>
@@ -40,7 +50,7 @@
         ("dynamic", "动态", "MessageSquare", "关注动态的屏蔽规则"),
         ("danmaku", "弹幕设置", "Subtitles", "视频与直播弹幕样式及屏蔽"),
         ("live", "直播设置", "Radio", "天选福袋与直播画质"),
-        ("player", "播放设置", "PlayCircle", "清晰度、音量与进度"),
+        ("player", "播放设置", "PlayCircle", "清晰度、画质增强与进度"),
         ("assist", "空降助手", "Zap", "自动跳过片头片尾"),
         ("cdn", "CDN 检查", "Gauge", "线路测速与锁定"),
         ("cache", "WebView 缓存", "Trash2", "播放器网络缓存自动清理"),
@@ -51,9 +61,13 @@
     // Video and live danmaku keep separate settings; both are classified under
     // the single "弹幕设置" page with two tabs.
     private readonly State<string> _dmTab = new("video");
+    // 播放设置下的两个子标签：播放（清晰度/音量/进度）与画质（超分/补帧）。
+    private readonly State<string> _playerTab = new("play");
     private string _chrome = "";
     private string FormSection =>
-        _tab.Value != "danmaku" ? _tab.Value : (_dmTab.Value == "live" ? "live-danmaku" : "danmaku");
+        _tab.Value == "danmaku" ? (_dmTab.Value == "live" ? "live-danmaku" : "danmaku")
+        : _tab.Value == "player" ? (_playerTab.Value == "quality" ? "player-quality" : "player")
+        : _tab.Value;
 
     protected override void OnMount()
     {
@@ -97,6 +111,7 @@
     {
         var tab = Ctx.Route.Current.Value.Get("tab");
         var dm = Ctx.Route.Current.Value.Get("dm");
+        var pt = Ctx.Route.Current.Value.Get("pt");
         // The former standalone live-danmaku page now lives in the live tab of
         // the 弹幕设置 page; keep old links working.
         if (tab == "live-danmaku")
@@ -108,6 +123,7 @@
         if (tab == "window" || tab == "messages") tab = "appearance";
         if (tab is null || !IsTab(tab)) return;
         if (dm == "live" || dm == "video") _dmTab.Value = dm;
+        if (pt == "play" || pt == "quality") _playerTab.Value = pt;
         if (tab != _tab.Value) _tab.Value = tab;
     }
 
@@ -122,7 +138,8 @@
     {
         if (_tab.Value != key) _tab.Value = key;
         var dm = key == "danmaku" && _dmTab.Value == "live" ? "&dm=live" : "";
-        Ctx.Route.Replace("/settings?tab=" + key + dm);
+        var pt = key == "player" && _playerTab.Value == "quality" ? "&pt=quality" : "";
+        Ctx.Route.Replace("/settings?tab=" + key + dm + pt);
     }
 
     private void GoDm(string dm)
@@ -130,6 +147,13 @@
         if (_tab.Value != "danmaku") _tab.Value = "danmaku";
         if (_dmTab.Value != dm) _dmTab.Value = dm;
         Ctx.Route.Replace("/settings?tab=danmaku" + (dm == "live" ? "&dm=live" : ""));
+    }
+
+    private void GoPlayer(string pt)
+    {
+        if (_tab.Value != "player") _tab.Value = "player";
+        if (_playerTab.Value != pt) _playerTab.Value = pt;
+        Ctx.Route.Replace("/settings?tab=player" + (pt == "quality" ? "&pt=quality" : ""));
     }
 
     private static string Subtitle(string key)

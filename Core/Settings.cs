@@ -67,6 +67,16 @@ public sealed class PlayerSettings
     public string PlayStrategy { get; set; } = "default";
     /// <summary>Audio level balancing: "standard", "high" or "off".</summary>
     public string VolumeBalance { get; set; } = "standard";
+    /// <summary>WebGPU super resolution: "off", "performance" (lighter sharpen) or "quality".</summary>
+    public string SuperResolution { get; set; } = "off";
+    /// <summary>Super resolution model: "auto" (by video type), "general" or "anime" (Anime4K).</summary>
+    public string SuperResolutionModel { get; set; } = "auto";
+    /// <summary>Super resolution scale factor: 2 or 3 (capped by the displayed size).</summary>
+    public int SuperResolutionScale { get; set; } = 2;
+    /// <summary>Frame interpolation mode: "off" or "flow" (block motion compensation).</summary>
+    public string FrameInterpolation { get; set; } = "off";
+    /// <summary>Upper limit of the interpolated output frame rate: 60, 120 or 144.</summary>
+    public int FrameInterpolationFps { get; set; } = 120;
 }
 
 /// <summary>字幕显示偏好：语言、双语与外观。</summary>
@@ -323,6 +333,11 @@ public sealed class SettingsModel
         s.Player.AspectRatio = s.Player.AspectRatio is "4:3" or "16:9" ? s.Player.AspectRatio : d.Player.AspectRatio;
         s.Player.PlayStrategy = s.Player.PlayStrategy is "av1" or "hevc" or "avc" ? s.Player.PlayStrategy : d.Player.PlayStrategy;
         s.Player.VolumeBalance = s.Player.VolumeBalance is "high" or "off" ? s.Player.VolumeBalance : d.Player.VolumeBalance;
+        s.Player.SuperResolution = s.Player.SuperResolution is "performance" or "quality" ? s.Player.SuperResolution : d.Player.SuperResolution;
+        s.Player.SuperResolutionModel = s.Player.SuperResolutionModel is "auto" or "general" or "anime" ? s.Player.SuperResolutionModel : d.Player.SuperResolutionModel;
+        s.Player.SuperResolutionScale = s.Player.SuperResolutionScale is 2 or 3 ? s.Player.SuperResolutionScale : d.Player.SuperResolutionScale;
+        s.Player.FrameInterpolation = s.Player.FrameInterpolation is "flow" ? s.Player.FrameInterpolation : d.Player.FrameInterpolation;
+        s.Player.FrameInterpolationFps = s.Player.FrameInterpolationFps is 60 or 120 or 144 ? s.Player.FrameInterpolationFps : d.Player.FrameInterpolationFps;
         s.Subtitle.Lan = (s.Subtitle.Lan ?? "").Trim();
         s.Subtitle.SecondLan = (s.Subtitle.SecondLan ?? "").Trim();
         if (s.Subtitle.FontScale <= 0) s.Subtitle.FontScale = d.Subtitle.FontScale;

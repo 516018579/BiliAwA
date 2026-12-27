@@ -113,6 +113,11 @@ public sealed class VideoDetail
     public string Desc { get; set; } = "";
     public string Cover { get; set; } = "";
     public long Pubdate { get; set; }
+    /// <summary>Bilibili zone id; the automatic super-resolution model uses it.</summary>
+    public long Tid { get; set; }
+    public string Tname { get; set; } = "";
+    /// <summary>Looks like animation (zone or tags); picks Anime4K for the automatic model.</summary>
+    public bool IsAnime { get; set; }
     public Owner Owner { get; set; } = new();
     public Stat Stat { get; set; } = new();
     public List<VideoPage> Pages { get; set; } = new();

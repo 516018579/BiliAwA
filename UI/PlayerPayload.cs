@@ -119,6 +119,7 @@ public static class PlayerPayload
             Bvid = bvid,
             Page = Math.Max(1, page),
             Aid = detail?.Aid ?? 0,
+            Anime = detail?.IsAnime ?? false,
             Url = play.Url,
             AudioUrl = string.IsNullOrEmpty(play.AudioUrl) ? null : play.AudioUrl,
             Title = title,
@@ -156,6 +157,11 @@ public static class PlayerPayload
                 AspectRatio = settings.Player.AspectRatio,
                 PlayStrategy = settings.Player.PlayStrategy,
                 VolumeBalance = settings.Player.VolumeBalance,
+                SuperResolution = settings.Player.SuperResolution,
+                SuperResolutionModel = settings.Player.SuperResolutionModel,
+                SuperResolutionScale = settings.Player.SuperResolutionScale,
+                FrameInterpolation = settings.Player.FrameInterpolation,
+                FrameInterpolationFps = settings.Player.FrameInterpolationFps,
                 Danmaku = new PlayerDanmakuDto
                 {
                     Enabled = settings.Danmaku.Enabled,

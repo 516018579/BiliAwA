@@ -69,7 +69,7 @@
                                 }
                             </div>
                             <div class="vw-info-actions">
-                                <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" />
+                                <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Cid="@_cid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" />
                             </div>
                             <VideoInfo Detail="@_detail.Value" HideDescription="@true" HideStats="@true" />
                             @if (info.Pages.Count > 1)
@@ -167,7 +167,7 @@ else
                             }
                         </div>
                         <div class="grow"></div>
-                        <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" />
+                        <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Cid="@_cid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" />
                     </div>
                     <VideoInfo Detail="@d" HideDescription="@true" HideStats="@true" />
                 </div>
@@ -256,6 +256,10 @@ else
     // from the previous video can never overwrite the state of the one being opened now.
     private int _viewGeneration;
     private int _playGeneration;
+    // The request in flight was a re-resolve of the current address (see RefreshStream):
+    // a failure must leave the player's own error overlay and retry button usable instead
+    // of covering them with a native one.
+    private bool _refreshRequested;
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
@@ -722,6 +726,7 @@ else
             // player silently kept the previous video.
             _loadedKey = key;
             _loadedStrategy = Settings.Player.PlayStrategy;
+            _refreshRequested = false;
             Ctx.Player.SetLoad(payload);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
@@ -735,7 +740,13 @@ else
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (Current()) _error.Value = ex.Message;
+            if (!Current()) return;
+            if (_refreshRequested)
+            {
+                _refreshRequested = false;
+                Ctx.Player.PushStreamRefreshFailed(string.IsNullOrEmpty(ex.Message) ? "获取播放地址失败，请重试" : ex.Message);
+            }
+            else _error.Value = ex.Message;
         }
     }
 
@@ -829,6 +840,7 @@ else
     private void SwitchPart(long cid)
     {
         if (cid == _cid) return;
+        AppState.RequestFloatingPanelsDismiss();
         _seekTo = 0;
         _time = 0;
         _loadedKey = "";
@@ -906,6 +918,21 @@ else
         if (_cts != null) BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
     }
 
+    /// <summary>
+    /// Re-resolves the stream address for the current part. A VOD paused for a long time can
+    /// outlive its signed playurl; reopening the stale address fails forever, so the player
+    /// asks for a fresh one and receives a normal load message seeking to where it was.
+    /// </summary>
+    private void RefreshStream()
+    {
+        if (_cts == null) return;
+        if (_detail.Value is { IsUpowerExclusive: true, IsUpowerPlay: false }) return;
+        _error.Value = "";
+        _refreshRequested = true;
+        _loadedKey = "";
+        BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
+    }
+
     private void OnPlayerMessage(string raw)
     {
         try
@@ -941,6 +968,11 @@ else
                 case "quality-change":
                     if (_loadedKey.Length == 0) break;
                     if (root.TryGetProperty("qn", out var qcEl) && qcEl.TryGetInt64(out var qc)) SwitchQuality(qc);
+                    break;
+                case "refresh-stream":
+                    if (root.TryGetProperty("time", out var rfEl) && rfEl.TryGetDouble(out var rfTime))
+                        _seekTo = Math.Max(0, rfTime);
+                    RefreshStream();
                     break;
                 case "danmaku-settings":
                     if (root.TryGetProperty("settings", out var ds))
