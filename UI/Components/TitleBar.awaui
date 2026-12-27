@@ -663,11 +663,15 @@
     private void OnRouteChanged()
     {
         var route = Ctx.Route.Current.Value;
+        // Leaving the search page clears the query left in the titlebar box, so
+        // the next page shows an empty search field instead of the old keywords.
+        var leavingSearch = _lastRouteName == "search" && route.Name != "search";
         // MineView is rebuilt on navigation, so its tab used to start on history
         // every time the page opened. Mirror that with the shared titlebar state.
         if (route.Name == "mine" && _lastRouteName != "mine") AppState.MineTab.Value = "history";
         _lastRouteName = route.Name;
         if (route.Name == "search") _text.Value = route.Get("q") ?? "";
+        else if (leavingSearch) _text.Value = "";
         _open.Value = false;
         ReleasePlayerFreeze();
         ResetHover();

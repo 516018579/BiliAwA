@@ -37,6 +37,7 @@
     {
         ("appearance", "外观主题", "Palette", "主题、动效、窗口布局与私信"),
         ("recommend", "推荐流", "Sparkles", "推荐卡片与屏蔽规则"),
+        ("dynamic", "动态", "MessageSquare", "关注动态的屏蔽规则"),
         ("danmaku", "弹幕设置", "Subtitles", "视频与直播弹幕样式及屏蔽"),
         ("live", "直播设置", "Radio", "天选福袋与直播画质"),
         ("player", "播放设置", "PlayCircle", "清晰度、音量与进度"),

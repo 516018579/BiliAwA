@@ -340,6 +340,12 @@ public sealed class DynamicItem
     public bool Liked { get; set; }
     public bool IsTop { get; set; }
     public string Badge { get; set; } = "";
+    /// <summary>视频卡片的“限时免费”角标（module_dynamic.major.archive.badge.text）。</summary>
+    public string ArchiveBadge { get; set; } = "";
+    /// <summary>module_author.pub_action，例如“投稿了直播回放”。</summary>
+    public string PubAction { get; set; } = "";
+    /// <summary>充电专属动态（basic.is_only_fans）；已开通充电的内容仍会带上该标记。</summary>
+    public bool IsOnlyFans { get; set; }
     public DynamicBlocked? Blocked { get; set; }
 }
 

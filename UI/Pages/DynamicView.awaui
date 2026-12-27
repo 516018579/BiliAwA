@@ -110,6 +110,16 @@ else
                 <text class="t-p">@EmptyText</text>
               </div>
             }
+            else if (!_loading.Value && _error.Value.Length == 0 && _items.Value.Count > 0 && ShownItems.Count == 0)
+            {
+              <div class="state">
+                <div class="icon">
+                  <Icon Document="@Icons.Get("Filter")" Size="24px" />
+                </div>
+                <text class="t-h3">动态都被屏蔽规则隐藏了</text>
+                <text class="t-p">可在「设置 → 动态」中调整屏蔽的 UP、关键词或过滤开关。</text>
+              </div>
+            }
             @if (_error.Value.Length > 0 && _items.Value.Count == 0)
             {
               <div class="state">
@@ -307,7 +317,7 @@ else
         get
         {
             var filter = AppState.DynamicFilter.Value;
-            var all = _items.Value;
+            var all = DynamicFeedFilter.Apply(_items.Value, AppState.Settings.Value.Dynamic);
             if (filter == "video") return all.Where(i => i.Video != null).ToList();
             if (filter == "image") return all.Where(i => i.Images.Count > 0 && i.Video == null).ToList();
             return all;

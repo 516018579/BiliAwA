@@ -165,6 +165,8 @@ public partial class BiliClient
                 CommentId = basic.Str("comment_id_str"),
                 CommentType = basic.Int("comment_type"),
                 IsTop = type.Contains("TOP", StringComparison.Ordinal),
+                PubAction = author.Str("pub_action"),
+                IsOnlyFans = basic.Bool("is_only_fans"),
                 Like = modules.Prop("module_stat").Prop("like").Long("count"),
                 Liked = it.Bool("has_like"),
                 Comment = modules.Prop("module_stat").Prop("comment").Long("count"),
@@ -300,6 +302,8 @@ public partial class BiliClient
                     Duration = ParseDuration(archive.Str("duration_text")),
                     PlayText = archive.Prop("stat").Str("play"),
                 };
+                var archiveBadge = archive.Prop("badge").Str("text");
+                if (archiveBadge.Contains("限时免费", StringComparison.Ordinal)) item.ArchiveBadge = archiveBadge;
                 if (item.Text.Length == 0) item.Text = item.Video.Title;
             }
 

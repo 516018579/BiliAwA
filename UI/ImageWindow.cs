@@ -79,11 +79,13 @@ public static class ImageWindow
             if (!w.IsClosed) w.Close();
         }
         w.Deactivated += OnDeactivated;
+        var native = NativeWindowRelease.Capture(w);
         w.Closed += _ =>
         {
             w.Deactivated -= OnDeactivated;
             if (ReferenceEquals(s_window, w)) s_window = null;
             if (ReferenceEquals(s_host, host)) s_host = null;
+            NativeWindowRelease.Release(native);
         };
         manager.Show(window);
         window.BringToFront();

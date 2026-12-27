@@ -299,9 +299,24 @@ else
               <img class="dyn-face" src="@Fmt.Face(d.Owner.Face)" alt="" @onclick="@(() => OpenOwner(d.Owner.Mid))" />
               <div class="dyn-who">
                 <text class="t-b" @onclick="@(() => OpenOwner(d.Owner.Mid))">@d.Owner.Name</text>
-                @if (d.Badge.Length > 0)
+                @if (d.Badge.Length > 0 || d.ArchiveBadge.Length > 0)
                 {
-                  <span class="dy-badge">@d.Badge</span>
+                  <div class="dyn-badges">
+                    @if (d.Badge.Length > 0)
+                    {
+                      <span class="dy-badge">
+                        @if (d.Badge.Contains("充电", StringComparison.Ordinal))
+                        {
+                          <Icon Document="@Icons.Get("Zap")" Size="11px" />
+                        }
+                        <text>@d.Badge</text>
+                      </span>
+                    }
+                    @if (d.ArchiveBadge.Length > 0)
+                    {
+                      <span class="dy-badge dy-badge-free">@d.ArchiveBadge</span>
+                    }
+                  </div>
                 }
               </div>
               @if (d.IsTop)
@@ -316,7 +331,10 @@ else
                 <div class="dy-blocked-head">
                   @if (blocked.Charging)
                   {
-                    <span class="dy-blocked-tag">充电专属</span>
+                    <span class="dy-blocked-tag">
+                      <Icon Document="@Icons.Get("Zap")" Size="12px" />
+                      <text>充电专属</text>
+                    </span>
                   }
                   <text class="t-b">@blocked.Title</text>
                 </div>
@@ -336,15 +354,16 @@ else
             @if (d.Images is { Count: > 0 } images)
             {
               <div class="@("dyn-images" + ImageShape(images.Count))">
-                @foreach (var src in images.Take(9).ToList())
+                @for (var i = 0; i < Math.Min(images.Count, 9); i++)
                 {
-                  <div class="dyn-img" @key="src">
-                    <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
+                  var idx = i;
+                  <div class="dyn-img" @key="@($"{d.Id}-img-{idx}")">
+                    <img src="@Fmt.Img(images[idx], 640)" alt="" loading="lazy" />
+                    @if (idx == 8 && images.Count > 9)
+                    {
+                      <span class="dyn-img-more">+@(images.Count - 9)</span>
+                    }
                   </div>
-                }
-                @if (images.Count > 9)
-                {
-                  <span class="chip more">@("+" + (images.Count - 9))</span>
                 }
               </div>
             }
@@ -431,10 +450,15 @@ else
                 @if (orig.Images is { Count: > 0 } origImages)
                 {
                   <div class="@("dyn-images small" + ImageShape(origImages.Count))">
-                    @foreach (var src in origImages)
+                    @for (var i = 0; i < Math.Min(origImages.Count, 9); i++)
                     {
-                      <div class="dyn-img" @key="src">
-                        <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
+                      var idx = i;
+                      <div class="dyn-img" @key="@($"{d.Id}-orig-img-{idx}")">
+                        <img src="@Fmt.Img(origImages[idx], 480)" alt="" loading="lazy" />
+                        @if (idx == 8 && origImages.Count > 9)
+                        {
+                          <span class="dyn-img-more">+@(origImages.Count - 9)</span>
+                        }
                       </div>
                     }
                   </div>

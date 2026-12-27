@@ -36,6 +36,17 @@ public sealed class RecommendSettings
     public List<string> BlockedUps { get; set; } = new();
 }
 
+/// <summary>设置 → 动态：关注动态时间线的屏蔽规则。</summary>
+public sealed class DynamicSettings
+{
+    /// <summary>隐藏 UP 主投稿的直播回放动态。</summary>
+    public bool BlockLiveReplay { get; set; }
+    /// <summary>隐藏未开通充电时只能看到“充电专属”标记的充电动态。</summary>
+    public bool BlockCharging { get; set; }
+    public List<string> BlockedUps { get; set; } = new();
+    public List<string> BlockedKeywords { get; set; } = new();
+}
+
 public sealed class PlayerSettings
 {
     public long Quality { get; set; } = 80;
@@ -210,6 +221,7 @@ public sealed class SettingsModel
     public string WindowMode { get; set; } = "single";
     public string VideoLayout { get; set; } = "web";
     public RecommendSettings Recommend { get; set; } = new();
+    public DynamicSettings Dynamic { get; set; } = new();
     public DanmakuSettings Danmaku { get; set; } = new();
     public DanmakuSettings LiveDanmaku { get; set; } = new() { FontSize = 18, Area = 100, Density = 90 };
     public PlayerSettings Player { get; set; } = new();
@@ -254,6 +266,9 @@ public sealed class SettingsModel
         s.Recommend ??= new RecommendSettings();
         s.Recommend.BlockedKeywords ??= new List<string>();
         s.Recommend.BlockedUps ??= new List<string>();
+        s.Dynamic ??= new DynamicSettings();
+        s.Dynamic.BlockedKeywords ??= new List<string>();
+        s.Dynamic.BlockedUps ??= new List<string>();
         s.Danmaku ??= new DanmakuSettings();
         s.LiveDanmaku ??= new DanmakuSettings { FontSize = 18, Area = 100, Density = 90 };
         s.Player ??= new PlayerSettings();

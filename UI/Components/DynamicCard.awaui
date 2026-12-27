@@ -3,9 +3,24 @@
     <img class="dyn-face" src="@Fmt.Face(Item.Owner.Face)" alt="" @onclick="@(() => OpenOwner(Item.Owner.Mid))" />
     <div class="dyn-who">
       <text class="t-b" @onclick="@(() => OpenOwner(Item.Owner.Mid))">@Item.Owner.Name</text>
-      @if (!string.IsNullOrEmpty(Item.Badge))
+      @if (!string.IsNullOrEmpty(Item.Badge) || !string.IsNullOrEmpty(Item.ArchiveBadge))
       {
-        <span class="dy-badge">@Item.Badge</span>
+        <div class="dyn-badges">
+          @if (!string.IsNullOrEmpty(Item.Badge))
+          {
+            <span class="dy-badge">
+              @if (Item.Badge.Contains("充电", StringComparison.Ordinal))
+              {
+                <Icon Document="@Icons.Get("Zap")" Size="11px" />
+              }
+              <text>@Item.Badge</text>
+            </span>
+          }
+          @if (!string.IsNullOrEmpty(Item.ArchiveBadge))
+          {
+            <span class="dy-badge dy-badge-free">@Item.ArchiveBadge</span>
+          }
+        </div>
       }
     </div>
     @if (Item.IsTop)
@@ -20,7 +35,10 @@
       <div class="dy-blocked-head">
         @if (Item.Blocked.Charging)
         {
-          <span class="dy-blocked-tag">充电专属</span>
+          <span class="dy-blocked-tag">
+            <Icon Document="@Icons.Get("Zap")" Size="12px" />
+            <text>充电专属</text>
+          </span>
         }
         <text class="t-b">@Item.Blocked.Title</text>
       </div>
@@ -46,11 +64,11 @@
         var src = ShownImages[idx];
         <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
           <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
+          @if (idx == ShownImages.Count - 1 && Item.Images.Count > 9)
+          {
+            <span class="dyn-img-more">+@(Item.Images.Count - 9)</span>
+          }
         </div>
-      }
-      @if (Item.Images.Count > 9)
-      {
-        <span class="chip more">+@(Item.Images.Count - 9)</span>
       }
     </div>
   }
@@ -147,6 +165,10 @@
             var src = OrigImages[idx];
             <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
               <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
+              @if (idx == OrigImages.Count - 1 && o.Images.Count > 9)
+              {
+                <span class="dyn-img-more">+@(o.Images.Count - 9)</span>
+              }
             </div>
           }
         </div>
@@ -317,7 +339,7 @@
 
     private List<string> ShownImages => Item.Images.Take(9).ToList();
 
-    private List<string> OrigImages => Item.Orig?.Images ?? new List<string>();
+    private List<string> OrigImages => Item.Orig?.Images.Take(9).ToList() ?? new List<string>();
 
     private string OrigImageGridClass
     {

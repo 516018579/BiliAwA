@@ -4182,6 +4182,15 @@ div.fav-folder-dialog .fav-picker-actions {
   white-space: nowrap;
 }
 
+.about-path {
+  max-width: 520px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  text-align: right;
+  line-height: 1.45;
+}
+
 /* ---------- dynamic ---------- */
 
 .dyn-shell {
@@ -4515,6 +4524,7 @@ div.fav-folder-dialog .fav-picker-actions {
   aspect-ratio: 1;
   border-radius: 10px;
   overflow: hidden;
+  position: relative;
   background: var(--panel-3);
   cursor: zoom-in;
 }
@@ -4531,10 +4541,24 @@ div.fav-folder-dialog .fav-picker-actions {
   display: block;
 }
 
-.dyn-images .more {
+.dyn-img-more {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.46);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.dyn-images.small .dyn-img-more {
+  font-size: 18px;
 }
 
 .dyn-repost {
@@ -9699,6 +9723,9 @@ div.confirm-delete .btn.danger:hover {
 
 .dy-badge {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   height: 15px;
   padding: 0 5px;
   border-radius: 4px;
@@ -9708,6 +9735,23 @@ div.confirm-delete .btn.danger:hover {
   color: #fb7299;
   background: rgba(255,255,255,0.10);
   border: 1px solid rgba(255,255,255,0.10);
+}
+
+.dyn-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.dyn-badges .dy-badge {
+  color: #fb7299;
+}
+
+.dyn-badges .dy-badge-free {
+  color: #fff;
+  background: #fb7299;
+  border-color: transparent;
 }
 
 .dy-blocked {
@@ -9733,6 +9777,9 @@ div.confirm-delete .btn.danger:hover {
 
 .dy-blocked-tag {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   height: 18px;
   padding: 0 6px;
   border-radius: 6px;

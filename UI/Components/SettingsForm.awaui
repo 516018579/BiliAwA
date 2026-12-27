@@ -1151,6 +1151,53 @@
 }
 
 
+@if (Section == "dynamic")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">动态</div>
+      <div class="hint">关注动态时间线的过滤规则</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">屏蔽直播回放动态</text>
+        <span>隐藏 UP 主投稿的直播回放</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Dynamic.BlockLiveReplay ? " on" : ""))" @onclick="@(() => Save(Bool("dynamic", "blockLiveReplay", !Settings.Dynamic.BlockLiveReplay)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">屏蔽未开通的充电动态</text>
+        <span>隐藏未开通充电时看不到正文的充电专属动态</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Dynamic.BlockCharging ? " on" : ""))" @onclick="@(() => Save(Bool("dynamic", "blockCharging", !Settings.Dynamic.BlockCharging)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽 UP 主</text>
+        <span>每行一个 UP 名称</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n某某官方")" value="@Draft("dynamic.blockedUps", JoinLines(Settings.Dynamic.BlockedUps))" @oninput="@(e => TextEdit("dynamic.blockedUps", e.Value))" @onblur="@(_ => CommitList("dynamic.blockedUps", "dynamic", "blockedUps"))"></textarea>
+      </div>
+    </div>
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">屏蔽关键词</text>
+        <span>命中动态正文或视频 / 直播标题即隐藏</span>
+      </div>
+      <div class="control">
+        <textarea class="textarea" rows="4" placeholder="@("例如：\n抽奖\n直播回放")" value="@Draft("dynamic.blockedKeywords", JoinLines(Settings.Dynamic.BlockedKeywords))" @oninput="@(e => TextEdit("dynamic.blockedKeywords", e.Value))" @onblur="@(_ => CommitList("dynamic.blockedKeywords", "dynamic", "blockedKeywords"))"></textarea>
+      </div>
+    </div>
+  </div>
+}
+
+
 @if (Section == "danmaku")
 {
   <div class="panel">
@@ -1891,7 +1938,7 @@
     </div>
     <div class="field">
       <div class="label"><text class="t-b">数据目录</text></div>
-      <div class="control"><span class="mono ellipsis">@AppServices.DataDir</span></div>
+      <div class="control"><span class="mono about-path" title="@AppServices.DataDir">@AppServices.DataDir</span></div>
     </div>
     <div class="field">
       <div class="label"><text class="t-b">本地媒体服务</text></div>

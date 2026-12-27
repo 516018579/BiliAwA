@@ -1,4 +1,5 @@
-<div class="@(AppState.ShellClass + (Ctx.PlayerFullscreen.Value ? " player-fs" : "") + (Ctx.PlayerTheater.Value ? " player-theater" : "") + (_popup ? " popup-shell" : ""))" style="@AppState.ShellVars" @onpointerdown="DismissPlayerPanels" @onwheel="OnWheel">
+<div class="@(AppState.ShellClass + (Ctx.PlayerFullscreen.Value ? " player-fs" : "") + (Ctx.PlayerTheater.Value ? " player-theater" : "") + (_popup ? " popup-shell" : ""))" style="@AppState.ShellVars"
+     @onpointerdown="OnShellPointerDown" @onpointermove="OnShellPointerMove" @onpointerup="OnShellPointerUp" @onpointercancel="OnShellPointerCancel" @onwheel="OnWheel">
   <div class="backdrop"></div>
 
   <TitleBar />
@@ -310,5 +311,19 @@
         AppState.RequestFloatingPanelsDismiss();
         ImageWindow.Dismiss();
     }
+
+    private void OnShellPointerDown(PointerEvent e)
+    {
+        DismissPlayerPanels();
+        // Pages with the native WebView keep their dialogs anchored inside the page
+        // (the WebView paints above the AwAUI canvas), so they stay non-draggable.
+        if (_route.Value.Name is not ("video" or "live")) ModalDrag.Down(e);
+    }
+
+    private void OnShellPointerMove(PointerEvent e) => ModalDrag.Move(e);
+
+    private void OnShellPointerUp(PointerEvent e) => ModalDrag.Up(e);
+
+    private void OnShellPointerCancel(PointerEvent e) => ModalDrag.Cancel(e);
 
 }
