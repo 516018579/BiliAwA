@@ -1683,6 +1683,15 @@
         </div>
       </div>
     </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">HDR 画面增强</text>
+        <span>扩展明暗层次与色彩，让画面更有层次；纯色调处理，不改动画质档位，直播不启用</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Player.Hdr ? " on" : ""))" aria-label="HDR 画面增强" @onclick="@(() => Save(Bool("player", "hdr", !Settings.Player.Hdr)))"></AwAUI.UI.Button>
+      </div>
+    </div>
   </div>
 }
 

@@ -77,6 +77,8 @@ public sealed class PlayerSettings
     public string FrameInterpolation { get; set; } = "off";
     /// <summary>Upper limit of the interpolated output frame rate: 60, 120 or 144.</summary>
     public int FrameInterpolationFps { get; set; } = 120;
+    /// <summary>WebGPU HDR look: expands the tonal range and colour of SDR video frames.</summary>
+    public bool Hdr { get; set; }
 }
 
 /// <summary>字幕显示偏好：语言、双语与外观。</summary>

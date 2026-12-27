@@ -27,7 +27,7 @@
         <div class="dm-settings-tabs">
           <div class="seg" role="group" aria-label="播放设置分类">
             <AwAUI.UI.Button class="@("btn-el" + (_playerTab.Value == "play" ? " on" : ""))" aria-pressed="@(_playerTab.Value == "play" ? "true" : "false")" @onclick="@(() => GoPlayer("play"))"><text>播放</text></AwAUI.UI.Button>
-            <AwAUI.UI.Button class="@("btn-el" + (_playerTab.Value == "quality" ? " on" : ""))" aria-pressed="@(_playerTab.Value == "quality" ? "true" : "false")" @onclick="@(() => GoPlayer("quality"))"><text>画质</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (_playerTab.Value == "quality" ? " on" : ""))" aria-pressed="@(_playerTab.Value == "quality" ? "true" : "false")" @onclick="@(() => GoPlayer("quality"))"><text>画质增强</text></AwAUI.UI.Button>
             <TabGlide />
           </div>
         </div>

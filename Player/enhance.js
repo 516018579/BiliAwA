@@ -1,13 +1,15 @@
 /*
  * BiliAwA player — optional GPU picture enhancement (WebGPU).
  *
- * Two independent features:
+ * Three independent features:
  *   • super resolution: the general model (Catmull-Rom bicubic upscale from nine bilinear taps
  *     followed by a contrast-adaptive sharpen that stays inside the local range) or Anime4K
  *     WebGPU 1.0.0 (CNNx2VL / CNNx2M, ModeA for low-resolution animation in quality mode);
  *   • frame interpolation: block motion estimation (coarse 32 px / fine 16 px search) on the
  *     luma plane, then both real frames are warped along that motion to the displayed moment
  *     and blended; poorly matched areas fall back to the nearer real frame.
+ *   • HDR look: a tone curve applied in the final pass that deepens shadows, lifts highlights
+ *     and enriches colour (an RTX Video HDR style SDR expansion, no extra network).
  *
  * The shaders and the display pacing (refresh measurement, output lattice, clock offset) are
  * adapted from Bili-Space's assets/enhance.js (GuqiGG/Bili-Space). The Anime4K bundle (MIT,
@@ -83,17 +85,34 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     // Frame generation: both frames move along the motion to the shown moment and are
     // blended; where the match is poor (occlusion, scene change) the nearer real frame is
     // shown instead of a guess. u = (width, height, phase, use motion field).
+    // Frame generation: both frames move along the motion to the shown moment and are
+    // blended; where the match is poor the nearer real frame is used. After that an optional
+    // HDR look: a gentle S-curve, extra saturation and a highlight lift.
+    // u = (width, height, phase, use motion field); hdr = (enabled, saturation, lift, 0).
     present: `@group(0) @binding(0) var ua:texture_2d<f32>;@group(0) @binding(1) var ub:texture_2d<f32>;@group(0) @binding(2) var field:texture_2d<f32>;
-@group(0) @binding(3) var samp:sampler;@group(0) @binding(4) var<uniform> u:vec4f;
+@group(0) @binding(3) var samp:sampler;@group(0) @binding(4) var<uniform> u:vec4f;@group(0) @binding(5) var<uniform> hdr:vec4f;
+fn hdrLook(c:vec3f)->vec3f{
+  let s=mix(c,c*c*(3.-2.*c),.6);
+  let ls=dot(s,vec3f(.2126,.7152,.0722));
+  var o=mix(vec3f(ls),s,hdr.y);
+  o=o+vec3f(hdr.z*smoothstep(.5,1.,ls))*(1.-o);
+  return clamp(o,vec3f(0.),vec3f(1.));}
 @fragment fn fs(@location(0) uv:vec2f)->@location(0) vec4f{
   let t=u.z;let b=textureSampleLevel(ub,samp,uv,0.);
-  if(u.w<.5||t>=.999){return vec4f(b.rgb,1.);}
-  let a=textureSampleLevel(ua,samp,uv,0.);if(t<=.001){return vec4f(a.rgb,1.);}
-  let m=textureSampleLevel(field,samp,uv,0.);let d=m.xy/u.xy;
-  let wa=textureSampleLevel(ua,samp,uv+t*d,0.).rgb;let wb=textureSampleLevel(ub,samp,uv-(1.-t)*d,0.).rgb;
-  let warped=mix(wa,wb,t);let nearest=select(b.rgb,a.rgb,t<.5);
-  let trust=(1.-smoothstep(.03,.09,m.z))*(1.-smoothstep(.05,.16,length(wa-wb)));
-  return vec4f(mix(nearest,warped,trust),1.);}`
+  var col=b.rgb;
+  if(u.w>=.5&&t<.999){
+    let a=textureSampleLevel(ua,samp,uv,0.);
+    if(t<=.001){col=a.rgb;}
+    else{
+      let m=textureSampleLevel(field,samp,uv,0.);let d=m.xy/u.xy;
+      let wa=textureSampleLevel(ua,samp,uv+t*d,0.).rgb;let wb=textureSampleLevel(ub,samp,uv-(1.-t)*d,0.).rgb;
+      let warped=mix(wa,wb,t);let nearest=select(b.rgb,a.rgb,t<.5);
+      let trust=(1.-smoothstep(.03,.09,m.z))*(1.-smoothstep(.05,.16,length(wa-wb)));
+      col=mix(nearest,warped,trust);
+    }
+  }
+  if(hdr.x>.5){col=hdrLook(col);}
+  return vec4f(col,1.);}`
   };
 
   // Wait for the first second of playback, and for an idle moment once the video is already
@@ -129,6 +148,7 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     // shader stays in use so the feature still works.
     this.anime = !!(this.sr && opts.model === 'anime' && window['anime4k-webgpu'] && window['anime4k-webgpu'].CNNx2VL);
     this.fi = !!opts.fi;
+    this.hdr = !!opts.hdr;
     this.stopped = false;
     this.shown = false;
     this.slots = [];
@@ -247,6 +267,8 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.uniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
     this.presentUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+    this.hdrUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+    d.queue.writeBuffer(this.hdrUniform, 0, new Float32Array([this.hdr ? 1 : 0, 1.22, 0.10, 0]));
 
     var render = function (code, format) {
       var module = d.createShaderModule({ code: SHADERS.vertex + code });
@@ -393,7 +415,8 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
           { binding: 1, resource: self.slots[k].up.createView() },
           { binding: 2, resource: self.fields[k].createView() },
           { binding: 3, resource: self.sampler },
-          { binding: 4, resource: { buffer: self.presentUniform } }
+          { binding: 4, resource: { buffer: self.presentUniform } },
+          { binding: 5, resource: { buffer: self.hdrUniform } }
         ]
       });
     });
@@ -437,7 +460,7 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
       var plan = this.plan();
       // Nothing to enhance (no picture, or neither upscaling nor frame generation needed):
       // the native video shows.
-      if (!plan || (!this.fi && !plan.upscale)) { this.conceal(); return; }
+      if (!plan || (!this.fi && !plan.upscale && !this.hdr)) { this.conceal(); return; }
       var d = this.device;
       var rebuilt = !this.plan_ || plan.key !== this.plan_.key;
       // New textures, and the first frame drawn with them, can fail on the GPU after the
@@ -725,14 +748,15 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
       : (animeHint ? 'anime' : 'general');
     var scale = Number(settings.superResolutionScale) || 2;
     var fps = Number(settings.frameInterpolationFps) || 120;
-    var key = sr + '|' + model + '|' + scale + '|' + fi + '|' + fps;
-    if (key === activeKey && (active ? !active.stopped : (sr === 'off' && fi === 'off'))) return;
+    var hdr = !isLive && settings.hdr === true;
+    var key = sr + '|' + model + '|' + scale + '|' + fi + '|' + fps + '|' + (hdr ? 'hdr' : '');
+    if (key === activeKey && (active ? !active.stopped : (sr === 'off' && fi === 'off' && !hdr))) return;
     activeKey = key;
     if (active) { active.stop(); active = null; }
-    if (sr === 'off' && fi === 'off') return;
+    if (sr === 'off' && fi === 'off' && !hdr) return;
     if (!navigator.gpu || !video.requestVideoFrameCallback) return;
     try {
-      active = new Enhancer(video, { sr: sr, scale: scale, model: model, fi: fi === 'flow', fps: fps });
+      active = new Enhancer(video, { sr: sr, scale: scale, model: model, fi: fi === 'flow', fps: fps, hdr: hdr });
     } catch (e) {
       active = null;
       if (window.console && console.warn) console.warn('[enhance]', e);
@@ -754,6 +778,17 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     if (active) { active.stop(); active = null; }
   }
 
-  window.PlayerEnhance = { apply: apply, stop: stop };
+  // Read by the player's 视频统计信息 panel: the resolution actually produced by the
+  // current super resolution pass (0 while it is still being prepared).
+  function info() {
+    if (!active) return null;
+    var plan = active.plan_;
+    return {
+      on: !active.stopped, sr: !!active.sr, fi: !!active.fi, hdr: !!active.hdr, anime: !!active.anime,
+      outW: plan ? plan.outW : 0, outH: plan ? plan.outH : 0
+    };
+  }
+
+  window.PlayerEnhance = { apply: apply, stop: stop, info: info };
 
 })();

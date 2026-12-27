@@ -95,6 +95,7 @@
       mirror: false, loopSingle: false, loopList: false, playMode: 'pause', aspectRatio: 'auto',
       playStrategy: 'default', volumeBalance: 'standard',
       superResolution: 'off', superResolutionModel: 'auto', superResolutionScale: 2, frameInterpolation: 'off', frameInterpolationFps: 120,
+      hdr: false,
       danmaku: {
         enabled: true, opacity: 0.9, fontSize: 25, speed: 6, density: 75, area: 60,
         showScroll: true, showTop: true, showBottom: true, bold: false, stroke: 1.2, mergeSame: true,
@@ -179,7 +180,7 @@
     dmSendColors: Array.prototype.slice.call(document.querySelectorAll('#dm-send-pop [data-dm-color]')),
 
     dmBtn: $('dm-btn'), dmSettingsBtn: $('dm-settings-btn'),
-    qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), playSettingsBtn: $('play-settings-btn'),
+    qualityBtn: $('quality-btn'), rateBtn: $('rate-btn'), hdrBtn: $('hdr-btn'), playSettingsBtn: $('play-settings-btn'),
     theaterBtn: $('theater-btn'), fullscreenBtn: $('fullscreen-btn'),
 
     qualityPop: $('quality-pop'), ratePop: $('rate-pop'), speedList: $('speed-list'),
@@ -2542,6 +2543,8 @@
     var target = num(qn, NaN);
     if (!isFinite(target) || target === state.qn) return;
     state.qn = target;
+    syncHdrButton();
+    if (window.PlayerEnhance) window.PlayerEnhance.apply(video, enhanceSettings(), state.isLive, state.animeHint);
     state.switching = true;
     closePops();
     el.loadingText.textContent = '切换中…';
@@ -3069,6 +3072,7 @@
     if (s.superResolutionScale !== undefined) st.superResolutionScale = Math.round(clamp(num(s.superResolutionScale, 2), 2, 3));
     if (s.frameInterpolation === 'off' || s.frameInterpolation === 'flow') st.frameInterpolation = s.frameInterpolation;
     if (s.frameInterpolationFps === 60 || s.frameInterpolationFps === 120 || s.frameInterpolationFps === 144) st.frameInterpolationFps = s.frameInterpolationFps;
+    if (s.hdr !== undefined) st.hdr = !!s.hdr;
     if (state.videoOverrides) {
       if (state.videoOverrides.superResolution) st.superResolution = state.videoOverrides.superResolution;
       if (state.videoOverrides.frameInterpolation) st.frameInterpolation = state.videoOverrides.frameInterpolation;
@@ -3121,7 +3125,7 @@
     renderSponsorMarks(mediaDuration());
     scheduleLayout();
     Subtitles.settingsChanged();
-    if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
+    if (window.PlayerEnhance) window.PlayerEnhance.apply(video, enhanceSettings(), state.isLive, state.animeHint);
   }
 
   /* ---- 10. ui ------------------------------------------------------------ */
@@ -3445,6 +3449,38 @@
     markPlayChoice('volumeBalance', st.volumeBalance);
     markPlayChoice('superResolution', st.superResolution);
     markPlayChoice('interp', st.frameInterpolation === 'flow' ? String(st.frameInterpolationFps) : 'off');
+    syncHdrButton();
+  }
+
+  // HDR 真彩 / 杜比视界 already carry their own look: the enhancement is not applied and
+  // its control-bar toggle is hidden for these qualities.
+  function isHdrQuality() {
+    return !state.isLive && (state.qn === 125 || state.qn === 126);
+  }
+
+  function enhanceSettings() {
+    if (!isHdrQuality() || !state.settings.hdr) return state.settings;
+    return Object.assign({}, state.settings, { hdr: false });
+  }
+
+  function syncHdrButton() {
+    if (!el.hdrBtn) return;
+    var hdrQuality = isHdrQuality();
+    el.hdrBtn.hidden = hdrQuality;
+    var on = !state.isLive && !hdrQuality && !!state.settings.hdr;
+    el.hdrBtn.classList.toggle('on', on);
+    el.hdrBtn.setAttribute('aria-pressed', String(on));
+    el.hdrBtn.setAttribute('data-tip', on ? 'HDR 画面增强：开' : 'HDR 画面增强：关');
+  }
+
+  function toggleHdr() {
+    if (state.isLive) return;
+    var next = !state.settings.hdr;
+    state.settings.hdr = next;
+    syncHdrButton();
+    if (window.PlayerEnhance) window.PlayerEnhance.apply(video, enhanceSettings(), state.isLive, state.animeHint);
+    sendPlaySettings({ hdr: next });
+    wake();
   }
 
   function markPlayChoice(group, value) {
@@ -3784,7 +3820,7 @@
       if (!state.videoOverrides) state.videoOverrides = {};
       state.videoOverrides.superResolution = value;
       syncPlaySettingsUI();
-      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
+      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, enhanceSettings(), state.isLive, state.animeHint);
       return;
     }
     if (key === 'interp') {
@@ -3799,7 +3835,7 @@
       state.videoOverrides.frameInterpolation = st.frameInterpolation;
       state.videoOverrides.frameInterpolationFps = st.frameInterpolationFps;
       syncPlaySettingsUI();
-      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, st, state.isLive, state.animeHint);
+      if (window.PlayerEnhance) window.PlayerEnhance.apply(video, enhanceSettings(), state.isLive, state.animeHint);
       return;
     }
     if (st[key] === value) return;
@@ -5698,6 +5734,7 @@
     });
 
     el.theaterBtn.addEventListener('click', function () { setTheater(); });
+    if (el.hdrBtn) el.hdrBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleHdr(); });
     el.fullscreenBtn.addEventListener('click', function () { toggleFullscreen(); });
     el.retryBtn.addEventListener('click', function () {
       if (state.isLive) { refreshLiveStream('正在刷新直播流…'); return; }
@@ -5816,7 +5853,8 @@
           || node.classList.contains('center-play') || node.classList.contains('skip-pill')
           || node.classList.contains('skip-undo')
           || node.classList.contains('error-overlay') || node.classList.contains('loading')
-          || node.classList.contains('ll-layer') || node.classList.contains('side-toggle'))) return;
+          || node.classList.contains('ll-layer') || node.classList.contains('side-toggle')
+          || node.classList.contains('tool-panel') || node.classList.contains('ctx-menu'))) return;
       }
       if (anyPopoverOpen()) { closePops(); return; }
       if (suppressFrameClickAt && nowMs() - suppressFrameClickAt < 450) { suppressFrameClickAt = 0; return; }
@@ -6064,11 +6102,20 @@
       }
     }
     if (state.cdnHost && cdnText.indexOf(state.cdnHost) < 0) cdnText += ' · ' + state.cdnHost;
+    var enhanceInfo = (window.PlayerEnhance && typeof window.PlayerEnhance.info === 'function') ? window.PlayerEnhance.info() : null;
+    var srOn = !state.isLive && state.settings && (state.settings.superResolution === 'performance' || state.settings.superResolution === 'quality');
+    var srText = '未启用';
+    if (srOn) {
+      if (enhanceInfo && !enhanceInfo.on) srText = '未生效';
+      else if (enhanceInfo && enhanceInfo.sr && enhanceInfo.outW > 0) srText = enhanceInfo.outW + ' × ' + enhanceInfo.outH;
+      else srText = '准备中…';
+    }
     var rows = [
       ['标题', state.title || '—'],
       ['BV / av', idText],
       ['播放内核', kernel],
       ['分辨率', w && h ? w + ' × ' + h : (state.isLive ? '直播流' : '—')],
+      ['超分输出', srText],
       ['实时帧率', statsPrev.fps > 0 ? statsPrev.fps.toFixed(1) + ' fps' : '—'],
       ['总帧数 / 丢帧', q ? (frames + ' / ' + dropped) : '—'],
       ['播放进度', fmtTime(video.currentTime || 0) + ' / ' + fmtTime(d)],

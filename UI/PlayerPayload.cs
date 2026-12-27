@@ -162,6 +162,7 @@ public static class PlayerPayload
                 SuperResolutionScale = settings.Player.SuperResolutionScale,
                 FrameInterpolation = settings.Player.FrameInterpolation,
                 FrameInterpolationFps = settings.Player.FrameInterpolationFps,
+                Hdr = settings.Player.Hdr,
                 Danmaku = new PlayerDanmakuDto
                 {
                     Enabled = settings.Danmaku.Enabled,

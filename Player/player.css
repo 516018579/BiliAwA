@@ -1364,7 +1364,9 @@ body.theater .side-toggle { display: none; }
   font-variant-numeric: tabular-nums;
 }
 .text-btn.quality-trigger,
-.text-btn.rate-trigger { width: auto; }
+.text-btn.rate-trigger,
+.text-btn.hdr-trigger { width: auto; }
+.text-btn.hdr-trigger[hidden] { display: none; }
 .text-btn:hover { background: transparent; color: #fff; }
 .text-btn.on { color: var(--accent); background: transparent; }
 
@@ -1412,6 +1414,7 @@ body.theater .side-toggle { display: none; }
 
 /* Playback speed is a VOD control; a live stream cannot be sped up or slowed. */
 .stage.is-live .rate-trigger,
+.stage.is-live .hdr-trigger,
 .stage.is-live .play-settings-trigger { display: none; }
 .stage.is-live .quality-trigger.quality-empty { display: none; }
 .stage:not(.is-live) .live-refresh-btn { display: none; }

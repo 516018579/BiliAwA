@@ -145,6 +145,7 @@ internal sealed class PlayerSettingsDto
     public int SuperResolutionScale { get; set; } = 2;
     public string FrameInterpolation { get; set; } = "off";
     public int FrameInterpolationFps { get; set; } = 120;
+    public bool Hdr { get; set; }
     public PlayerDanmakuDto Danmaku { get; set; } = new();
     public PlayerAssistDto Assist { get; set; } = new();
     public PlayerSubtitleDto Subtitle { get; set; } = new();
