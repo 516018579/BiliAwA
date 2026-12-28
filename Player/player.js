@@ -821,16 +821,11 @@
 
     function fontOf(px) { return (cfg.bold ? '600 ' : '500 ') + px + 'px ' + FONT; }
 
-    /* canvas follows the letterboxed video content box, not the frame */
+    /* canvas covers the whole player frame, including any letterbox/pillarbox bars around
+       the picture, so danmaku travel edge to edge like the official player. */
     function contentRect() {
       var fr = el.frame.getBoundingClientRect();
-      var fw = fr.width || 1, fh = fr.height || 1;
-      var vw = video.videoWidth || 0, vh = video.videoHeight || 0;
-      if (!(vw > 0) || !(vh > 0)) { vw = 16; vh = 9; }
-      var scale = Math.min(fw / vw, fh / vh);
-      var w = Math.max(1, Math.round(vw * scale));
-      var h = Math.max(1, Math.round(vh * scale));
-      return { left: Math.round((fw - w) / 2), top: Math.round((fh - h) / 2), width: w, height: h };
+      return { left: 0, top: 0, width: Math.max(1, Math.round(fr.width || 1)), height: Math.max(1, Math.round(fr.height || 1)) };
     }
 
     function resize() {
