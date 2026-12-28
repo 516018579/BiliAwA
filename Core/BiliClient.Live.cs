@@ -221,13 +221,25 @@ public partial class BiliClient
             }
         }
 
+        // Only WKWebView on macOS can play an HLS playlist natively. The Windows player
+        // runs in WebView2 (Chromium), where <video src="*.m3u8"> always fails with
+        // MEDIA_ERR_SRC_NOT_SUPPORTED; there flv.js AVC is the sole playable pipeline.
+        var nativeHls = OperatingSystem.IsMacOS();
+
         var acceptedUnion = new HashSet<long>();
         foreach (var candidate in candidates)
+        {
+            // Do not advertise tiers that exist only on HEVC/HLS streams when they cannot
+            // be played here. Portrait mobile rooms, for example, top out at 蓝光 (400) for
+            // AVC while 原画 (10000) is HEVC-only; listing 原画 would just bounce back to a
+            // lower tier (or fail outright on builds that select the HLS stream).
+            if (!nativeHls && (candidate.IsHls || candidate.Codec == "hevc")) continue;
             foreach (var q in candidate.Accept) acceptedUnion.Add(q);
+        }
 
         // Pick a stream that really serves the requested tier. FLV AVC is the preferred
         // path (the bundled flv.js has no HEVC support); a tier only HEVC offers (4K) falls
-        // back to the native HLS pipeline, preferring fMP4 over TS for HEVC.
+        // back to the native HLS pipeline on macOS, preferring fMP4 over TS for HEVC.
         int PickIndex()
         {
             int Find(Func<(bool IsHls, string Format, string Codec, long Qn, List<long> Accept, List<string> Urls), bool> pred)
@@ -235,6 +247,15 @@ public partial class BiliClient
                 for (var i = 0; i < candidates.Count; i++)
                     if (pred(candidates[i])) return i;
                 return -1;
+            }
+            if (!nativeHls)
+            {
+                // current_qn is the tier each codec could actually serve for this request,
+                // so when 原画 is HEVC-only the AVC FLV candidate comes back as 蓝光/400.
+                // Take that playable AVC FLV rather than an HLS stream Windows cannot open.
+                var flv = Find(c => c.Qn == qn && !c.IsHls && c.Codec != "hevc");
+                if (flv < 0) flv = Find(c => !c.IsHls && c.Codec != "hevc");
+                if (flv >= 0) return flv;
             }
             var idx = Find(c => c.Qn == qn && !c.IsHls && c.Codec != "hevc");
             if (idx < 0) idx = Find(c => c.Qn == qn && c.IsHls && c.Format == "fmp4");

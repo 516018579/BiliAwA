@@ -740,6 +740,9 @@ else
         var play = await TryPlayAsync(roomId);
         if (_roomId != roomId) return;
         if (play is null) return;
+        // 请求的画质可能被平台能力降档（如仅 HEVC 的原画在 Windows 回落到 AVC 蓝光），
+        // 后续刷新/切档以实际解析到的档位为准。
+        if (play.Qn > 0) _qn = play.Qn;
         // The payload has to exist before _play flips, because that is the render that mounts
         // PlayerHost; a later assignment would never reach the freshly created player.
         _loadJson = LivePayload.Build(play, room, roomId, AppState.Settings.Value);
@@ -881,6 +884,7 @@ else
                 return;
             }
             _error.Value = "";
+            if (play.Qn > 0) _qn = play.Qn;
             // Refresh only the live stream: keep the mounted player page and hand it
             // the freshly resolved stream (quiet swaps the media source in place).
             _loadJson = LivePayload.Build(play, _room.Value, roomId, AppState.Settings.Value, quiet: true);
