@@ -44,7 +44,7 @@ public sealed class Route
         }
         var parts = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var name = parts.Length > 0 ? parts[0].ToLowerInvariant() : "home";
-        if (name is not ("home" or "video" or "live" or "space" or "search" or "dynamic" or "mine" or "messages" or "settings"))
+        if (name is not ("home" or "video" or "live" or "space" or "search" or "dynamic" or "mine" or "messages" or "settings" or "cinema" or "anime"))
             name = "home";
         return new Route
         {

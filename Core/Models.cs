@@ -56,6 +56,12 @@ public sealed class VideoCard
 
     /// <summary>Watched seconds for history cards; -1 means finished. 0 when not history.</summary>
     public long Progress { get; set; }
+
+    /// <summary>Rating count / tags / landscape hover image / synopsis for PGC recommendation cards.</summary>
+    public long RatingCount { get; set; }
+    public List<string> Tags { get; set; } = new();
+    public string HoverImage { get; set; } = "";
+    public string Evaluate { get; set; } = "";
 }
 
 public sealed class FeedPage
@@ -63,6 +69,81 @@ public sealed class FeedPage
     public List<VideoCard> Items { get; set; } = new();
     public string Cursor { get; set; } = "";
     public bool HasMore { get; set; }
+}
+
+/// <summary>Filters for the cinema index page. SeasonType 0 means every movie/TV/documentary/variety section.</summary>
+public sealed class CinemaFilter
+{
+    public long SeasonType { get; set; } = 2;
+    public string Order { get; set; } = "3";
+    public string Sort { get; set; } = "0";
+    public string Area { get; set; } = "-1";
+    public string StyleId { get; set; } = "-1";
+    /// <summary>UI year key: -1, a year like 2026, 2015-2010, 2009-2005, 2004-2000, 90s, 80s, earlier.</summary>
+    public string YearKey { get; set; } = "-1";
+    public string SeasonStatus { get; set; } = "-1";
+    public string SeasonVersion { get; set; } = "-1";
+    public string SpokenLanguage { get; set; } = "-1";
+    public string IsFinish { get; set; } = "-1";
+    public string Copyright { get; set; } = "-1";
+    public string SeasonMonth { get; set; } = "-1";
+}
+
+public sealed class AnimeBannerItem
+{
+    public long SeasonId { get; set; }
+    public long Epid { get; set; }
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string BigCover { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string TitleLogo { get; set; } = "";
+}
+
+public sealed class AnimeIndexValue
+{
+    public string Keyword { get; set; } = "-1";
+    public string Name { get; set; } = "";
+}
+
+public sealed class AnimeIndexRow
+{
+    public string Name { get; set; } = "";
+    public string Field { get; set; } = "";
+    public AnimeIndexValue All { get; set; } = new();
+    public List<AnimeIndexValue> Values { get; set; } = new();
+}
+
+public sealed class AnimeFollowItem
+{
+    public long SeasonId { get; set; }
+    public long Epid { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string SubTitle { get; set; } = "";
+    public string IndexShow { get; set; } = "";
+    public int ProgressPercent { get; set; }
+    public long SeasonType { get; set; }
+    public string Link { get; set; } = "";
+}
+
+/// <summary>The logged-in anime home page (bilibili.com/anime): banners, index shortcuts, charts and feed.</summary>
+public sealed class AnimeHome
+{
+    public List<AnimeBannerItem> Banners { get; set; } = new();
+    public List<AnimeIndexRow> IndexRows { get; set; } = new();
+    public string FollowTitle { get; set; } = "正在追";
+    public string FollowMoreTitle { get; set; } = "";
+    public string FollowUrl { get; set; } = "";
+    public List<AnimeFollowItem> Follow { get; set; } = new();
+    public string RankTitle { get; set; } = "番剧热播榜";
+    public List<VideoCard> Rank { get; set; } = new();
+    public string HotTitle { get; set; } = "新热推荐";
+    public List<VideoCard> Hot { get; set; } = new();
+    public string FeedTitle { get; set; } = "猜你喜欢";
+    public string FeedCursor { get; set; } = "";
+    public bool FeedHasMore { get; set; }
+    public List<VideoCard> Feed { get; set; } = new();
 }
 
 public sealed class Quality
@@ -197,6 +278,73 @@ public sealed class VideoPage
     public long Duration { get; set; }
 }
 
+/// <summary>A PGC (番剧/电影/国创/纪录片…) season returned by pgc/view/web/season.</summary>
+public sealed class PgcSeason
+{
+    public long SeasonId { get; set; }
+    public long MediaId { get; set; }
+    public string Title { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    /// <summary>API "type" field (licensing type); kept for reference.</summary>
+    public int Type { get; set; }
+    /// <summary>Content category: 1番剧 2电影 3纪录片 4国创 5电视剧 7综艺.</summary>
+    public int ShowSeasonType { get; set; }
+    public double Score { get; set; }
+    public long RatingCount { get; set; }
+    public long Pubdate { get; set; }
+    public Owner Owner { get; set; } = new();
+    public long Follower { get; set; }
+    public Stat Stat { get; set; } = new();
+    public bool Followed { get; set; }
+    public string NewEpDesc { get; set; } = "";
+    public List<PgcEpisode> Episodes { get; set; } = new();
+    public List<PgcEpisodeSection> Sections { get; set; } = new();
+
+    /// <summary>Main episodes first, then the extras/预告 sections, in display order.</summary>
+    public List<PgcEpisode> AllEpisodes()
+    {
+        var all = new List<PgcEpisode>(Episodes);
+        foreach (var section in Sections) all.AddRange(section.Episodes);
+        return all;
+    }
+
+    /// <summary>Like the web player, anime categories use 追番 while other series use 追剧.</summary>
+    public bool IsAnimeType => ShowSeasonType is 1 or 4;
+
+    public string FollowVerb => ShowSeasonType == 2 ? "想看" : IsAnimeType ? "追番" : "追剧";
+}
+
+public sealed class PgcEpisode
+{
+    public long EpId { get; set; }
+    public long Aid { get; set; }
+    public string Bvid { get; set; } = "";
+    public long Cid { get; set; }
+    public string Title { get; set; } = "";
+    public string LongTitle { get; set; } = "";
+    public string ShowTitle { get; set; } = "";
+    public string Cover { get; set; } = "";
+    /// <summary>Episode length in milliseconds.</summary>
+    public long Duration { get; set; }
+    public long Pubdate { get; set; }
+    public string Badge { get; set; } = "";
+    public int Status { get; set; }
+    public int SectionType { get; set; }
+    public string DisplayTitle => !string.IsNullOrWhiteSpace(ShowTitle)
+        ? ShowTitle
+        : !string.IsNullOrWhiteSpace(LongTitle)
+            ? (string.IsNullOrWhiteSpace(Title) ? LongTitle : Title + " " + LongTitle)
+            : Title;
+}
+
+public sealed class PgcEpisodeSection
+{
+    public string Title { get; set; } = "";
+    public List<PgcEpisode> Episodes { get; set; } = new();
+}
+
 public sealed class Danmaku
 {
     public double Time { get; set; }
@@ -312,6 +460,9 @@ public sealed class CommentPage
     public List<Comment> Items { get; set; } = new();
     public bool HasMore { get; set; }
     public long Next { get; set; }
+    public long Total { get; set; }
+    /// <summary>Cursor for the next page of the reply/wbi/main feed (PGC episodes).</summary>
+    public string NextCursor { get; set; } = "";
 }
 
 public sealed class DynamicBlocked
@@ -946,6 +1097,8 @@ public sealed class PlayUrlData
     [JsonPropertyName("durl")]
     public List<string> Durl { get; set; } = new();
     public DashInfo? Dash { get; set; }
+    /// <summary>Stream container reported by playurl ("mp4", "flv", "DASH"…); durl replies need it to pick a player.</summary>
+    public string Format { get; set; } = "";
     public long Qn { get; set; }
     public double Duration { get; set; }
     public List<Quality> Qualities { get; set; } = new();

@@ -397,6 +397,15 @@
             if (v.RoomId > 0) Ctx.Route.Navigate($"/live/{v.RoomId}");
             return;
         }
+        if (v.Kind is "bangumi" or "cinema")
+        {
+            var page = v.SeasonId > 0 ? $"ss{v.SeasonId}" : v.Epid > 0 ? $"ep{v.Epid}" : "";
+            if (page.Length > 0)
+            {
+                Ctx.Route.Navigate($"/video/{page}");
+                return;
+            }
+        }
         if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");
         else if (v.Aid > 0) Ctx.Route.Navigate($"/video/av{v.Aid}");
     }

@@ -627,10 +627,11 @@
         if (K is "bangumi" or "cinema")
         {
             var page = Card.SeasonId > 0 ? $"ss{Card.SeasonId}" : Card.Epid > 0 ? $"ep{Card.Epid}" : "";
-            OpenExternal(page.Length > 0
-                ? $"https://www.bilibili.com/bangumi/play/{page}"
-                : $"https://www.bilibili.com/video/{(string.IsNullOrEmpty(Card.Bvid) ? "av" + Card.Aid : Card.Bvid)}");
-            return;
+            if (page.Length > 0)
+            {
+                Ctx.Route.Navigate($"/video/{page}");
+                return;
+            }
         }
         if (K == "article" && Card.Aid > 0)
         {

@@ -10,7 +10,7 @@
     }
     @if (_visited.Contains("bangumi"))
     {
-      <div style="@(_tab.Value != "bangumi" ? "display:none" : "")"><HomeIndex Kind="bangumi" Active="@(_tab.Value == "bangumi")" /></div>
+      <div style="@(_tab.Value != "bangumi" ? "display:none" : "")"><HomeBangumi Active="@(_tab.Value == "bangumi")" /></div>
     }
     @if (_visited.Contains("cinema"))
     {
@@ -66,6 +66,11 @@
 
     private void OnRoute()
     {
+        // Only the home route decides which column is visible. Other routes carry no
+        // "tab" query, so deriving the tab from them fell back to "recommend" and
+        // mounted that column inside the hidden home cache; its skeleton then never
+        // got a laid-out grid and the feed was never requested.
+        if (Ctx.Route.Current.Value.Name != "home") return;
         var next = CurrentTab();
         if (next == _tab.Value && _mark == next.GetHashCode()) return;
         if (_tab.Value != next)

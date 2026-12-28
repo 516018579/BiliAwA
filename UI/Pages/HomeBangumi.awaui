@@ -1,0 +1,562 @@
+<div class="an-page" @ref="_root">
+  @if (_home.Value is not AnimeHome home)
+  {
+    @if (_loading.Value || _error.Value.Length == 0)
+    {
+      <AnimeHomeSkeleton ShowFollow="@AppState.Auth.Value.LoggedIn" />
+    }
+    else
+    {
+      <div class="state">
+        <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+        <div class="t-h3">拉取失败</div>
+        <div class="hint">@_error.Value</div>
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+      </div>
+    }
+  }
+  else
+  {
+    @if (home.Banners.Count > 0)
+    {
+      <AnimeBanner Items="home.Banners" />
+    }
+
+    @if (home.IndexRows.Count > 0)
+    {
+      <div class="an-index">
+        <div class="an-sec-head">
+          <text class="t-h2">索引</text>
+          <div style="flex:1"></div>
+          <AwAUI.UI.Button class="@($"btn-el an-index-toggle{(_indexOpen.Value ? " open" : "")}")" title="@(_indexOpen.Value ? "收起索引" : "展开索引")" @onclick="ToggleIndex">
+            <text>@(_indexOpen.Value ? "收起" : "展开")</text>
+            <span class="an-index-chev"><Icon Document="@Icons.Get("ChevronRight")" Size="14px" /></span>
+          </AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el an-more" title="打开番剧索引" @onclick="@(() => Ctx.Route.Navigate("/anime"))">
+            <text>全部番剧</text>
+            <Icon Document="@Icons.Get("ChevronRight")" Size="14px" />
+          </AwAUI.UI.Button>
+        </div>
+        <div class="an-index-clip" @ref="_indexClip" style="@((!_indexOpen.Value && !_indexAnimating) ? "height:0px;" : "")">
+          <div class="an-index-rows" @ref="_indexRows">
+            @foreach (var row in home.IndexRows)
+            {
+              var r = row;
+              <div class="an-index-row" @key="@($"an-idx-{r.Field}")">
+                <text class="an-index-name" title="@r.Name">@r.Name</text>
+                <div class="an-index-vals">
+                  <AwAUI.UI.Button class="btn-el an-index-chip" title="@r.All.Name" @key="@($"an-idx-all-{r.Field}")" @onclick="@(() => GoIndex(r.Field, "-1"))"><text>@r.All.Name</text></AwAUI.UI.Button>
+                  @foreach (var v in r.Values)
+                  {
+                    var rv = v;
+                    <AwAUI.UI.Button class="btn-el an-index-chip" title="@rv.Name" @key="@($"an-idx-{r.Field}-{rv.Keyword}")" @onclick="@(() => GoIndex(r.Field, rv.Keyword))"><text>@rv.Name</text></AwAUI.UI.Button>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (home.Follow.Count > 0)
+    {
+      var followCount = home.Follow.Count;
+      var followPages = Math.Max(1, (followCount + FollowColumns - 1) / FollowColumns);
+      var followPage = Math.Clamp(_followPage.Value, 0, followPages - 1);
+      var followStart = followPage * FollowColumns;
+      <div class="an-section an-follow">
+        <div class="an-sec-head">
+          <text class="t-h2">@home.FollowTitle</text>
+          @if (followPages > 1)
+          {
+            <div class="an-rank-nav">
+              <AwAUI.UI.Button class="btn-el an-rank-arrow" title="上一页" aria-label="上一页" disabled="@(followPage <= 0)" @onclick="PrevFollow">
+                <Icon Document="@Icons.Get("ChevronLeft")" Size="18px" />
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el an-rank-arrow" title="下一页" aria-label="下一页" disabled="@(followPage >= followPages - 1)" @onclick="NextFollow">
+                <Icon Document="@Icons.Get("ChevronRight")" Size="18px" />
+              </AwAUI.UI.Button>
+            </div>
+          }
+          @if (home.FollowMoreTitle.Length > 0)
+          {
+            <AwAUI.UI.Button class="btn-el an-more" title="@home.FollowMoreTitle" @onclick="OpenFollowAll">
+              <text>@home.FollowMoreTitle</text>
+              <Icon Document="@Icons.Get("ChevronRight")" Size="14px" />
+            </AwAUI.UI.Button>
+          }
+        </div>
+        <div class="@($"an-follow-row{(MotionEnabled ? " anim" : "")}{(_followDir.Value < 0 ? " rev" : "")}")" @key="@($"an-follow-page-{followPage}")">
+          @for (var i = 0; i < FollowColumns && followStart + i < followCount; i++)
+          {
+            var idx = followStart + i;
+            var f = home.Follow[idx];
+            <div class="an-follow-card" @key="@($"anfollow-{f.SeasonId}-{idx}")" title="@f.Title" @onclick="@(() => OpenFollow(f))">
+              <div class="an-follow-cover" style="@FollowCoverStyle">
+                <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                @if (f.ProgressPercent > 0)
+                {
+                  <div class="an-follow-prog"><span style="@($"width:{f.ProgressPercent}%;")"></span></div>
+                }
+                @if (f.IndexShow.Length > 0)
+                {
+                  <span class="an-follow-ep" title="@f.IndexShow">@f.IndexShow</span>
+                }
+              </div>
+              <text class="an-follow-title" title="@f.Title">@f.Title</text>
+              @if (f.SubTitle.Length > 0)
+              {
+                <text class="an-follow-sub" title="@f.SubTitle">@f.SubTitle</text>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (home.Rank.Count > 0)
+    {
+      var rankCount = home.Rank.Count;
+      var rankPages = Math.Max(1, (rankCount + RankColumns - 1) / RankColumns);
+      var rankPage = Math.Clamp(_rankPage.Value, 0, rankPages - 1);
+      var rankStart = rankPage * RankColumns;
+      <div class="an-section">
+        <div class="an-sec-head">
+          <text class="t-h2">@home.RankTitle</text>
+          @if (rankPages > 1)
+          {
+            <div class="an-rank-nav">
+              <AwAUI.UI.Button class="btn-el an-rank-arrow" title="上一页" aria-label="上一页" disabled="@(rankPage <= 0)" @onclick="PrevRank">
+                <Icon Document="@Icons.Get("ChevronLeft")" Size="18px" />
+              </AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el an-rank-arrow" title="下一页" aria-label="下一页" disabled="@(rankPage >= rankPages - 1)" @onclick="NextRank">
+                <Icon Document="@Icons.Get("ChevronRight")" Size="18px" />
+              </AwAUI.UI.Button>
+            </div>
+          }
+        </div>
+        <div class="@($"an-rank-row{(MotionEnabled ? " anim" : "")}{(_rankDir.Value < 0 ? " rev" : "")}")" @key="@($"an-rank-page-{rankPage}")">
+          @for (var i = 0; i < RankColumns && rankStart + i < rankCount; i++)
+          {
+            var idx = rankStart + i;
+            var v = home.Rank[idx];
+            var hoverImg = v.HoverImage.Length > 0 ? v.HoverImage : "";
+            <div class="an-rank-card" @key="@($"anrank-{v.SeasonId}-{idx}")" title="@v.Title" @onclick="@(() => OpenPgc(v))">
+              <div class="an-rank-cover" style="@RankCoverStyle">
+                <img src="@Fmt.PosterImg(v.Cover, 480)" alt="" />
+                <span class="@($"an-rank-no{(idx < 3 ? " top" : "")}")">@(idx + 1)</span>
+                @if (v.Score.Length > 0)
+                {
+                  <span class="an-rank-score">@v.Score<span class="t-i">分</span></span>
+                }
+                @if (hoverImg.Length > 0)
+                {
+                  <div class="an-rank-hover">
+                    <img src="@Fmt.Img(hoverImg, 640)" alt="" />
+                    @if (v.Tags.Count > 0)
+                    {
+                      <div class="an-rank-hover-meta">
+                        @for (var ti = 0; ti < Math.Min(3, v.Tags.Count); ti++)
+                        {
+                          <span class="an-tag">@v.Tags[ti]</span>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+              <text class="an-card-title" title="@v.Title">@v.Title</text>
+              @if (v.SubTitle.Length > 0)
+              {
+                <text class="an-card-sub" title="@v.SubTitle">@v.SubTitle</text>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (home.Hot.Count > 0)
+    {
+      var hotIdx = Math.Clamp(_hotIdx.Value, 0, home.Hot.Count - 1);
+      var cur = home.Hot[hotIdx];
+      var curImg = cur.HoverImage.Length > 0 ? cur.HoverImage : cur.Cover;
+      <div class="an-section">
+        <div class="an-sec-head">
+          <text class="t-h2">@home.HotTitle</text>
+        </div>
+        <div class="an-hot">
+          <div class="an-hot-feature" @key="@($"anhot-feature-{hotIdx}")" @onclick="@(() => OpenPgc(cur))">
+            <div class="an-hot-feature-shot" @key="@($"anhot-shot-{hotIdx}")">
+              <img src="@Fmt.Img(curImg, 1280)" alt="" />
+              <div class="an-hot-veil"></div>
+            </div>
+            <div class="an-hot-feature-body">
+              <text class="an-hot-feature-title" title="@cur.Title">@cur.Title</text>
+              <div class="an-hot-feature-meta">
+                @if (cur.Score.Length > 0)
+                {
+                  <text class="an-score">@cur.Score<span class="t-i">分</span></text>
+                }
+                @if (cur.RatingCount > 0)
+                {
+                  <span>@Fmt.Count(cur.RatingCount) 人点评</span>
+                }
+                @if (cur.SubTitle.Length > 0)
+                {
+                  <span>@cur.SubTitle</span>
+                }
+              </div>
+              @if (cur.Tags.Count > 0)
+              {
+                <div class="an-hot-feature-tags">
+                  @for (var ti = 0; ti < cur.Tags.Count; ti++)
+                  {
+                    <span class="an-tag">@cur.Tags[ti]</span>
+                  }
+                </div>
+              }
+              @if (cur.Evaluate.Length > 0)
+              {
+                <text class="an-hot-eval">@cur.Evaluate</text>
+              }
+            </div>
+          </div>
+          <div class="an-hot-list">
+            @for (var i = 0; i < home.Hot.Count; i++)
+            {
+              var it = home.Hot[i];
+              var n = i;
+              var img = it.HoverImage.Length > 0 ? it.HoverImage : it.Cover;
+              <AwAUI.UI.Button class="@($"btn-el an-hot-item{(_hotIdx.Value == n ? " on" : "")}")" title="@it.Title" @key="@($"anhot-{it.SeasonId}-{i}")" @onclick="@(() => _hotIdx.Value = n)">
+                <div class="an-hot-thumb">
+                  <img src="@Fmt.Img(img, 480)" alt="" />
+                </div>
+                <div class="an-hot-info">
+                  <text class="an-hot-title">@it.Title</text>
+                  <text class="an-hot-sub" title="@it.SubTitle">@it.SubTitle</text>
+                </div>
+              </AwAUI.UI.Button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (home.Feed.Count > 0 || home.FeedHasMore)
+    {
+      <div class="an-section">
+        <div class="an-sec-head">
+          <text class="t-h2">@home.FeedTitle</text>
+        </div>
+        @if (Feed.Initial)
+        {
+          <GridSkeleton Cf="true" />
+        }
+        else if (Feed.Error.Length > 0 && Feed.Items.Count == 0)
+        {
+          <div class="state">
+            <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+            <div class="t-h3">拉取失败</div>
+            <div class="hint">@Feed.Error</div>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="More"><text>重试</text></AwAUI.UI.Button>
+          </div>
+        }
+        else if (Feed.Items.Count == 0)
+        {
+          <div class="state">
+            <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+            <div class="t-h3">这里还很安静</div>
+            <div class="hint">暂时没有番剧推荐</div>
+          </div>
+        }
+        else
+        {
+          <VirtualCardGrid Cf="true" CfGuess="true" Items="@Feed.Items" Version="@Feed.Items.Count" AriaLabel="@home.FeedTitle" />
+          <HomePagerFooter Pager="_pager" OnMore="More" />
+        }
+      </div>
+    }
+  }
+
+  <RefreshFab Title="刷新番剧" OnRefresh="Refresh" />
+</div>
+
+@code {
+    public bool Active { get; set; }
+
+    private const int RankColumns = 5;
+    private const int FollowColumns = 6;
+    private const double RankColGap = 18;
+    private const double FollowColGap = 16;
+
+    private readonly State<AnimeHome?> _home = new((AnimeHome?)null);
+    private readonly State<bool> _loading = new(false);
+    private readonly State<string> _error = new("");
+    private readonly State<int> _rankPage = new(0);
+    private readonly State<int> _rankDir = new(1);
+    private readonly State<int> _followPage = new(0);
+    private readonly State<int> _followDir = new(1);
+    private readonly State<int> _hotIdx = new(0);
+    private readonly State<bool> _indexOpen = new(false);
+    private readonly Ref<Element> _indexClip = new();
+    private readonly Ref<Element> _indexRows = new();
+    private readonly Ref<Element> _root = new();
+    private readonly State<double> _width = new(0);
+
+    private Pager<VideoCard>? _pager;
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+    private UIRoot? _layoutRoot;
+
+    private int _loadGen;
+    private string _cursor = "";
+    private int _indexGeneration;
+    private bool _indexAnimating;
+    private bool _left;
+
+    private static bool MotionEnabled => AppState.Settings.Value.Motion;
+
+    private double Width => _width.Value > 1 ? _width.Value : Math.Max(0, (Root?.ViewportSize.Width ?? 0) - 126);
+
+    private string RankCoverStyle
+    {
+        get
+        {
+            var w = Width;
+            if (w <= 1) return "aspect-ratio:3/4;";
+            var col = Math.Max(1, (w - RankColGap * (RankColumns - 1)) / RankColumns);
+            return $"height:{AnimeBannerMetrics.Px(col * 4 / 3)};";
+        }
+    }
+
+    private string FollowCoverStyle
+    {
+        get
+        {
+            var w = Width;
+            if (w <= 1) return "";
+            var col = Math.Max(1, (w - FollowColGap * (FollowColumns - 1)) / FollowColumns);
+            return $"height:{AnimeBannerMetrics.Px(col * 9 / 16)};";
+        }
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _left = false;
+        _layoutRoot = Root;
+        if (_layoutRoot is { } layout)
+        {
+            layout.LayoutCompleted += OnLayout;
+            layout.RequestAfterLayout(MeasureWidth);
+        }
+        HomeRefresh.Bumped += OnRefresh;
+        Load();
+    }
+
+    protected override void OnUnmount()
+    {
+        _left = true;
+        if (_layoutRoot is { } layout) layout.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
+        HomeRefresh.Bumped -= OnRefresh;
+        base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (root != _layoutRoot) return;
+        MeasureWidth();
+    }
+
+    private void MeasureWidth()
+    {
+        if (_left) return;
+        if (_root.Current is { IsAttached: true } el && el.BoundingRect.Width > 1)
+        {
+            if (Math.Abs(el.BoundingRect.Width - _width.Value) > 0.5) _width.Value = el.BoundingRect.Width;
+        }
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void OnRefresh()
+    {
+        if (Active) Load();
+    }
+
+    private void Refresh() => Load();
+
+    private async void Load()
+    {
+        var gen = ++_loadGen;
+        _loading.Value = true;
+        _error.Value = "";
+        try
+        {
+            var home = await AppServices.Bili.AnimeHome();
+            if (gen != _loadGen) return;
+            var firstItems = home.Feed;
+            var firstHasMore = home.FeedHasMore;
+            var firstCursor = home.FeedCursor;
+            _rankPage.Value = 0;
+            _rankDir.Value = 1;
+            _followPage.Value = 0;
+            _followDir.Value = 1;
+            _hotIdx.Value = 0;
+            _indexGeneration++;
+            _indexAnimating = false;
+            _indexOpen.Value = false;
+            _indexClip.Current?.SetStyleOverride("height", "0px");
+            _home.Value = home;
+            Feed.Reset(async page =>
+            {
+                if (page <= 1 && firstItems.Count > 0)
+                {
+                    _cursor = firstCursor;
+                    return new PageResult<VideoCard>(firstItems, firstHasMore);
+                }
+                var cur = page <= 1 ? "" : _cursor;
+                var res = await AppServices.Bili.AnimeFeed(cur);
+                _cursor = res.Cursor;
+                return new PageResult<VideoCard>(res.Items, res.HasMore);
+            });
+        }
+        catch (Exception ex)
+        {
+            if (gen != _loadGen) return;
+            _error.Value = ex.Message;
+        }
+        finally
+        {
+            if (gen == _loadGen) _loading.Value = false;
+        }
+    }
+
+    private void More() => Feed.More();
+
+    private void GoIndex(string field, string keyword)
+    {
+        if (string.IsNullOrEmpty(field))
+        {
+            Ctx.Route.Navigate("/anime");
+            return;
+        }
+        if (string.IsNullOrEmpty(keyword) || keyword == "-1")
+        {
+            Ctx.Route.Navigate("/anime");
+            return;
+        }
+        Ctx.Route.Navigate($"/anime?{field}={Uri.EscapeDataString(keyword)}");
+    }
+
+    private void OpenPgc(VideoCard v)
+    {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        var page = v.SeasonId > 0 ? $"ss{v.SeasonId}" : v.Epid > 0 ? $"ep{v.Epid}" : "";
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate($"/video/{page}");
+            return;
+        }
+        BiliAwA.UI.SystemLauncher.OpenUrl("https://www.bilibili.com/anime", Root);
+    }
+
+    private void ToggleIndex()
+    {
+        var expanding = !_indexOpen.Value;
+        var clip = _indexClip.Current;
+        var rows = _indexRows.Current;
+        if (clip is null || rows is null) { _indexOpen.Value = expanding; return; }
+        var startH = clip.BoundingRect.Height;
+        var full = rows.BoundingRect.Height;
+        var target = expanding ? full : 0d;
+        if (!MotionEnabled || Root?.Clock is not { } clock || full <= 0.5 || Math.Abs(target - startH) < 0.5)
+        {
+            _indexGeneration++;
+            _indexAnimating = false;
+            _indexOpen.Value = expanding;
+            clip.SetStyleOverride("height", expanding ? null : "0px");
+            return;
+        }
+        _indexGeneration++;
+        var generation = _indexGeneration;
+        _indexAnimating = true;
+        clip.SetStyleOverride("height", AnimeBannerMetrics.Px(startH));
+        _indexOpen.Value = expanding;
+        var started = clock.Now;
+        const double durationMs = 240;
+        void Frame()
+        {
+            if (!IsMounted || generation != _indexGeneration) return;
+            if (_indexClip.Current is not { } box) return;
+            var raw = Math.Clamp(Math.Max(0, (clock.Now - started).TotalMilliseconds) / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var h = startH + (target - startH) * eased;
+            box.SetStyleOverride("height", AnimeBannerMetrics.Px(h));
+            if (raw < 1)
+            {
+                _ = clock.Schedule(TimeSpan.FromMilliseconds(15), Frame);
+                return;
+            }
+            _indexAnimating = false;
+            box.SetStyleOverride("height", expanding ? null : "0px");
+        }
+        Frame();
+    }
+
+    private void PrevRank()
+    {
+        if (_rankPage.Value <= 0) return;
+        _rankDir.Value = -1;
+        _rankPage.Value--;
+    }
+
+    private void NextRank()
+    {
+        if (_home.Value is not AnimeHome home) return;
+        var pages = Math.Max(1, (home.Rank.Count + RankColumns - 1) / RankColumns);
+        if (_rankPage.Value >= pages - 1) return;
+        _rankDir.Value = 1;
+        _rankPage.Value++;
+    }
+
+    private void OpenFollow(AnimeFollowItem f)
+    {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        var page = f.Epid > 0 ? $"ep{f.Epid}" : f.SeasonId > 0 ? $"ss{f.SeasonId}" : "";
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate($"/video/{page}");
+            return;
+        }
+        if (f.Link.Length > 0) BiliAwA.UI.SystemLauncher.OpenUrl(f.Link, Root);
+    }
+
+    private void PrevFollow()
+    {
+        if (_followPage.Value <= 0) return;
+        _followDir.Value = -1;
+        _followPage.Value--;
+    }
+
+    private void NextFollow()
+    {
+        if (_home.Value is not AnimeHome home) return;
+        var pages = Math.Max(1, (home.Follow.Count + FollowColumns - 1) / FollowColumns);
+        if (_followPage.Value >= pages - 1) return;
+        _followDir.Value = 1;
+        _followPage.Value++;
+    }
+
+    private void OpenFollowAll()
+    {
+        if (_home.Value is not AnimeHome home || home.FollowUrl.Length == 0) return;
+        BiliAwA.UI.SystemLauncher.OpenUrl(home.FollowUrl, Root);
+    }
+}

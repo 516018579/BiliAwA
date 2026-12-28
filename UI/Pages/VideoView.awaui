@@ -35,7 +35,14 @@
                     <AwAUI.UI.Button class="@(_sideTab.Value == "info" ? "btn-el on" : "btn-el")" @onclick="@(() => ShowSideTab("info"))"><text>简介</text></AwAUI.UI.Button>
                     <AwAUI.UI.Button class="@(_sideTab.Value == "comments" ? "btn-el on" : "btn-el")" @onclick="@(() => ShowSideTab("comments"))">
                         <text>评论</text>
-                        @if (_detail.Value is { } commentTabInfo)
+                        @if (_pgc)
+                        {
+                            @if (_commentTotal.Value > 0)
+                            {
+                                <span class="vw-tab-count">@Fmt.Count(_commentTotal.Value)</span>
+                            }
+                        }
+                        else if (_detail.Value is VideoDetail commentTabInfo)
                         {
                             <span class="vw-tab-count">@Fmt.Count(commentTabInfo.Stat.Reply)</span>
                         }
@@ -47,7 +54,16 @@
                    with visibility (not display:none) so its layout and scroll range are retained. *@
                 <div class="vw-panel">
                 <div class="@("vw-panel-scroll" + (_sideTab.Value == "info" ? " is-active" : ""))" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
-                    @if (_detail.Value is { } info)
+                    @if (_pgc && _season.Value is PgcSeason pgcInfo)
+                    {
+                        <PgcHead Season="@pgcInfo" Episode="@CurrentPgcEpisode()" Followed="@_followed.Value" Busy="@_followBusy.Value" OnToggleFollow="@TogglePgcFollow" />
+                        <PgcEpisodesPanel Season="@pgcInfo" Episodes="@pgcInfo.Episodes" Sections="@pgcInfo.Sections" CurrentEpId="@_epId" OnSelect="@SwitchPgcEpisode" AutoNext="@(_autoNextScope.Value == "pgc")" OnToggleAutoNext="@TogglePgcAutoNext" />
+                        <AwAUI.UI.Button class="btn-el btn small pgc-web" @onclick="@OpenPgcWeb">
+                            <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+                            <text>在网页播放</text>
+                        </AwAUI.UI.Button>
+                    }
+                    else if (_detail.Value is { } info)
                     {
                             <VideoOwnerCard @key="@info.Owner.Mid" Owner="@info.Owner" Pubdate="@info.Pubdate" ShowFollower="@true" />
                             <ClientVideoHead @key="@("cvh-" + info.Bvid)" Title="@info.Title" Desc="@info.Desc" />
@@ -114,7 +130,7 @@
                 <div class="@("vw-panel-scroll" + (_sideTab.Value == "comments" ? " is-active" : ""))" @ref="_commentScrollRef" @onscroll="OnCommentsScroll">
                     @if (_detail.Value is { } c1)
                     {
-                        <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c1.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
+                        <CommentList Aid="@CommentOid" Items="@_comments.Value" Total="@(_pgc ? _commentTotal.Value : c1.Stat.Reply)" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
                     }
                 </div>
                 </div>
@@ -144,7 +160,17 @@ else
                 }
             </div>
 
-            @if (_detail.Value is { } d)
+            @if (_pgc && _season.Value is PgcSeason pgcLegacy)
+            {
+                <div class="video-head">
+                    <PgcHead Season="@pgcLegacy" Episode="@CurrentPgcEpisode()" Followed="@_followed.Value" Busy="@_followBusy.Value" OnToggleFollow="@TogglePgcFollow" />
+                    <AwAUI.UI.Button class="btn-el btn small pgc-web" @onclick="@OpenPgcWeb">
+                        <Icon Document="@Icons.Get("ExternalLink")" Size="13px" />
+                        <text>在网页播放</text>
+                    </AwAUI.UI.Button>
+                </div>
+            }
+            else if (_detail.Value is { } d)
             {
                 <div class="video-head">
                     <ClientVideoHead @key="@("cvh-web-" + d.Bvid)" Title="@d.Title" Desc="@d.Desc" />
@@ -174,23 +200,32 @@ else
             }
             @if (_detail.Value is { } c2)
             {
-                <CommentList Aid="@_aid" Items="@_comments.Value" Total="@c2.Stat.Reply" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
+                <CommentList Aid="@CommentOid" Items="@_comments.Value" Total="@(_pgc ? _commentTotal.Value : c2.Stat.Reply)" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
             }
         </div>
         <div class="video-side">
           <div class="video-side-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
-            @if (_detail.Value is { } railOwner)
+            @if (_pgc && _season.Value is PgcSeason pgcSide)
             {
-                <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" ShowFollower="@true" />
+                <PgcEpisodesPanel Season="@pgcSide" Episodes="@pgcSide.Episodes" Sections="@pgcSide.Sections" CurrentEpId="@_epId" OnSelect="@SwitchPgcEpisode" AutoNext="@(_autoNextScope.Value == "pgc")" OnToggleAutoNext="@TogglePgcAutoNext" />
             }
-            @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
+            else
             {
-                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
+                @if (_detail.Value is { } railOwner)
+                {
+                    <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" ShowFollower="@true" />
+                }
+                @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
+                {
+                    <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
+                }
+                @if (_detail.Value is { } c4 && c4.Collection is { } collection)
+                {
+                    <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" Playing="@_playing.Value" AutoNext="@(_autoNextScope.Value == "collection")" OnToggleAutoNext="@ToggleCollectionAutoNext" />
+                }
             }
-            @if (_detail.Value is { } c4 && c4.Collection is { } collection)
+            @if (!_pgc)
             {
-                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" Playing="@_playing.Value" AutoNext="@(_autoNextScope.Value == "collection")" OnToggleAutoNext="@ToggleCollectionAutoNext" />
-            }
             <div class="section-head">
                 <text class="t-h2">相关推荐</text>
             </div>
@@ -225,6 +260,7 @@ else
                     <text class="t-p hint">暂无相关推荐</text>
                 }
             </div>
+            }
           </div>
         </div>
     </div>
@@ -237,6 +273,18 @@ else
 
     private string _bvid = "";
     private long _aid;
+    // PGC (番剧/电影/纪录片…) playback reuses the video page: the episode's own
+    // aid/bvid/cid drive streaming, danmaku, comments and progress, while the season
+    // supplies the header, episode list and follow state.
+    private bool _pgc;
+    private long _epId;
+    private long _pgcSeasonId;
+    private readonly State<long> _epIdState = new(0);
+    private readonly State<PgcSeason?> _season = new((PgcSeason?)null);
+    private readonly State<bool> _followed = new(false);
+    private readonly State<bool> _followBusy = new(false);
+    // Our own route Replace for an in-page episode switch must not restart the page.
+    private bool _syncingRoute;
     // State-backed so the right-rail parts panel re-renders when a part is switched.
     private readonly State<long> _cidState = new(0);
     private long _cid { get => _cidState.Value; set => _cidState.Value = value; }
@@ -307,6 +355,8 @@ else
     private readonly State<long> _commentPage = new(0);
     private readonly State<bool> _commentMore = new(true);
     private readonly State<bool> _commentLoading = new(false);
+    private readonly State<long> _commentTotal = new(0);
+    private string _pgcCommentCursor = "";
 
     private SettingsModel Settings => AppState.Settings.Value;
     private bool Rounded => Settings.Player.RoundedCorners;
@@ -335,8 +385,10 @@ else
 
     private void OnRoute()
     {
+        if (_syncingRoute) return;
         if (Ctx.Route.Current.Value.Name != "video") return;
-        if (Ctx.Route.Current.Value.Part(1) == _bvid) return;
+        var currentKey = _pgc && _epId > 0 ? "ep" + _epId : _bvid;
+        if (Ctx.Route.Current.Value.Part(1) == currentKey) return;
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
@@ -351,6 +403,26 @@ else
         ++_playGeneration;
         _bvid = route.Part(1);
         _aid = 0;
+        _pgc = false;
+        _epId = 0;
+        _pgcSeasonId = 0;
+        _season.Value = null;
+        _followed.Value = false;
+        _followBusy.Value = false;
+        var pgcEp = 0L;
+        var pgcSeason = 0L;
+        if (_bvid.StartsWith("ep", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(_bvid.AsSpan(2), out var parsedEp) && parsedEp > 0)
+        {
+            _pgc = true;
+            pgcEp = parsedEp;
+        }
+        else if (_bvid.StartsWith("ss", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(_bvid.AsSpan(2), out var parsedSs) && parsedSs > 0)
+        {
+            _pgc = true;
+            pgcSeason = parsedSs;
+        }
         _cid = 0;
         _detail.Value = null;
         _play.Value = null;
@@ -395,6 +467,11 @@ else
         if (string.IsNullOrEmpty(_bvid)) return;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
+        if (_pgc)
+        {
+            _ = LoadPgcAsync(view, pgcEp, pgcSeason, ct);
+            return;
+        }
         _ = LoadDetailAsync(view, ct);
         _ = LoadRelatedAsync(ct, relatedGeneration);
     }
@@ -515,7 +592,7 @@ else
 
     private void MaybeLoadMoreComments(double offset, double maxOffset)
     {
-        if (_aid <= 0 || _commentLoading.Value || !_commentMore.Value || _cts == null) return;
+        if (CommentOid <= 0 || _commentLoading.Value || !_commentMore.Value || _cts == null) return;
         if (maxOffset - offset <= CommentLoadDistance)
         {
             MoreComments();
@@ -689,14 +766,18 @@ else
     {
         bool Current() => request == _playGeneration && view == _viewGeneration && !ct.IsCancellationRequested;
         _play.Value = null;
+        var pgc = _pgc;
+        var epId = _epId;
+        var aid = _aid;
         try
         {
-            var play = await AppServices.Bili.Play(bvid, cid, qn, ct).ConfigureAwait(false);
+            var play = pgc
+                ? await AppServices.Bili.PlayPgc(epId, bvid, aid, cid, qn, ct).ConfigureAwait(false)
+                : await AppServices.Bili.Play(bvid, cid, qn, ct).ConfigureAwait(false);
             if (!Current()) return;
 
             // Danmaku and the hover storyboard are secondary: the player loads without them and
             // they are pushed in as soon as they arrive, so a slow CDN never delays playback.
-            var aid = _aid;
             var danmakuTask = AppServices.Bili.Danmaku(cid, ct);
             var heatTask = AppServices.Bili.Heat(bvid, aid, cid, ct);
             var marksTask = AppServices.Bili.Viewpoints(bvid, cid, ct);
@@ -1306,6 +1387,8 @@ else
 
     private void ToggleCollectionAutoNext() => ToggleAutoNext("collection");
 
+    private void TogglePgcAutoNext() => ToggleAutoNext("pgc");
+
     /// <summary>Flips the temporary auto-next for one list; clicking the active list again turns it off.</summary>
     private void ToggleAutoNext(string scope)
         => _autoNextScope.Value = _autoNextScope.Value == scope ? "" : scope;
@@ -1314,6 +1397,11 @@ else
     private void HandleEnded()
     {
         if (_cts is null || _cts.IsCancellationRequested) return;
+        if (_pgc)
+        {
+            HandlePgcEnded();
+            return;
+        }
         var p = Settings.Player;
         var detail = _detail.Value;
         // The header's temporary auto-next is one-shot: Start / SwitchPart clear the scope, so the
@@ -1396,39 +1484,63 @@ else
         _time = t;
         if (t <= 0) return;
         var due = _beat == 0 ? t >= 5 : Math.Abs(t - _beat) >= 15;
-        if (due && _aid > 0)
+        if (due && (_aid > 0 || _epId > 0))
         {
             _beat = t;
-            _ = AppServices.Bili.Heartbeat(_bvid, _aid, _cid, (long)t);
+            SendHeartbeat((long)t);
         }
         if (!Settings.Player.RememberTime) return;
         if (Math.Floor(t) % 5 != 0) return;
-        VideoProgress.Set(_bvid, new VideoProgress.Saved(t, _cid, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        VideoProgress.Set(CurrentProgressKey, new VideoProgress.Saved(t, _cid, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
     }
 
     private void Flush()
     {
-        if (_aid > 0 && _time > 0)
+        if ((_aid > 0 || _epId > 0) && _time > 0)
         {
-            _ = AppServices.Bili.Heartbeat(_bvid, _aid, _cid, (long)_time);
+            SendHeartbeat((long)_time);
         }
+    }
+
+    private void SendHeartbeat(long played)
+    {
+        if (_pgc)
+        {
+            var season = _season.Value;
+            var subType = season != null && season.ShowSeasonType > 0 ? season.ShowSeasonType : 1;
+            _ = AppServices.Bili.PgcHeartbeat(_bvid, _aid, _cid, _epId, _pgcSeasonId, played, subType);
+            return;
+        }
+        _ = AppServices.Bili.Heartbeat(_bvid, _aid, _cid, played);
     }
 
     private async Task LoadCommentsAsync(long page, CancellationToken ct)
     {
-        if (_aid <= 0) return;
+        var oid = CommentOid;
+        if (oid <= 0) return;
         var sort = _commentSort.Value;
         var generation = _commentGeneration;
         _commentLoading.Value = true;
         try
         {
-            var res = await AppServices.Bili.Comments(_aid, (int)page, sort, ct).ConfigureAwait(false);
+            CommentPage res;
+            if (_pgc)
+            {
+                res = await AppServices.Bili.PgcComments(oid, _pgcCommentCursor, sort, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested || generation != _commentGeneration) return;
+                _pgcCommentCursor = res.NextCursor;
+            }
+            else
+            {
+                res = await AppServices.Bili.Comments(oid, (int)page, sort, ct).ConfigureAwait(false);
+            }
             if (ct.IsCancellationRequested || generation != _commentGeneration) return;
             var merged = page <= 1 ? new List<Comment>() : new List<Comment>(_comments.Value);
             merged.AddRange(res.Items);
             _comments.Value = merged;
             _commentPage.Value = page;
             _commentMore.Value = res.HasMore;
+            if (res.Total > 0 || page <= 1) _commentTotal.Value = res.Total;
         }
         catch (OperationCanceledException) { }
         catch { if (generation == _commentGeneration) _commentMore.Value = false; }
@@ -1465,6 +1577,8 @@ else
         _commentPage.Value = 0;
         _commentMore.Value = true;
         _commentLoading.Value = false;
+        _commentTotal.Value = 0;
+        _pgcCommentCursor = "";
         if (_cts is { } cts && !cts.IsCancellationRequested)
             _ = LoadCommentsAsync(1, cts.Token);
     }
@@ -1473,6 +1587,240 @@ else
     {
         if (_commentLoading.Value || !_commentMore.Value || _cts == null) return;
         _ = LoadCommentsAsync(_commentPage.Value + 1, _cts.Token);
+    }
+
+    // Both UGC videos and PGC episodes key their comment threads by the video aid;
+    // PGC ep_id / season_id are not valid reply oids (verified against the live API).
+    private long CommentOid => _aid;
+
+    /// <summary>Progress key: the episode bvid, or a synthetic key when a PGC episode has none.</summary>
+    private string CurrentProgressKey => _pgc && _epId > 0 && string.IsNullOrEmpty(_bvid) ? "ep" + _epId : _bvid;
+
+    private PgcEpisode? CurrentPgcEpisode()
+    {
+        if (_season.Value is not { } season) return null;
+        foreach (var ep in season.AllEpisodes())
+        {
+            if (ep.EpId == _epId) return ep;
+        }
+        return null;
+    }
+
+    /// <summary>Projects a season episode onto the UGC plumbing (detail, parts, comments, player).</summary>
+    private static VideoDetail BuildPgcDetail(PgcSeason season, PgcEpisode ep)
+    {
+        var pages = new List<VideoPage>();
+        for (var i = 0; i < season.Episodes.Count; i++)
+        {
+            var e = season.Episodes[i];
+            pages.Add(new VideoPage
+            {
+                Cid = e.Cid,
+                Page = i + 1,
+                Part = e.DisplayTitle,
+                Duration = e.Duration / 1000,
+            });
+        }
+        return new VideoDetail
+        {
+            Bvid = ep.Bvid,
+            Aid = ep.Aid,
+            Cid = ep.Cid,
+            Title = season.Title,
+            Desc = season.Desc,
+            Cover = !string.IsNullOrEmpty(ep.Cover) ? ep.Cover : season.Cover,
+            Pubdate = ep.Pubdate > 0 ? ep.Pubdate : season.Pubdate,
+            IsAnime = season.IsAnimeType,
+            Owner = season.Owner,
+            Stat = season.Stat,
+            Pages = pages,
+        };
+    }
+
+    private async Task LoadPgcAsync(int view, long epId, long seasonId, CancellationToken ct)
+    {
+        bool Current() => view == _viewGeneration && !ct.IsCancellationRequested;
+        try
+        {
+            var season = await AppServices.Bili.PgcSeason(epId, seasonId, ct).ConfigureAwait(false);
+            if (!Current()) return;
+            _season.Value = season;
+            _pgcSeasonId = season.SeasonId;
+            _followed.Value = season.Followed;
+            var all = season.AllEpisodes();
+            PgcEpisode? ep = null;
+            if (epId > 0)
+            {
+                foreach (var candidate in all)
+                {
+                    if (candidate.EpId == epId) { ep = candidate; break; }
+                }
+            }
+            if (ep is null)
+            {
+                foreach (var candidate in season.Episodes)
+                {
+                    ep = candidate;
+                    break;
+                }
+            }
+            if (ep is null && all.Count > 0) ep = all[0];
+            if (ep is null)
+            {
+                _error.Value = "暂无可播放的剧集";
+                return;
+            }
+            await ApplyPgcEpisodeAsync(view, season, ep, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (Current()) _error.Value = ex.Message;
+        }
+    }
+
+    private async Task ApplyPgcEpisodeAsync(int view, PgcSeason season, PgcEpisode ep, CancellationToken ct)
+    {
+        bool Current() => view == _viewGeneration && !ct.IsCancellationRequested;
+        _error.Value = "";
+        _epId = ep.EpId;
+        _aid = ep.Aid;
+        _bvid = ep.Bvid;
+        _cid = ep.Cid;
+        _detail.Value = BuildPgcDetail(season, ep);
+        SyncPgcRoute(ep.EpId);
+        _commentGeneration++;
+        _comments.Value = new List<Comment>();
+        _commentPage.Value = 0;
+        _commentMore.Value = true;
+        _commentLoading.Value = false;
+        _commentTotal.Value = 0;
+        _pgcCommentCursor = "";
+        var seek = 0.0;
+        if (Settings.Player.RememberTime)
+        {
+            var progressKey = ep.Bvid.Length > 0 ? ep.Bvid : "ep" + ep.EpId;
+            var saved = VideoProgress.Get(progressKey);
+            if (saved != null && saved.Value.Cid == ep.Cid) seek = saved.Value.Time;
+            try
+            {
+                var remote = await AppServices.Bili.LastPlayTime(ep.Bvid, ep.Aid, ep.Cid, ct).ConfigureAwait(false);
+                if (!Current()) return;
+                if (remote > 0) seek = remote;
+            }
+            catch (OperationCanceledException) { }
+            catch { /* keep the local fallback */ }
+        }
+        if (!Current()) return;
+        _seekTo = seek;
+        BeginPlay(view, _bvid, _cid, _qn, seek, ct);
+        _ = LoadCommentsAsync(1, ct);
+    }
+
+    private void SwitchPgcEpisode(PgcEpisode ep)
+    {
+        if (_season.Value is not { } season || ep.EpId == _epId) return;
+        if (_cts is null || _cts.IsCancellationRequested) return;
+        AppState.RequestFloatingPanelsDismiss();
+        _manualThirdParty = false;
+        _autoNextScope.Value = "";
+        _seekTo = 0;
+        _time = 0;
+        _beat = 0;
+        _playing.Value = false;
+        _loadedKey = "";
+        _loadedStrategy = "";
+        _danmakuRows = null;
+        _thirdDanmaku = null;
+        _ = ApplyPgcEpisodeAsync(_viewGeneration, season, ep, _cts.Token);
+    }
+
+    private void SyncPgcRoute(long epId)
+    {
+        var route = Ctx.Route.Current.Value;
+        if (route.Name == "video" && string.Equals(route.Part(1), "ep" + epId, StringComparison.OrdinalIgnoreCase)) return;
+        _syncingRoute = true;
+        try { Ctx.Route.Replace($"/video/ep{epId}"); }
+        finally { _syncingRoute = false; }
+    }
+
+    private void HandlePgcEnded()
+    {
+        if (_season.Value is not { } season) return;
+        var p = Settings.Player;
+        var list = season.Episodes;
+        if (list.Count == 0) return;
+        var index = -1;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].EpId == _epId) { index = i; break; }
+        }
+        if (_autoNextScope.Value == "pgc")
+        {
+            if (index >= 0 && index + 1 < list.Count)
+            {
+                SwitchPgcEpisode(list[index + 1]);
+                return;
+            }
+            _autoNextScope.Value = "";
+        }
+        if (p.LoopSingle)
+        {
+            Ctx.Player.Replay();
+            return;
+        }
+        if (p.PlayMode != "auto" && !p.LoopList) return;
+        if (index < 0)
+        {
+            if (p.LoopList) Ctx.Player.Replay();
+            return;
+        }
+        if (index + 1 < list.Count)
+        {
+            SwitchPgcEpisode(list[index + 1]);
+            return;
+        }
+        if (p.LoopList)
+        {
+            if (list[0].EpId == _epId || list[0].Cid == _cid) Ctx.Player.Replay();
+            else SwitchPgcEpisode(list[0]);
+        }
+    }
+
+    private void TogglePgcFollow() => _ = TogglePgcFollowAsync();
+
+    private async Task TogglePgcFollowAsync()
+    {
+        if (_followBusy.Value) return;
+        if (_season.Value is not { } season) return;
+        if (!AppState.Auth.Value.LoggedIn) { AppState.LoginOpen.Value = true; return; }
+        var next = !_followed.Value;
+        var verb = season.FollowVerb;
+        _followBusy.Value = true;
+        try
+        {
+            await AppServices.Bili.SetPgcFollow(season.SeasonId, next).ConfigureAwait(false);
+            if (!IsMounted) return;
+            _followed.Value = next;
+            season.Followed = next;
+            AppState.Toast(next ? "已" + verb : "已取消" + verb);
+        }
+        catch (BiliAwA.Core.BiliException ex) { if (IsMounted) AppState.Toast(ex.Message); }
+        catch { if (IsMounted) AppState.Toast((next ? verb : "取消" + verb) + "失败，请稍后重试"); }
+        finally { if (IsMounted) _followBusy.Value = false; }
+    }
+
+    private void OpenPgcWeb()
+    {
+        var season = _season.Value;
+        if (_epId > 0)
+        {
+            BiliAwA.UI.SystemLauncher.OpenUrl($"https://www.bilibili.com/bangumi/play/ep{_epId}", Root);
+        }
+        else if (season != null)
+        {
+            BiliAwA.UI.SystemLauncher.OpenUrl($"https://www.bilibili.com/bangumi/play/ss{season.SeasonId}", Root);
+        }
     }
 
     private void OpenWeb(string bvid)

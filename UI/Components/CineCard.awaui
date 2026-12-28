@@ -29,12 +29,16 @@
         ? $"height:{ThumbHeight.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}px;"
         : string.Empty;
 
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
     private void Open()
     {
         var page = Card.SeasonId > 0 ? $"ss{Card.SeasonId}" : Card.Epid > 0 ? $"ep{Card.Epid}" : "";
-        var url = page.Length > 0
-            ? $"https://www.bilibili.com/bangumi/play/{page}"
-            : "https://www.bilibili.com/video";
-        SystemLauncher.OpenUrl(url, Root);
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate($"/video/{page}");
+            return;
+        }
+        SystemLauncher.OpenUrl("https://www.bilibili.com/video", Root);
     }
 }

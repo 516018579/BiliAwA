@@ -1,0 +1,450 @@
+<div class="vc-panel vp-panel pgc-panel">
+  <div class="vc-head">
+    <div class="vc-top">
+      <div class="vc-heading">
+        <span class="vc-badge">选集</span>
+        <div class="vc-meta">
+          <text>@MetaText</text>
+        </div>
+      </div>
+      <div class="vc-actions">
+        <AwAUI.UI.Button @ref="_autoRef" class="@AutoNextClass" title="@AutoNextTitle" aria-label="@AutoNextTitle" aria-pressed="@(AutoNext ? "true" : "false")" @onclick="ToggleAutoNext" @onpointerenter="EnterAutoTip" @onpointerleave="LeaveTip">
+          <Icon Document="@Icons.Get("SkipForward")" Size="15px" />
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button @ref="_foldRef" class="btn-el vc-fold" title="@FoldTitle" aria-label="@FoldTitle" @onclick="ToggleFold" @onpointerenter="EnterFoldTip" @onpointerleave="LeaveTip">
+          <Icon Document="@Icons.Get(_collapsed.Value ? "ChevronDown" : "ChevronUp")" Size="15px" />
+        </AwAUI.UI.Button>
+      </div>
+    </div>
+  </div>
+  <div @ref="_revealRef" class="vc-reveal" aria-hidden="@(_collapsed.Value ? "true" : "false")">
+    <div @ref="_episodesRef" class="vc-episodes pgc-episodes" role="list" aria-label="剧集选集" @onscroll="OnEpisodesScroll">
+      @for (var i = 0; i < Episodes.Count; i++)
+      {
+        var ep = Episodes[i];
+        var active = ep.EpId == CurrentEpId;
+        var label = EpLabel(ep, i);
+        <AwAUI.UI.Button @key="ep.EpId" class="@EpisodeClass(active, "vc-ep")" title="@label" @onclick="@(() => Select(ep))">
+          @if (active)
+          {
+            <span class="vc-playing" aria-hidden="true"><span class="vc-bar"></span><span class="vc-bar"></span><span class="vc-bar"></span></span>
+          }
+          else
+          {
+            <span class="vc-num pgc-seq">@EpNumber(ep, i)</span>
+          }
+          <span class="vc-ep-title">@EpTitle(ep)</span>
+          @if (ep.Badge.Length > 0 && !active)
+          {
+            <span class="@ChipClass(ep.Badge)">@ep.Badge</span>
+          }
+          @if (active)
+          {
+            <span class="vc-now">播放中</span>
+          }
+          else if (ep.Duration > 0)
+          {
+            <span class="vc-dur">@Fmt.Duration(ep.Duration / 1000)</span>
+          }
+        </AwAUI.UI.Button>
+      }
+      @for (var s = 0; s < Sections.Count; s++)
+      {
+        var section = Sections[s];
+        <div @key="@("sec" + s)" class="pgc-sec-head" role="presentation">
+          <span class="pgc-sec-title" title="@section.Title">@section.Title</span>
+          <span class="pgc-sec-count">@section.Episodes.Count</span>
+        </div>
+        @for (var i = 0; i < section.Episodes.Count; i++)
+        {
+          var ep = section.Episodes[i];
+          var active = ep.EpId == CurrentEpId;
+          var label = EpLabel(ep, i);
+          <AwAUI.UI.Button @key="ep.EpId" class="@EpisodeClass(active, "vc-ep pgc-extra")" title="@label" @onclick="@(() => Select(ep))">
+            @if (active)
+            {
+              <span class="vc-playing" aria-hidden="true"><span class="vc-bar"></span><span class="vc-bar"></span><span class="vc-bar"></span></span>
+            }
+            else
+            {
+              <span class="vc-num pgc-seq">@(i + 1)</span>
+            }
+            <span class="vc-ep-title">@EpTitle(ep)</span>
+            @if (ep.Badge.Length > 0 && !active)
+            {
+              <span class="@ChipClass(ep.Badge)">@ep.Badge</span>
+            }
+            @if (active)
+            {
+              <span class="vc-now">播放中</span>
+            }
+            else if (ep.Duration > 0)
+            {
+              <span class="vc-dur">@Fmt.Duration(ep.Duration / 1000)</span>
+            }
+          </AwAUI.UI.Button>
+        }
+      }
+    </div>
+  </div>
+  @if (!_collapsed.Value && _showJump.Value)
+  {
+    <AwAUI.UI.Button @ref="_jumpRef" class="btn-el vc-jump" title="@JumpTitle" aria-label="@JumpTitle" @onclick="JumpToCurrent" @onpointerenter="EnterJumpTip" @onpointerleave="LeaveTip">
+      <Icon Document="@Icons.Get("Crosshair")" Size="15px" />
+    </AwAUI.UI.Button>
+  }
+  @if (_tipKind.Value.Length > 0)
+  {
+    <div @ref="_tipRef" class="rl-title-tip" role="tooltip" style="left:0px;top:0px;visibility:hidden;">@TipText</div>
+  }
+</div>
+
+@code {
+    public PgcSeason? Season { get; set; }
+    public List<PgcEpisode> Episodes { get; set; } = new();
+    public List<PgcEpisodeSection> Sections { get; set; } = new();
+    public long CurrentEpId { get; set; }
+    public Action<PgcEpisode>? OnSelect { get; set; }
+    public bool AutoNext { get; set; }
+    public Action? OnToggleAutoNext { get; set; }
+
+    private readonly State<bool> _collapsed = new(false);
+    private readonly State<bool> _showJump = new(false);
+    private readonly Ref<Element> _revealRef = new();
+    private readonly Ref<Element> _episodesRef = new();
+    private readonly Ref<Element> _autoRef = new();
+    private readonly Ref<Element> _foldRef = new();
+    private readonly Ref<Element> _jumpRef = new();
+    private readonly Ref<Element> _tipRef = new();
+    private readonly State<string> _tipKind = new("");
+    private Element? _tipAnchor;
+    private const double RowPitch = 35;
+    private const double GroupHeadPitch = 30;
+    private const double RevealMaxHeight = 240;
+    private const double RevealGap = 9;
+    private const int RevealExpandMs = 270;
+    private const int RevealCollapseMs = 200;
+    private const int RevealFrameMs = 15;
+    private double _revealProgress = 1;
+    private int _revealGeneration;
+    private bool _unmounted;
+    private bool _didInitialLocate;
+    private UIRoot? _layoutRoot;
+
+    private string FoldTitle => _collapsed.Value ? "展开剧集选集" : "折叠剧集选集";
+    private string AutoNextClass => AutoNext ? "btn-el vc-auto on" : "btn-el vc-auto";
+    private string AutoNextTitle => AutoNext
+        ? "已开启临时自动切换：本集播完自动播放下一集（切换后自动关闭）"
+        : "临时自动切换：本集播完自动播放下一集";
+
+    private bool HasExtras => Sections.Count > 0;
+
+    private string MetaText
+    {
+        get
+        {
+            var total = Episodes.Count + Sections.Sum(s => s.Episodes.Count);
+            var current = CurrentIndex();
+            if (current < 0) return $"共 {total} 集";
+            var mainCount = Episodes.Count;
+            if (HasExtras && current >= mainCount)
+            {
+                var extraIndex = current - mainCount + 1;
+                return $"共 {total} 集 · 当前 特辑 {extraIndex}";
+            }
+            var label = (Season?.IsAnimeType ?? false) ? "话" : "集";
+            return $"共 {total} 集 · 当前 第{current + 1}{label}";
+        }
+    }
+
+    private string JumpTitle
+    {
+        get
+        {
+            var index = CurrentIndex();
+            return index >= 0 ? $"回到当前播放 · 第{index + 1}集" : "回到当前播放";
+        }
+    }
+
+    private int CurrentIndex()
+    {
+        for (var i = 0; i < Episodes.Count; i++)
+            if (Episodes[i].EpId == CurrentEpId) return i;
+        var offset = Episodes.Count;
+        foreach (var s in Sections)
+        {
+            foreach (var ep in s.Episodes)
+            {
+                if (ep.EpId == CurrentEpId) return offset;
+                offset++;
+            }
+        }
+        return -1;
+    }
+
+    private string TipText => _tipKind.Value switch
+    {
+        "auto" => AutoNextTitle,
+        "fold" => FoldTitle,
+        "jump" => JumpTitle,
+        _ => "",
+    };
+
+    private void EnterAutoTip() => ShowTip("auto", _autoRef.Current);
+    private void EnterFoldTip() => ShowTip("fold", _foldRef.Current);
+    private void EnterJumpTip() => ShowTip("jump", _jumpRef.Current);
+
+    private void ShowTip(string kind, Element? anchor)
+    {
+        if (anchor is null) return;
+        _tipAnchor = anchor;
+        if (_tipKind.Value != kind) _tipKind.Value = kind;
+        Root?.RequestAfterLayout(PlaceTip);
+    }
+
+    private void LeaveTip()
+    {
+        _tipAnchor = null;
+        if (_tipKind.Value.Length > 0) _tipKind.Value = "";
+    }
+
+    private void PlaceTip()
+    {
+        if (!IsMounted || _tipKind.Value.Length == 0) return;
+        if (_tipAnchor is not { IsAttached: true } anchor || _tipRef.Current is not { IsAttached: true } tip) return;
+        var a = anchor.GetBoundingClientRect();
+        var m = tip.GetBoundingClientRect();
+        double w = m.Width > 1 ? m.Width : 180;
+        double h = m.Height > 1 ? m.Height : 30;
+        double viewW = Root?.ViewportSize.Width ?? 1320;
+        double viewH = Root?.ViewportSize.Height ?? 905;
+        double left = Math.Min(viewW - w - 8, Math.Max(8, (double)a.X + ((double)a.Width - w) / 2));
+        double top = (double)a.Y + a.Height + 6;
+        if (top + h > viewH - 8) top = Math.Max(8, (double)a.Y - h - 6);
+        tip.SetStyleOverride("left", left.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("top", top.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "px");
+        tip.SetStyleOverride("visibility", "visible");
+    }
+
+    private void ToggleAutoNext() => OnToggleAutoNext?.Invoke();
+
+    private double EpisodesHeight
+    {
+        get
+        {
+            double h = Episodes.Count * RowPitch + Math.Max(0, Episodes.Count - 1) * 1;
+            if (HasExtras)
+            {
+                h += GroupHeadPitch;
+                foreach (var s in Sections)
+                    h += GroupHeadPitch + s.Episodes.Count * RowPitch + Math.Max(0, s.Episodes.Count - 1);
+            }
+            return Math.Min(RevealMaxHeight, Math.Max(0, h));
+        }
+    }
+
+    private void ToggleFold()
+    {
+        var expanding = _collapsed.Value;
+        _collapsed.Value = !expanding;
+        if (!expanding) _showJump.Value = false;
+        AnimateReveal(expanding);
+    }
+
+    private void AnimateReveal(bool expanding)
+    {
+        var reveal = _revealRef.Current;
+        var target = expanding ? 1d : 0d;
+        if (!AppState.Settings.Value.Motion || Root?.Clock is not { } clock || reveal is null)
+        {
+            _revealGeneration++;
+            ApplyReveal(target, reveal);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var from = _revealProgress;
+        if (Math.Abs(target - from) < 0.0001)
+        {
+            ApplyReveal(target, reveal);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var generation = ++_revealGeneration;
+        var started = clock.Now;
+        var durationMs = Math.Max(80d, (expanding ? RevealExpandMs : RevealCollapseMs) * Math.Abs(target - from));
+        void Frame()
+        {
+            if (_unmounted || generation != _revealGeneration || _revealRef.Current is not { } box) return;
+            var elapsed = Math.Max(0, (clock.Now - started).TotalMilliseconds);
+            var raw = Math.Clamp(elapsed / durationMs, 0, 1);
+            var eased = 1 - Math.Pow(1 - raw, 3);
+            var progress = from + (target - from) * eased;
+            _revealProgress = raw >= 1 ? target : progress;
+            ApplyReveal(progress, box);
+            if (raw < 1) _ = clock.Schedule(TimeSpan.FromMilliseconds(RevealFrameMs), Frame);
+            else _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+        }
+        Frame();
+    }
+
+    private void ApplyReveal(double progress, Element? box)
+    {
+        _revealProgress = progress;
+        if (box is null) return;
+        if (progress >= 0.9999)
+        {
+            box.SetStyleOverride("height", null);
+            box.SetStyleOverride("opacity", null);
+            box.SetStyleOverride("margin-top", null);
+            box.SetStyleOverride("visibility", null);
+            box.SetStyleOverride("pointer-events", null);
+            box.SetStyleOverride("transform", null);
+            return;
+        }
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var height = EpisodesHeight * progress;
+        var pull = -RevealGap * (1 - progress);
+        var closed = progress <= 0.0005;
+        box.SetStyleOverride("height", height.ToString("0.##", inv) + "px");
+        box.SetStyleOverride("opacity", progress.ToString("0.###", inv));
+        box.SetStyleOverride("margin-top", pull.ToString("0.##", inv) + "px");
+        box.SetStyleOverride("transform", "translateY(" + (-3 * (1 - progress)).ToString("0.##", inv) + "px)");
+        box.SetStyleOverride("visibility", closed ? "hidden" : "visible");
+        box.SetStyleOverride("pointer-events", closed ? "none" : "auto");
+    }
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _unmounted = false;
+        _revealProgress = 1;
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        Root?.RequestAfterLayout(SyncJumpButton);
+    }
+
+    protected override void OnUnmount()
+    {
+        _unmounted = true;
+        _revealGeneration++;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        base.OnUnmount();
+    }
+
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!_unmounted) SyncJumpButton();
+    }
+
+    private void OnEpisodesScroll(ScrollEvent e)
+    {
+        if (!_unmounted) SyncJumpButton();
+    }
+
+    private static Element? ActiveEpisodeRow(Element list)
+    {
+        foreach (var child in list.ElementChildren)
+        {
+            if (child.HasClass("vc-ep") && child.HasClass("on")) return child;
+        }
+        return null;
+    }
+
+    private bool TryGetCurrentTarget(out ScrollController ctl, out double target)
+    {
+        ctl = null!;
+        target = 0;
+        if (_collapsed.Value || _revealProgress < 0.9999 || CurrentIndex() < 0 || _episodesRef.Current is not { } list || !list.IsAttached || !list.IsRendered || list.ScrollController is not { } controller || controller.MaxOffset.Y <= 0.5) return false;
+        var row = ActiveEpisodeRow(list);
+        if (row is null) return false;
+        var view = list.GetBoundingClientRect();
+        var bounds = row.GetBoundingClientRect();
+        if (view.Height <= 0 || bounds.Height <= 0) return false;
+        var rowTop = Math.Max(0, bounds.Top - view.Top + controller.OffsetY);
+        ctl = controller;
+        target = Math.Clamp(rowTop - (view.Height - bounds.Height) / 2, 0, controller.MaxOffset.Y);
+        return true;
+    }
+
+    private void SyncJumpButton()
+    {
+        if (_unmounted) return;
+        if (!_didInitialLocate && _revealProgress >= 0.9999 && CurrentIndex() >= 0 && TryGetCurrentTarget(out var initialCtl, out var initialTarget))
+        {
+            _didInitialLocate = true;
+            if (Math.Abs(initialCtl.OffsetY - initialTarget) > 0.5)
+            {
+                initialCtl.JumpTo(0, initialTarget);
+                _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+                return;
+            }
+        }
+        var show = false;
+        if (!_collapsed.Value && _revealProgress >= 0.9999 && CurrentIndex() >= 0 && _episodesRef.Current is { } list && list.IsAttached && list.IsRendered && list.ScrollController is { } ctl)
+        {
+            var row = ActiveEpisodeRow(list);
+            if (row is not null && ctl.MaxOffset.Y > 0.5)
+            {
+                var view = list.GetBoundingClientRect();
+                var bounds = row.GetBoundingClientRect();
+                if (view.Height > 0 && bounds.Height > 0)
+                {
+                    var rowTop = Math.Max(0, bounds.Top - view.Top + ctl.OffsetY);
+                    const double Edge = 0.75;
+                    show = rowTop + bounds.Height <= ctl.OffsetY + Edge || rowTop >= ctl.OffsetY + view.Height - Edge;
+                }
+            }
+        }
+        if (_showJump.Value != show) _showJump.Value = show;
+    }
+
+    private void JumpToCurrent()
+    {
+        if (_unmounted || _collapsed.Value || !TryGetCurrentTarget(out var ctl, out var target)) return;
+        if (!AppState.Settings.Value.Motion)
+        {
+            ctl.JumpTo(0, target);
+            _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+            return;
+        }
+        var animation = new ScrollAnimation { Duration = TimeSpan.FromMilliseconds(280), Easing = ScrollEasing.EaseOut };
+        _ = ctl.ScrollTo(0, target, animation);
+    }
+
+    private static string EpisodeClass(bool active, string extra) => (active ? "btn-el " : "btn-el ") + extra + (active ? " on" : "");
+
+    private static string ChipClass(string badge)
+    {
+        if (badge.Contains("会员") || badge.Contains("付费") || badge.Contains("大会员")) return "pgc-chip vip";
+        if (badge.Contains("限免") || badge.Contains("免费")) return "pgc-chip free";
+        if (badge.Contains("预告")) return "pgc-chip prev";
+        return "pgc-chip";
+    }
+
+    private static string EpNumber(PgcEpisode ep, int index)
+    {
+        var number = index + 1;
+        return number < 10 ? "0" + number : number.ToString();
+    }
+
+    private static string EpTitle(PgcEpisode ep) => ep.DisplayTitle;
+
+    private static string EpLabel(PgcEpisode ep, int index)
+    {
+        var parts = new List<string>();
+        var title = ep.DisplayTitle;
+        if (title.Length > 0) parts.Add(title);
+        if (ep.LongTitle.Length > 0 && !title.Contains(ep.LongTitle)) parts.Add(ep.LongTitle);
+        if (ep.Duration > 0) parts.Add(Fmt.Duration(ep.Duration / 1000));
+        if (ep.Badge.Length > 0) parts.Add(ep.Badge);
+        return string.Join(" · ", parts);
+    }
+
+    private void Select(PgcEpisode ep)
+    {
+        if (ep.EpId == CurrentEpId) return;
+        OnSelect?.Invoke(ep);
+        _layoutRoot?.RequestAfterLayout(SyncJumpButton);
+    }
+}

@@ -8,15 +8,26 @@
   <div class="vgrid virtual-grid-skeleton" @ref="_grid" style="@VirtualRootStyle" aria-hidden="true">
     @for (var i = 0; i < VirtualCellCount; i++)
     {
-      <div class="sk-card virtual-sk-card" style="@VirtualCellStyle(i)">
-        <div class="sk thumb" style="@VirtualThumbStyle"></div>
-        <div class="sk line title"></div>
-        <div class="sk line short"></div>
-        <div class="sk subrow">
-          <div class="sk face"></div>
-          <div class="sk meta"></div>
+      if (Cf)
+      {
+        <div class="sk-card virtual-sk-card cf-sk" style="@VirtualCellStyle(i)">
+          <div class="sk thumb" style="@VirtualThumbStyle"></div>
+          <div class="sk line title"></div>
+          <div class="sk line short"></div>
         </div>
-      </div>
+      }
+      else
+      {
+        <div class="sk-card virtual-sk-card" style="@VirtualCellStyle(i)">
+          <div class="sk thumb" style="@VirtualThumbStyle"></div>
+          <div class="sk line title"></div>
+          <div class="sk line short"></div>
+          <div class="sk subrow">
+            <div class="sk face"></div>
+            <div class="sk meta"></div>
+          </div>
+        </div>
+      }
     }
   </div>
 }
@@ -39,7 +50,9 @@ else
     public bool Poster { get; set; }
     /// <summary>"virtual" mirrors VirtualCardGrid's landscape geometry for the hot/weekly feeds.</summary>
     public string Mode { get; set; } = "";
-    private bool VirtualMode => Mode == "virtual";
+    /// <summary>CF index/guess list cards: mirrors VirtualCardGrid's Cf geometry (190px min, 2:3 cover, 26px row gap).</summary>
+    public bool Cf { get; set; }
+    private bool VirtualMode => Mode == "virtual" || Cf;
     /// <summary>Raised once the skeleton grid has real layout bounds.</summary>
     public Action<Element>? OnGridReady { get; set; }
 
@@ -47,12 +60,23 @@ else
     private readonly State<double> _width = new(0);
     private UIRoot? _layoutRoot;
     private bool _left;
-    private const double ColumnGap = 16;
-    private const double RowGap = 20;
+    private const double LandscapeColumnGap = 16;
+    private const double LandscapeRowGap = 20;
     private const double LandscapeRatio = 9.6 / 16.0;
     // Loaded landscape tiles add the two-line title row and owner row to the cover.
-    private const double CardChromeHeight = 78.06;
+    private const double LandscapeChromeHeight = 78.06;
+    private const double CfColumnGap = 20;
+    private const double CfMinWidth = 190;
+    private const double CfRowGap = 26;
+    private const double CfRatio = 3.0 / 2.0;
+    // Cf card chrome: 10px + 20px title + 4px + 16px meta line.
+    private const double CfChromeHeight = 50;
     private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private double ColumnGap => Cf ? CfColumnGap : LandscapeColumnGap;
+    private double RowGap => Cf ? CfRowGap : LandscapeRowGap;
+    private double CardRatio => Cf ? CfRatio : LandscapeRatio;
+    private double CardChromeHeight => Cf ? CfChromeHeight : LandscapeChromeHeight;
 
     private double Width
     {
@@ -71,7 +95,9 @@ else
         get
         {
             var width = Width;
-            return width > 1 ? VirtualCardGrid.LandscapeColumns(width, out _) : 1;
+            if (width <= 1) return 1;
+            if (Cf) return Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (CfMinWidth + ColumnGap)));
+            return VirtualCardGrid.LandscapeColumns(width, out _);
         }
     }
 
@@ -86,7 +112,7 @@ else
         }
     }
 
-    private double VirtualThumbHeight => VirtualColumnWidth * LandscapeRatio;
+    private double VirtualThumbHeight => VirtualColumnWidth * CardRatio;
     private double VirtualCardHeight => VirtualThumbHeight + CardChromeHeight;
     private int VirtualRowCount => VirtualMode && VirtualColumnWidth > 0
         ? Math.Max(1, (Count + VirtualColumns - 1) / VirtualColumns)

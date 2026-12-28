@@ -8,13 +8,19 @@
       }
       <TabGlide />
     </div>
-    <div class="cine-orders">
-      @foreach (var (key, label) in Orders)
-      {
-        var k = key;
-        <AwAUI.UI.Button class="@($"btn-el cine-order{(_order.Value == k ? " on" : "")}")" @onclick="@(() => PickOrder(k))"><text>@label</text></AwAUI.UI.Button>
-      }
-      <TabGlide />
+    <div class="cine-top-right">
+      <div class="cine-orders">
+        @foreach (var (key, label) in Orders)
+        {
+          var k = key;
+          <AwAUI.UI.Button class="@($"btn-el cine-order{(_order.Value == k ? " on" : "")}")" @onclick="@(() => PickOrder(k))"><text>@label</text></AwAUI.UI.Button>
+        }
+        <TabGlide />
+      </div>
+      <AwAUI.UI.Button class="btn-el cine-all" title="查看全部影视" @onclick="@(() => Ctx.Route.Navigate("/cinema"))">
+        <Icon Document="@Icons.Get("ChevronRight")" Size="14px" />
+        <text>查看全部</text>
+      </AwAUI.UI.Button>
     </div>
   </div>
 
@@ -89,6 +95,7 @@
     private Pager<VideoCard>? _pager;
 
     private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
 
     protected override void OnMount()
     {
@@ -143,9 +150,12 @@
     private void OpenPgc(VideoCard v)
     {
         var page = v.SeasonId > 0 ? $"ss{v.SeasonId}" : v.Epid > 0 ? $"ep{v.Epid}" : "";
-        OpenExternal(page.Length > 0
-            ? $"https://www.bilibili.com/bangumi/play/{page}"
-            : "https://www.bilibili.com/video");
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate($"/video/{page}");
+            return;
+        }
+        OpenExternal("https://www.bilibili.com/video");
     }
 
     private void OpenExternal(string url)

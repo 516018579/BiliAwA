@@ -1,0 +1,191 @@
+<div class="@($"an-banner{(_hover.Value ? " hover" : "")}{(MotionEnabled ? " motion" : "")}")" @ref="_root" @onpointerenter="@(() => _hover.Value = true)" @onpointerleave="@(() => OnLeave())">
+  @if (Items.Count > 0)
+  {
+    var count = Items.Count;
+    var idx = Math.Clamp(_idx.Value, 0, count - 1);
+    var cur = Items[idx];
+    var layout = CurrentLayout();
+    var shown = Math.Max(1, Math.Min(layout.Columns, count));
+    <div class="an-banner-stage" style="@($"height:{AnimeBannerMetrics.Px(layout.StageHeight)};")" @onclick="@(() => Open(cur))">
+      <div class="an-banner-shot" @key="@($"anb-shot-{idx}-{_run.Value}")">
+        <img class="an-banner-bg" src="@Fmt.Img(cur.BigCover, 1800)" alt="" />
+      </div>
+      <div class="an-banner-bottom">
+        <div class="an-banner-head" style="@($"margin:0 {AnimeBannerMetrics.Px(layout.HeadInset)} 18px;")">
+          @if (cur.TitleLogo.Length > 0)
+          {
+            <img class="an-banner-logo" src="@cur.TitleLogo" alt="@cur.Title" />
+          }
+          else
+          {
+            <text class="an-banner-title" title="@cur.Title">@cur.Title</text>
+          }
+          <AwAUI.UI.Button class="btn-el an-banner-pill" title="@($"{cur.Title} 立即播放")" @onclick="@((e) =>
+          {
+              e.StopPropagation();
+              Open(cur);
+          })">
+            <span class="an-banner-pill-play">
+              <Icon Document="@Icons.Get("PlaySolid")" Size="16px" />
+            </span>
+            <span class="an-banner-pill-text">
+              <text class="an-banner-pill-title" title="@cur.Title">@cur.Title</text>
+              @if (cur.Subtitle.Length > 0)
+              {
+                <text class="an-banner-pill-sub" title="@cur.Subtitle">@cur.Subtitle</text>
+              }
+            </span>
+          </AwAUI.UI.Button>
+        </div>
+        @if (count > 1)
+        {
+          <div class="an-banner-thumbs" style="@($"margin:14px {AnimeBannerMetrics.Px(layout.BodyInset)} 0;")">
+            @for (var i = 0; i < shown; i++)
+            {
+              var n = i;
+              var it = Items[n];
+              var on = idx == n;
+              <AwAUI.UI.Button class="@($"btn-el an-banner-thumb{(on ? " on" : "")}")" title="@it.Title" @key="@($"anb-thumb-{n}")"
+                style="@($"width:{AnimeBannerMetrics.Px(layout.ThumbWidth)};height:{AnimeBannerMetrics.Px(layout.ThumbHeight)};margin-right:{(n == shown - 1 ? "0" : "14px")};")"
+                @onpointerenter="@(() => Pick(n))" @onclick="@((e) =>
+                {
+                    e.StopPropagation();
+                    Pick(n);
+                })">
+                <div class="an-banner-thumb-pic">
+                  <img src="@Fmt.Img(it.Cover, 480)" alt="" />
+                  <div class="an-banner-thumb-scrim"></div>
+                  <text class="an-banner-thumb-cap">@it.Title</text>
+                  @if (on && MotionEnabled)
+                  {
+                    <span class="an-banner-prog" @key="@($"anb-prog-{n}-{_run.Value}")"></span>
+                  }
+                </div>
+              </AwAUI.UI.Button>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+</div>
+
+@code {
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
+    public List<AnimeBannerItem> Items { get; set; } = new();
+
+    private static readonly TimeSpan CarouselInterval = TimeSpan.FromSeconds(8);
+
+    private readonly State<int> _idx = new(0);
+    private readonly State<bool> _hover = new(false);
+    private readonly State<int> _run = new(0);
+    private readonly State<double> _width = new(0);
+    private readonly Ref<Element> _root = new();
+    private UIRoot? _ui;
+    private UIRoot? _layoutRoot;
+    private IDisposable? _tick;
+    private bool _left;
+
+    private static bool MotionEnabled => AppState.Settings.Value.Motion;
+
+    private AnimeBannerMetrics.Layout CurrentLayout()
+        => AnimeBannerMetrics.Compute(_width.Value, Root?.ViewportSize.Width ?? 0, Items.Count);
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _ui = Root;
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
+        Root?.RequestAfterLayout(MeasureWidth);
+        ScheduleTick();
+    }
+
+    protected override void OnUnmount()
+    {
+        _left = true;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
+        _tick?.Dispose();
+        _tick = null;
+        _ui = null;
+        base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (root != _layoutRoot) return;
+        MeasureWidth();
+    }
+
+    private void MeasureWidth()
+    {
+        if (_left || !IsMounted) return;
+        if (_root.Current is not { IsAttached: true } el || el.BoundingRect.Width <= 1) return;
+        var w = el.BoundingRect.Width;
+        if (Math.Abs(w - _width.Value) > 0.5) _width.Value = w;
+    }
+
+    private void RestartTimer()
+    {
+        _tick?.Dispose();
+        _tick = null;
+        ScheduleTick();
+    }
+
+    private void ScheduleTick()
+    {
+        if (!IsMounted || _tick is not null) return;
+        if ((_ui ?? Root)?.Clock is not { } clock) return;
+        _tick = clock.Schedule(CarouselInterval, OnTick);
+    }
+
+    private void OnTick()
+    {
+        _tick = null;
+        if (!IsMounted) return;
+        if (Items.Count > 1 && !_hover.Value && IsInViewport())
+        {
+            _idx.Value = (_idx.Value + 1) % Items.Count;
+            _run.Value++;
+        }
+        ScheduleTick();
+    }
+
+    private bool IsInViewport()
+    {
+        if (_root.Current is not { IsAttached: true, IsVisible: true, IsRendered: true } el) return false;
+        var rect = el.GetBoundingClientRect();
+        if (rect.Width <= 1 || rect.Height <= 1) return false;
+        var viewport = el.GetScrollContainer()?.Element?.GetBoundingClientRect() ?? default;
+        if (viewport.Width <= 1 || viewport.Height <= 1) return true;
+        var overlap = Math.Min(rect.Bottom, viewport.Bottom) - Math.Max(rect.Top, viewport.Top);
+        return overlap > 0.5;
+    }
+
+    private void OnLeave()
+    {
+        if (!_hover.Value) return;
+        _hover.Value = false;
+        _run.Value++;
+        RestartTimer();
+    }
+
+    private void Pick(int n)
+    {
+        if (n < 0 || n >= Items.Count || _idx.Value == n) return;
+        _idx.Value = n;
+        _run.Value++;
+        RestartTimer();
+    }
+
+    private void Open(AnimeBannerItem b) => OpenPgc(b.SeasonId, b.Epid);
+
+    private void OpenPgc(long seasonId, long epid)
+    {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        var page = epid > 0 ? $"ep{epid}" : seasonId > 0 ? $"ss{seasonId}" : "";
+        if (page.Length > 0) Ctx.Route.Navigate($"/video/{page}");
+    }
+}

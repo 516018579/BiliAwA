@@ -123,7 +123,12 @@
 
     private void OnLayout(UIRoot root)
     {
-        if (root == _layoutRoot && IsMounted) MeasureWidth();
+        if (root != _layoutRoot || !IsMounted) return;
+        MeasureWidth();
+        // The first layout can happen while the home cache is hidden (display:none),
+        // where the virtual grid has no real bounds yet. Retry on every layout so the
+        // ready callback still fires once the skeleton actually becomes visible.
+        NotifyReady();
     }
 
     private void MeasureWidth()

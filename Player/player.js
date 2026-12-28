@@ -274,7 +274,7 @@
       stop();
       kind = nextKind || 'dash';
       active = true;
-      if (kind === 'hls') {
+      if (kind === 'hls' || kind === 'mp4') {
         resourceSeen = new Set();
         try {
           var existing = performance.getEntriesByType('resource') || [];
@@ -329,7 +329,7 @@
           if (resourceSeen.has(key)) continue;
           resourceSeen.add(key);
           var type = entry.initiatorType;
-          if (type !== 'xmlhttprequest' && type !== 'fetch' && type !== 'other') continue;
+          if (type !== 'xmlhttprequest' && type !== 'fetch' && type !== 'other' && type !== 'video') continue;
           if (!/\.(m3u8|ts|m4s|mp4|flv|fmp4)(?:$|[?#])/i.test(entry.name)) continue;
           var bytes = Number(entry.transferSize) || 0, start = Number(entry.startTime) || 0, end = Number(entry.responseEnd) || 0;
           if (bytes <= 0 || !(end > start)) continue;
@@ -357,7 +357,7 @@
           fresh = sampleDash(now);
           while (samples.length && now - samples[0].end > WINDOW_MS) samples.shift();
           if (samples.length) instant = aggregate();
-        } else if (kind === 'hls') {
+        } else if (kind === 'hls' || kind === 'mp4') {
           fresh = sampleResources();
           while (samples.length && now - samples[0].end > WINDOW_MS) samples.shift();
           if (samples.length) instant = aggregate();
@@ -2175,7 +2175,7 @@
     SpeedMeter.begin(state.kind);
     try {
       if (state.kind === 'flv') setupFlv();
-      else if (state.kind === 'hls') setupHls();
+      else if (state.kind === 'hls' || state.kind === 'mp4') setupHls();
       else setupDash();
     } catch (e) {
       fail('初始化播放器失败：' + (e && e.message ? e.message : String(e)));
@@ -6231,7 +6231,7 @@
     try { if (video.buffered && video.buffered.length) buffered = Math.max(0, video.buffered.end(video.buffered.length - 1) - (video.currentTime || 0)); } catch (e) { /* noop */ }
     var d = mediaDuration();
     var idText = (state.bvid || (state.aid ? 'av' + state.aid : '—')) + (state.page > 1 ? ' · P' + state.page : '');
-    var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? 'HLS (原生)' : state.kind));
+    var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? 'HLS (原生)' : (state.kind === 'mp4' ? 'MP4 (原生)' : state.kind)));
     var cdnText = state.cdnNode || '—';
     var cdnKey = state.cdn && state.cdn.currentKey;
     if (cdnKey && cdnKey !== 'auto' && Array.isArray(state.cdn.nodes)) {

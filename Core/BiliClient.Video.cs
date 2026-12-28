@@ -110,10 +110,17 @@ public partial class BiliClient
         var data = await GetWbiAsync("https://api.bilibili.com/x/player/wbi/playurl", query,
             "https://www.bilibili.com/video/" + bvid, ct).ConfigureAwait(false);
 
+        return ParsePlayUrl(data);
+    }
+
+    /// <summary>Parses a UGC or PGC playurl payload (both share the quality/dash/durl shape).</summary>
+    private static PlayUrlData ParsePlayUrl(JsonElement data)
+    {
         var result = new PlayUrlData
         {
             Qn = data.Long("quality"),
             Duration = data.Long("timelength") / 1000,
+            Format = data.Str("format"),
         };
 
         foreach (var du in data.Arr("durl"))
@@ -225,6 +232,190 @@ public partial class BiliClient
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Resolves stream addresses for one PGC episode. The endpoint lives on pgc/player and
+    /// wraps its payload in "result"; its dash shape matches the UGC player.
+    /// </summary>
+    public async Task<PlayUrlData> PgcPlayUrlAsync(long epId, long cid, long qn, CancellationToken ct = default)
+    {
+        if (epId <= 0) throw new BiliException(-400, "剧集标识无效");
+        if (qn == 0) qn = 80;
+        var query = new Dictionary<string, string>
+        {
+            ["ep_id"] = epId.ToString(),
+            ["cid"] = cid.ToString(),
+            ["qn"] = qn.ToString(),
+            ["fnval"] = "4048",
+            ["fourk"] = "1",
+            ["fnver"] = "0",
+        };
+        var data = await GetResultAsync("https://api.bilibili.com/pgc/player/web/playurl", query,
+            "https://www.bilibili.com/bangumi/play/ep" + epId, ct).ConfigureAwait(false);
+        return ParsePlayUrl(data);
+    }
+
+    // -----------------------------------------------------------------------
+    // PGC season (番剧 / 电影 / 国创 / 纪录片 …)
+    // -----------------------------------------------------------------------
+
+    /// <summary>Loads a PGC season by episode id (preferred) or season id.</summary>
+    public async Task<PgcSeason> PgcSeasonAsync(long epId, long seasonId, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string>();
+        if (epId > 0) query["ep_id"] = epId.ToString();
+        else if (seasonId > 0) query["season_id"] = seasonId.ToString();
+        else throw new BiliException(-400, "番剧标识无效");
+
+        var data = await GetResultAsync("https://api.bilibili.com/pgc/view/web/season", query,
+            RefererMain, ct).ConfigureAwait(false);
+        if (data.ValueKind != JsonValueKind.Object) throw new BiliException(-404, "番剧信息不存在或已下架");
+
+        var season = new PgcSeason
+        {
+            SeasonId = data.Long("season_id"),
+            MediaId = data.Long("media_id"),
+            Title = data.Str("title"),
+            Cover = J.AbsUrl(data.Str("cover")),
+            Desc = data.Str("evaluate"),
+            Subtitle = data.Str("subtitle"),
+            Type = (int)data.Long("type"),
+            ShowSeasonType = (int)data.Long("show_season_type"),
+            NewEpDesc = data.Prop("new_ep").Str("desc"),
+        };
+        if (season.ShowSeasonType == 0)
+        {
+            // Older replies omit show_season_type; "type" carries the category in that case.
+            season.ShowSeasonType = season.Type;
+        }
+
+        var rating = data.Prop("rating");
+        season.Score = rating.Dbl("score");
+        season.RatingCount = rating.Long("count");
+
+        var up = data.Prop("up_info");
+        season.Owner = new Owner
+        {
+            Mid = up.Long("mid"),
+            Name = up.Str("uname"),
+            Face = J.AbsUrl(up.Str("avatar")),
+        };
+        season.Follower = up.Long("follower");
+
+        var stat = data.Prop("stat");
+        season.Stat = new Stat
+        {
+            View = stat.Long("views"),
+            Danmaku = stat.Long("danmakus"),
+            Like = stat.Long("likes"),
+            Coin = stat.Long("coins"),
+            Reply = stat.Long("reply"),
+            Fav = stat.Long("favorites") > 0 ? stat.Long("favorites") : stat.Long("favorite"),
+        };
+
+        var userStatus = data.Prop("user_status");
+        season.Followed = userStatus.Long("follow") == 1 || userStatus.Long("follow_status") > 0;
+
+        var pubTime = data.Prop("publish").Str("pub_time");
+        if (pubTime.Length > 0 && System.DateTime.TryParseExact(pubTime, "yyyy-MM-dd HH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeLocal, out var published))
+        {
+            season.Pubdate = new System.DateTimeOffset(published).ToUnixTimeSeconds();
+        }
+
+        foreach (var el in data.Arr("episodes"))
+        {
+            var ep = ParsePgcEpisode(el);
+            if (ep.EpId > 0) season.Episodes.Add(ep);
+        }
+        foreach (var secEl in data.Arr("section"))
+        {
+            var sec = secEl.Prop("");
+            var section = new PgcEpisodeSection { Title = secEl.Str("title") };
+            foreach (var el in secEl.Arr("episodes"))
+            {
+                var ep = ParsePgcEpisode(el);
+                if (ep.EpId > 0) section.Episodes.Add(ep);
+            }
+            if (section.Episodes.Count > 0)
+            {
+                if (section.Title.Length == 0) section.Title = "更多";
+                season.Sections.Add(section);
+            }
+        }
+        if (season.SeasonId <= 0) throw new BiliException(-404, "番剧信息不存在或已下架");
+        return season;
+    }
+
+    private static PgcEpisode ParsePgcEpisode(JsonElement e)
+    {
+        var epId = e.Long("ep_id");
+        if (epId <= 0) epId = e.Long("id");
+        var title = e.Str("title");
+        var showTitle = e.Str("show_title");
+        if (showTitle.Length == 0)
+        {
+            showTitle = long.TryParse(title, out var number) && number > 0 ? $"第{number}话" : title;
+        }
+        return new PgcEpisode
+        {
+            EpId = epId,
+            Aid = e.Long("aid"),
+            Bvid = e.Str("bvid"),
+            Cid = e.Long("cid"),
+            Title = title,
+            LongTitle = e.Str("long_title"),
+            ShowTitle = showTitle,
+            Cover = J.AbsUrl(e.Str("cover")),
+            Duration = e.Long("duration"),
+            Pubdate = e.Long("pub_time"),
+            Badge = e.Str("badge"),
+            Status = (int)e.Long("status"),
+            SectionType = (int)e.Long("section_type"),
+        };
+    }
+
+    /// <summary>Reports a PGC episode heartbeat (type=4, sub_type=category) so history/progress syncs.</summary>
+    public async Task PgcHeartbeatAsync(string bvid, long aid, long cid, long epId, long seasonId, long played,
+        int subType, CancellationToken ct = default)
+    {
+        if (epId <= 0 || cid <= 0) return;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var form = new Dictionary<string, string>
+        {
+            ["aid"] = aid.ToString(),
+            ["bvid"] = bvid,
+            ["cid"] = cid.ToString(),
+            ["epid"] = epId.ToString(),
+            ["sid"] = seasonId.ToString(),
+            ["mid"] = CookieValue("DedeUserID"),
+            ["csrf"] = CookieValue("bili_jct"),
+            ["played_time"] = played.ToString(),
+            ["realtime"] = played.ToString(),
+            ["start_ts"] = now,
+            ["type"] = "4",
+            ["sub_type"] = (subType > 0 ? subType : 1).ToString(),
+            ["dt"] = "2",
+            ["play_type"] = "0",
+        };
+        await PostFormAsync("https://api.bilibili.com/x/click-interface/web/heartbeat", form,
+            "https://www.bilibili.com/bangumi/play/ep" + epId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Follows or unfollows a PGC season (追番 / 追剧 / 想看).</summary>
+    public async Task PgcFollowAsync(long seasonId, bool follow, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "请先登录");
+        if (seasonId <= 0) throw new BiliException(-400, "番剧标识无效");
+        var data = await PostFormAsync("https://api.bilibili.com/pgc/web/follow/" + (follow ? "add" : "del"),
+            new Dictionary<string, string> { ["season_id"] = seasonId.ToString(), ["csrf"] = csrf },
+            "https://www.bilibili.com/bangumi/play/ss" + seasonId, ct).ConfigureAwait(false);
+        if (data.ValueKind is JsonValueKind.False ||
+            (data.ValueKind is JsonValueKind.Number && data.TryGetInt64(out var n) && n <= 0))
+            throw new BiliException(0, follow ? "追番失败，请稍后重试" : "取消追番失败，请稍后重试");
     }
 
     // -----------------------------------------------------------------------
@@ -1049,45 +1240,77 @@ public partial class BiliClient
         var result = new CommentPage { Next = page + 1 };
         foreach (var r in data.Arr("replies"))
         {
-            var e = (JsonElement?)r;
-            var content = e.Prop("content");
-            var control = e.Prop("reply_control");
-            var maxLine = control.Int("max_line");
-            if (maxLine <= 0) maxLine = content.Int("max_line");
-            var comment = new Comment
-            {
-                Rpid = e.Long("rpid"),
-                Mid = e.Prop("member").Long("mid"),
-                Uname = e.Prop("member").Str("uname"),
-                Face = J.AbsUrl(e.Prop("member").Str("avatar")),
-                Message = content.Str("message"),
-                Like = e.Long("like"),
-                Ctime = e.Long("ctime"),
-                Count = e.Long("rcount"),
-                IsPinned = control.Bool("is_up_top") || control.Bool("is_top"),
-                MaxLine = maxLine > 0 ? maxLine : 6,
-                JumpLinks = J.JumpLinks(content),
-            };
-            foreach (var p in content.Arr("pictures"))
-            {
-                var src = J.AbsUrl(((JsonElement?)p).Str("img_src"));
-                if (src.Length > 0) comment.Pictures.Add(src);
-            }
-            if (content.Prop("emote") is { ValueKind: JsonValueKind.Object } rawEmotes)
-            {
-                foreach (var entry in rawEmotes.EnumerateObject())
-                {
-                    var emote = ParseMessageEmote(entry.Value);
-                    if (emote is null) continue;
-                    var token = entry.Name.Length > 0 ? entry.Name : emote.Text;
-                    comment.Emotes.TryAdd(token, emote);
-                }
-            }
-            result.Items.Add(comment);
+            result.Items.Add(ParseComment((JsonElement?)r));
         }
         var count = data.Prop("page").Long("count");
+        result.Total = count;
         result.HasMore = page * 20L < count;
         return result;
+    }
+
+    /// <summary>
+    /// PGC (bangumi / cinema) episode root comments. The legacy pn-based endpoint only returns the
+    /// pinned handful for these oids, so use the cursor-based reply feed the web player itself uses.
+    /// </summary>
+    public async Task<CommentPage> PgcCommentsAsync(long aid, string cursor, string sort = "hot", CancellationToken ct = default)
+    {
+        var pagination = JsonSerializer.Serialize(new Dictionary<string, string> { ["offset"] = cursor ?? "" },
+            AppJsonContext.Default.DictionaryStringString);
+        var data = await GetWbiAsync("https://api.bilibili.com/x/v2/reply/wbi/main",
+            new Dictionary<string, string>
+            {
+                ["oid"] = aid.ToString(),
+                ["type"] = "1",
+                ["mode"] = sort == "new" ? "2" : "3",
+                ["plat"] = "1",
+                ["web_location"] = "1315875",
+                ["pagination_str"] = pagination,
+            }, "https://www.bilibili.com/bangumi/", ct).ConfigureAwait(false);
+
+        var header = data.Prop("cursor");
+        var result = new CommentPage { Total = header.Int("all_count") };
+        foreach (var r in data.Arr("replies")) result.Items.Add(ParseComment((JsonElement?)r));
+        result.NextCursor = header.Prop("pagination_reply").Str("next_offset");
+        result.HasMore = !header.Bool("is_end") && result.NextCursor.Length > 0;
+        return result;
+    }
+
+    private static Comment ParseComment(JsonElement? e)
+    {
+        var content = e.Prop("content");
+        var control = e.Prop("reply_control");
+        var maxLine = control.Int("max_line");
+        if (maxLine <= 0) maxLine = content.Int("max_line");
+        var comment = new Comment
+        {
+            Rpid = e.Long("rpid"),
+            Mid = e.Prop("member").Long("mid"),
+            Uname = e.Prop("member").Str("uname"),
+            Face = J.AbsUrl(e.Prop("member").Str("avatar")),
+            Message = content.Str("message"),
+            Like = e.Long("like"),
+            Ctime = e.Long("ctime"),
+            Count = e.Long("rcount"),
+            IsPinned = control.Bool("is_up_top") || control.Bool("is_top"),
+            MaxLine = maxLine > 0 ? maxLine : 6,
+            JumpLinks = J.JumpLinks(content),
+        };
+        foreach (var p in content.Arr("pictures"))
+        {
+            var src = J.AbsUrl(((JsonElement?)p).Str("img_src"));
+            if (src.Length > 0) comment.Pictures.Add(src);
+        }
+        if (content.Prop("emote") is { ValueKind: JsonValueKind.Object } rawEmotes)
+        {
+            foreach (var entry in rawEmotes.EnumerateObject())
+            {
+                var emote = ParseMessageEmote(entry.Value);
+                if (emote is null) continue;
+                var token = entry.Name.Length > 0 ? entry.Name : emote.Text;
+                comment.Emotes.TryAdd(token, emote);
+            }
+        }
+        return comment;
     }
 
     // -----------------------------------------------------------------------

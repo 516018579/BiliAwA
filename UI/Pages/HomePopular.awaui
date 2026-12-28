@@ -322,7 +322,7 @@
     {
         if (v.Kind == "bangumi" && v.SeasonId > 0)
         {
-            BiliAwA.UI.SystemLauncher.OpenUrl($"https://www.bilibili.com/bangumi/play/ss{v.SeasonId}", Root);
+            Ctx.Route.Navigate($"/video/ss{v.SeasonId}");
             return;
         }
         if (!string.IsNullOrEmpty(v.Bvid)) Ctx.Route.Navigate($"/video/{v.Bvid}");

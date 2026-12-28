@@ -1,0 +1,186 @@
+@* Loading placeholder for HomeBangumi: mirrors the module order and geometry of the
+   loaded page (banner with overlaid thumbnails, collapsed index card, following strip, one
+   rank row, hot picks and the CF feed) so the swap to real content does not jump. *@
+<div class="an-page an-skel-page" @ref="_root" aria-hidden="true">
+  @{
+    var layout = AnimeBannerMetrics.Compute(Width, Root?.ViewportSize.Width ?? 0, AnimeBannerMetrics.DefaultColumns);
+  }
+  <div class="an-banner an-banner-skel">
+    <div class="sk an-skel-hero" style="@($"height:{AnimeBannerMetrics.Px(layout.StageHeight)};")"></div>
+    <div class="an-banner-bottom">
+      <div class="an-banner-head" style="@($"margin:0 {AnimeBannerMetrics.Px(layout.HeadInset)} 18px;")">
+        <div class="sk an-skel-logo"></div>
+        <div class="sk an-skel-pill"></div>
+      </div>
+      <div class="an-banner-thumbs" style="@($"margin:14px {AnimeBannerMetrics.Px(layout.BodyInset)} 0;")">
+        @for (var i = 0; i < layout.Columns; i++)
+        {
+          <div class="@($"an-banner-thumb an-skel-thumb{(i == 0 ? " on" : "")}")" @key="@($"an-skel-thumb-{i}")"
+            style="@($"width:{AnimeBannerMetrics.Px(layout.ThumbWidth)};height:{AnimeBannerMetrics.Px(layout.ThumbHeight)};margin-right:{(i == layout.Columns - 1 ? "0" : "14px")};")">
+            <div class="sk an-skel-thumb-pic"></div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="an-index an-skel-index">
+    <div class="an-sec-head">
+      <div class="sk an-skel-title" style="width:64px"></div>
+      <div style="flex:1"></div>
+      <div class="sk an-skel-toggle"></div>
+      <div class="sk an-skel-more"></div>
+    </div>
+  </div>
+
+  @if (ShowFollow)
+  {
+    <div class="an-section">
+      <div class="an-sec-head">
+        <div class="sk an-skel-title" style="width:92px"></div>
+        <div style="flex:1"></div>
+        <div class="sk an-skel-arrow"></div>
+        <div class="sk an-skel-arrow"></div>
+        <div class="sk an-skel-more"></div>
+      </div>
+      <div class="an-follow-row">
+        @for (var i = 0; i < FollowColumns; i++)
+        {
+          <div class="an-follow-card an-skel-follow" @key="@($"an-skel-follow-{i}")">
+            <div class="sk an-follow-cover" style="@FollowCoverStyle"></div>
+            <div class="sk an-skel-line" style="width:72%"></div>
+            <div class="sk an-skel-line short" style="width:42%"></div>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="an-section">
+    <div class="an-sec-head">
+      <div class="sk an-skel-title" style="width:108px"></div>
+      <div style="flex:1"></div>
+      <div class="sk an-skel-arrow"></div>
+      <div class="sk an-skel-arrow"></div>
+    </div>
+    <div class="an-rank-row">
+      @for (var i = 0; i < 5; i++)
+      {
+        <div class="an-rank-card" @key="@($"an-skel-rank-{i}")">
+          <div class="sk an-skel-cover" style="@RankCoverStyle"></div>
+          <div class="sk an-skel-line" style="width:82%; margin-top:10px"></div>
+          <div class="sk an-skel-line short" style="width:48%; margin-top:4px"></div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="an-section">
+    <div class="an-sec-head">
+      <div class="sk an-skel-title" style="width:96px"></div>
+    </div>
+    <div class="an-hot">
+      <div class="sk an-skel-feature"></div>
+      <div class="an-hot-list">
+        @for (var i = 0; i < 6; i++)
+        {
+          <div class="an-skel-hot-item" @key="@($"an-skel-hot-{i}")">
+            <div class="sk an-skel-hot-thumb"></div>
+            <div class="an-hot-info">
+              <div class="sk an-skel-line" style="width:78%"></div>
+              <div class="sk an-skel-line short" style="width:46%"></div>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="an-section">
+    <div class="an-sec-head">
+      <div class="sk an-skel-title" style="width:92px"></div>
+    </div>
+    <GridSkeleton Cf="true" />
+  </div>
+</div>
+
+@code {
+    public bool ShowFollow { get; set; }
+
+    private const int RankColumns = 5;
+    private const double RankColGap = 18;
+    private const int FollowColumns = 6;
+    private const double FollowColGap = 16;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private readonly Ref<Element> _root = new();
+    private readonly State<double> _width = new(0);
+    private UIRoot? _layoutRoot;
+    private bool _left;
+
+    private double Width
+    {
+        get
+        {
+            if (_width.Value > 1) return _width.Value;
+            var viewport = Root?.ViewportSize.Width ?? 0;
+            return viewport > 126 ? viewport - 126 : 0;
+        }
+    }
+
+    private double RankCoverHeight
+    {
+        get
+        {
+            var w = Width;
+            if (w <= 1) return 360;
+            var col = (w - RankColGap * (RankColumns - 1)) / RankColumns;
+            return col * 4.0 / 3.0;
+        }
+    }
+
+    private string RankCoverStyle => $"height:{RankCoverHeight.ToString("0.###", Inv)}px;";
+
+    private double FollowCoverHeight
+    {
+        get
+        {
+            var w = Width;
+            if (w <= 1) return 138;
+            var col = (w - FollowColGap * (FollowColumns - 1)) / FollowColumns;
+            return col * 9.0 / 16.0;
+        }
+    }
+
+    private string FollowCoverStyle => $"height:{FollowCoverHeight.ToString("0.###", Inv)}px;";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
+        Root?.RequestAfterLayout(MeasureWidth);
+    }
+
+    protected override void OnUnmount()
+    {
+        _left = true;
+        if (_layoutRoot is not null) _layoutRoot.LayoutCompleted -= OnLayout;
+        _layoutRoot = null;
+        base.OnUnmount();
+    }
+
+    private void OnLayout(UIRoot root)
+    {
+        if (root != _layoutRoot) return;
+        MeasureWidth();
+    }
+
+    private void MeasureWidth()
+    {
+        if (_left || !IsMounted) return;
+        if (_root.Current is not { IsAttached: true } el || el.BoundingRect.Width <= 1) return;
+        var w = el.BoundingRect.Width;
+        if (Math.Abs(w - _width.Value) > 0.5) _width.Value = w;
+    }
+}

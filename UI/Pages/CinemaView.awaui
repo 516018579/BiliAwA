@@ -1,0 +1,213 @@
+<div class="cf-page">
+  <div class="cf-tabs">
+    @foreach (var (id, label) in Cats)
+    {
+      var c = id;
+      <AwAUI.UI.Button class="@($"btn-el cf-tab{(_cat.Value == c ? " on" : "")}")" @key="@($"cf-cat-{id}")" @onclick="@(() => PickCat(c))"><text>@label</text></AwAUI.UI.Button>
+    }
+    <TabGlide />
+  </div>
+
+  <div class="cf-rows">
+    <div class="cf-row">
+      @foreach (var (key, label) in Sorts)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cf-pill{(_sort.Value == k ? " on" : "")}")" @key="@($"cf-sort-{key}")" @onclick="@(() => PickSort(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+      <TabGlide />
+    </div>
+    <div class="cf-row">
+      @foreach (var (key, label) in Areas)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cf-pill{(_area.Value == k ? " on" : "")}")" @key="@($"cf-area-{key}")" @onclick="@(() => PickArea(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+      <TabGlide />
+    </div>
+    <div class="cf-row">
+      @foreach (var (key, label) in Styles)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cf-pill{(_style.Value == k ? " on" : "")}")" @key="@($"cf-style-{key}")" @onclick="@(() => PickStyle(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+      <TabGlide />
+    </div>
+    <div class="cf-row">
+      @foreach (var (key, label) in Years)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cf-pill{(_year.Value == k ? " on" : "")}")" @key="@($"cf-year-{key}")" @onclick="@(() => PickYear(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+      <TabGlide />
+    </div>
+    <div class="cf-row">
+      @foreach (var (key, label) in Statuses)
+      {
+        var k = key;
+        <AwAUI.UI.Button class="@($"btn-el cf-pill{(_status.Value == k ? " on" : "")}")" @key="@($"cf-status-{key}")" @onclick="@(() => PickStatus(k))"><text>@label</text></AwAUI.UI.Button>
+      }
+      <TabGlide />
+    </div>
+  </div>
+
+  @if (Feed.Initial)
+  {
+    <GridSkeleton Cf="true" />
+  }
+  else if (Feed.Error.Length > 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">拉取失败</div>
+      <div class="hint">@Feed.Error</div>
+      <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+    </div>
+  }
+  else if (Feed.Items.Count == 0)
+  {
+    <div class="state">
+      <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+      <div class="t-h3">没有找到相关内容</div>
+      <div class="hint">换个筛选条件试试</div>
+    </div>
+  }
+  else
+  {
+    <VirtualCardGrid Cf="true" Items="@Feed.Items" Version="@Feed.Items.Count" CfFallbackUrl="https://www.bilibili.com/movie" AriaLabel="影视列表" />
+    <HomePagerFooter Pager="_pager" OnMore="More" />
+  }
+
+  <RefreshFab Title="刷新影视筛选" OnRefresh="Reload" />
+</div>
+
+@code {
+    private static readonly (long Id, string Label)[] Cats =
+    {
+        (0, "全部"), (2, "电影"), (5, "电视剧"), (3, "纪录片"), (7, "综艺"),
+    };
+
+    private static readonly (string Key, string Label)[] Sorts =
+    {
+        ("8", "综合排序"), ("2", "最多播放"), ("0", "最近更新"), ("4", "最高评分"),
+    };
+
+    private static readonly (string Key, string Label)[] Areas =
+    {
+        ("-1", "全部地区"), ("1", "中国大陆"), ("6,7", "中国港台"), ("3", "美国"), ("2", "日本"),
+        ("8", "韩国"), ("9", "法国"), ("4", "英国"), ("15", "德国"), ("10", "泰国"),
+        ("35", "意大利"), ("13", "西班牙"), ("other", "其他"),
+    };
+
+    private static readonly (string Key, string Label)[] Styles =
+    {
+        ("-1", "全部风格"), ("10104", "短片"), ("10050", "剧情"), ("10051", "喜剧"), ("10052", "爱情"),
+        ("10053", "动作"), ("10054", "恐怖"), ("10023", "科幻"), ("10055", "犯罪"), ("10056", "惊悚"),
+        ("10057", "悬疑"), ("10018", "奇幻"), ("10058", "战争"), ("10059", "动画"), ("10060", "传记"),
+        ("10061", "家庭"), ("10062", "歌舞"), ("10033", "历史"), ("10032", "冒险"), ("10063", "纪实"),
+        ("10064", "灾难"), ("10011", "漫画改"), ("10012", "小说改"),
+    };
+
+    private static readonly (string Key, string Label)[] Years =
+    {
+        ("-1", "全部年份"), ("2026", "2026"), ("2025", "2025"), ("2024", "2024"), ("2023", "2023"),
+        ("2022", "2022"), ("2021", "2021"), ("2020", "2020"), ("2019", "2019"), ("2018", "2018"),
+        ("2017", "2017"), ("2016", "2016"), ("2015-2010", "2015-2010"), ("2009-2005", "2009-2005"),
+        ("2004-2000", "2004-2000"), ("90s", "90年代"), ("80s", "80年代"), ("earlier", "更早"),
+    };
+
+    private static readonly (string Key, string Label)[] Statuses =
+    {
+        ("-1", "全部"), ("1", "免费"), ("2,6", "付费"), ("4,6", "大会员"),
+    };
+
+    // Upstream "其他" area: every region id in 1..70 that is not one of the named countries.
+    private const string OtherAreas = "5,11,12,14,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70";
+
+    private readonly State<long> _cat = new(2);
+    private readonly State<string> _sort = new("8");
+    private readonly State<string> _area = new("-1");
+    private readonly State<string> _style = new("-1");
+    private readonly State<string> _year = new("-1");
+    private readonly State<string> _status = new("-1");
+
+    private Pager<VideoCard>? _pager;
+
+    private Pager<VideoCard> Feed => _pager ??= new Pager<VideoCard>(OnChanged);
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        Load();
+    }
+
+    private void OnChanged()
+    {
+        if (IsMounted) Invalidate();
+    }
+
+    private void PickCat(long id)
+    {
+        if (_cat.Value == id) return;
+        _cat.Value = id;
+        Load();
+    }
+
+    private void PickSort(string key)
+    {
+        if (_sort.Value == key) return;
+        _sort.Value = key;
+        Load();
+    }
+
+    private void PickArea(string key)
+    {
+        if (_area.Value == key) return;
+        _area.Value = key;
+        Load();
+    }
+
+    private void PickStyle(string key)
+    {
+        if (_style.Value == key) return;
+        _style.Value = key;
+        Load();
+    }
+
+    private void PickYear(string key)
+    {
+        if (_year.Value == key) return;
+        _year.Value = key;
+        Load();
+    }
+
+    private void PickStatus(string key)
+    {
+        if (_status.Value == key) return;
+        _status.Value = key;
+        Load();
+    }
+
+    private void Reload() => Load();
+    private void More() => Feed.More();
+
+    private void Load()
+    {
+        var filter = new CinemaFilter
+        {
+            SeasonType = _cat.Value,
+            Order = _sort.Value,
+            Area = _area.Value == "other" ? OtherAreas : _area.Value,
+            StyleId = _style.Value,
+            YearKey = _year.Value,
+            SeasonStatus = _status.Value,
+        };
+        Feed.Reset(async page =>
+        {
+            var res = await AppServices.Bili.CinemaFilter(page, filter);
+            return new PageResult<VideoCard>(res.Items, res.HasMore);
+        });
+    }
+
+}

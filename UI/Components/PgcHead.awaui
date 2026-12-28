@@ -1,0 +1,98 @@
+<div class="pgc-head">
+  <div class="pgc-cover-wrap">
+    @if (!string.IsNullOrEmpty(Season.Cover))
+    {
+      <img class="pgc-cover" src="@Fmt.Img(Season.Cover, 400)" alt="" loading="lazy" />
+    }
+    else
+    {
+      <div class="pgc-cover pgc-cover-empty" aria-hidden="true">
+        <Icon Document="@Icons.Get("Tv")" Size="22px" />
+      </div>
+    }
+  </div>
+  <div class="pgc-info">
+    <div class="pgc-title-row">
+      <span class="pgc-cat">@CategoryName</span>
+      <text class="pgc-title" title="@Season.Title">@Season.Title</text>
+    </div>
+    @if (Season.Score > 0)
+    {
+      <div class="pgc-rating">
+        <span class="pgc-score">@Season.Score.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)</span>
+        <text class="pgc-score-sub">@Fmt.Count(Season.RatingCount) 人评分</text>
+      </div>
+    }
+    <div class="pgc-chips">
+      @if (Season.Subtitle.Length > 0)
+      {
+        <span class="pgc-chip" title="@Season.Subtitle">@Season.Subtitle</span>
+      }
+      @if (Season.NewEpDesc.Length > 0)
+      {
+        <span class="pgc-chip" title="@Season.NewEpDesc">@Season.NewEpDesc</span>
+      }
+      @if (Episode is { } ep && ep.Badge.Length > 0)
+      {
+        <span class="@ChipClass(ep.Badge)">@ep.Badge</span>
+      }
+    </div>
+    @if (Season.Owner.Mid > 0)
+    {
+      <div class="pgc-owner">
+        @if (!string.IsNullOrEmpty(Season.Owner.Face))
+        {
+          <img class="pgc-owner-avatar" src="@Fmt.Face(Season.Owner.Face)" alt="" />
+        }
+        else
+        {
+          <span class="pgc-owner-avatar pgc-owner-initial" aria-hidden="true">UP</span>
+        }
+        <text class="pgc-owner-name" title="@Season.Owner.Name">@Season.Owner.Name</text>
+        @if (Season.Follower > 0)
+        {
+          <text class="pgc-owner-fans">@Fmt.Count(Season.Follower) 粉丝</text>
+        }
+        <AwAUI.UI.Button class="@FollowClass" title="@FollowTitle" aria-label="@FollowTitle" Disabled="@Busy" @onclick="@(() => OnToggleFollow?.Invoke())">
+          @if (Busy)
+          {
+            <span class="rail-follow-spin" aria-hidden="true"></span>
+          }
+          <text>@FollowText</text>
+        </AwAUI.UI.Button>
+      </div>
+    }
+  </div>
+</div>
+<VideoDescription Text="@Season.Desc" />
+
+@code {
+    public PgcSeason Season { get; set; } = new();
+    public PgcEpisode? Episode { get; set; }
+    public bool Followed { get; set; }
+    public bool Busy { get; set; }
+    public Action? OnToggleFollow { get; set; }
+
+    private string CategoryName => Season.ShowSeasonType switch
+    {
+        1 => "番剧",
+        2 => "电影",
+        3 => "纪录片",
+        4 => "国创",
+        5 => "电视剧",
+        7 => "综艺",
+        _ => "影视",
+    };
+
+    private string FollowClass => Followed ? "btn-el rail-follow on pgc-follow" : "btn-el rail-follow pgc-follow";
+    private string FollowTitle => Followed ? "取消" + Season.FollowVerb : Season.FollowVerb;
+    private string FollowText => Followed ? "已" + Season.FollowVerb : "+ " + Season.FollowVerb;
+
+    private static string ChipClass(string badge)
+    {
+        if (badge.Contains("会员") || badge.Contains("付费") || badge.Contains("大会员")) return "pgc-chip vip";
+        if (badge.Contains("限免") || badge.Contains("免费")) return "pgc-chip free";
+        if (badge.Contains("预告")) return "pgc-chip prev";
+        return "pgc-chip";
+    }
+}

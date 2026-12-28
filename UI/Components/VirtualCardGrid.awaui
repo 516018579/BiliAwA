@@ -16,7 +16,53 @@
   @foreach (var cell in VisibleCells())
   {
     <div class="card-cell" @key="cell.Key" style="@cell.Style" role="listitem">
-      @if (Cine)
+      @if (Cf)
+      {
+        <div class="cf-card" title="@cell.Card.Title" @onclick="@(() => OpenCf(cell.Card))">
+          <div class="cf-poster">
+            <img src="@Fmt.PosterImg(cell.Card.Cover, 480)" alt="" />
+            @if (CfGuess)
+            {
+              @if (cell.Card.SubTitle.Length > 0)
+              {
+                <span class="cf-badge" title="@cell.Card.SubTitle">@cell.Card.SubTitle</span>
+              }
+            }
+            else if (cell.Card.Badge.Length > 0)
+            {
+              <span class="cf-badge" title="@cell.Card.Badge">
+                @if (MemberBadge(cell.Card.Badge))
+                {
+                  <span class="cf-badge-mark">大</span>
+                }
+                @BadgeLabel(cell.Card.Badge)
+              </span>
+            }
+          </div>
+          <div class="cf-title" title="@cell.Card.Title">@cell.Card.Title</div>
+          @if (CfGuess)
+          {
+            @if (cell.Card.Score.Length > 0 || cell.Card.RatingCount > 0)
+            {
+              <div class="cf-date an-feed-meta">
+                @if (cell.Card.Score.Length > 0)
+                {
+                  <text class="an-feed-score">@cell.Card.Score</text>
+                }
+                @if (cell.Card.RatingCount > 0)
+                {
+                  <text>@Fmt.Count(cell.Card.RatingCount) 人点评</text>
+                }
+              </div>
+            }
+          }
+          else if (cell.Card.Desc.Length > 0)
+          {
+            <div class="cf-date" title="@cell.Card.Desc">@cell.Card.Desc</div>
+          }
+        </div>
+      }
+      else if (Cine)
       {
         <CineCard Card="@cell.Card" Index="@(cell.Index % Math.Max(1, _cols))" ThumbHeight="@ThumbHeight" @key="@cell.Key" />
       }
@@ -36,18 +82,26 @@
     public bool Poster { get; set; }
     /// <summary>Cinema tab: three fixed columns of CineCard instead of VideoTile.</summary>
     public bool Cine { get; set; }
+    /// <summary>Bangumi/cinema index cards: the compact .cf-card poster layout (190px min, 2:3 cover).</summary>
+    public bool Cf { get; set; }
+    /// <summary>Home "猜你喜欢" cards: subtitle badge + score/rating line instead of Badge + Desc.</summary>
+    public bool CfGuess { get; set; }
+    /// <summary>Fallback external page when a CF card has no season/episode id.</summary>
+    public string CfFallbackUrl { get; set; } = "https://www.bilibili.com/anime";
     public string Motion { get; set; } = "lift";
     public string AriaLabel { get; set; } = "视频列表";
     /// <summary>Feed revision (the pager mutates its list in place on appends), so a
     /// parent rebuild always reaches this child.</summary>
     public int Version { get; set; }
 
-    private const double ColumnGap = 16;
+    private const double LandscapeColumnGap = 16;
+    private const double CfColumnGap = 20;
     // A modest overscan keeps a wheel gesture inside one realized range while
     // avoiding hundreds of mounted cards: with 80 overscan rows the 1000-item cap
     // meant nearly the whole feed was laid out and animated on every page append.
     private const int OverscanRows = 8;
     private const double PosterMinWidth = 168;
+    private const double CfMinWidth = 190;
     // Landscape card minimum width tiers in the 240-380px range, keyed by grid
     // content width (content = window width - 126px at every size). Each boundary
     // sits where both neighbouring tiers give the same column count, so crossing a
@@ -64,17 +118,19 @@
     /// <summary>Landscape grid column count and card width for a content width.</summary>
     public static int LandscapeColumns(double width, out double colWidth)
     {
-        var cols = Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (LandscapeMinWidthFor(width) + ColumnGap)));
-        colWidth = Math.Max(0, (width - ColumnGap * (cols - 1)) / cols);
+        var cols = Math.Max(1, (int)Math.Floor((width + LandscapeColumnGap + 0.05) / (LandscapeMinWidthFor(width) + LandscapeColumnGap)));
+        colWidth = Math.Max(0, (width - LandscapeColumnGap * (cols - 1)) / cols);
         return cols;
     }
 
     private const double LandscapeRowGap = 20;
     private const double PosterRowGap = 22;
     private const double CineRowGap = 16;
+    private const double CfRowGap = 26;
     private const double LandscapeEstimate = 250;
     private const double PosterEstimate = 313;
     private const double CineEstimate = 300;
+    private const double CfEstimate = 338;
 
     private readonly Ref<Element> _root = new();
     private readonly List<Cell> _visibleCells = new();
@@ -96,7 +152,16 @@
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private double RowGap => Cine ? CineRowGap : Poster ? PosterRowGap : LandscapeRowGap;
+    private double ColumnGap => Cf ? CfColumnGap : LandscapeColumnGap;
+    private double RowGap => Cf ? CfRowGap : Cine ? CineRowGap : Poster ? PosterRowGap : LandscapeRowGap;
+
+    private int ColumnsFor(double width)
+    {
+        if (Cf) return Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (CfMinWidth + ColumnGap)));
+        if (Cine) return 3;
+        if (Poster) return Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (PosterMinWidth + ColumnGap)));
+        return LandscapeColumns(width, out _);
+    }
 
     /// <summary>Cover height matching the card's current column width and its original
     /// aspect ratio (landscape 16:9.6, poster 3:4.1, cine 16:9). The macOS engine does
@@ -107,7 +172,7 @@
         {
             if (_cols <= 0 || _width <= 0) return 0;
             var colWidth = (_width - ColumnGap * (_cols - 1)) / _cols;
-            var ratio = Cine ? 9.0 / 16.0 : Poster ? 4.1 / 3.0 : 9.6 / 16.0;
+            var ratio = Cf ? 3.0 / 2.0 : Cine ? 9.0 / 16.0 : Poster ? 4.1 / 3.0 : 9.6 / 16.0;
             return colWidth * ratio;
         }
     }
@@ -181,7 +246,9 @@
                 var sourceIndex = StartIndex + cardIndex;
                 if (sourceIndex >= Items.Count) break;
                 var card = Items[sourceIndex];
-                var id = string.IsNullOrEmpty(card.Bvid) ? "av:" + card.Aid : "bv:" + card.Bvid;
+                var id = Cf && card.SeasonId > 0
+                    ? "ss:" + card.SeasonId
+                    : string.IsNullOrEmpty(card.Bvid) ? "av:" + card.Aid : "bv:" + card.Bvid;
                 var style = "position:absolute;top:" + vitem.Start.ToString("0.###", Inv)
                     + "px;left:" + (lane * colStep).ToString("0.###", Inv)
                     + "px;width:" + colWidth.ToString("0.###", Inv) + "px;";
@@ -196,7 +263,7 @@
         if (_virt is not null) return _virt;
         _virt = new Virtualizer(0, new VirtualizerOptions
         {
-            EstimatedItemSize = Cine ? CineEstimate : Poster ? PosterEstimate : LandscapeEstimate,
+            EstimatedItemSize = Cf ? CfEstimate : Cine ? CineEstimate : Poster ? PosterEstimate : LandscapeEstimate,
             Overscan = OverscanRows,
             Lanes = 1,
             Gap = RowGap,
@@ -215,11 +282,7 @@
         var width = viewportWidth > 126 ? viewportWidth - 126 : 0;
         if (width <= 1) return;
         _width = width;
-        _cols = Cine
-            ? 3
-            : Poster
-                ? Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (PosterMinWidth + ColumnGap)))
-                : LandscapeColumns(width, out _);
+        _cols = ColumnsFor(width);
         _viewportHeight = Math.Max(0, root.ViewportSize.Height);
     }
 
@@ -285,11 +348,7 @@
         var layoutChanged = Math.Abs(_gridTop - gridTop) > 0.5 || Math.Abs(_viewportHeight - viewportHeight) > 0.5;
         _gridTop = gridTop;
         _viewportHeight = viewportHeight;
-        var cols = Cine
-            ? 3
-            : Poster
-                ? Math.Max(1, (int)Math.Floor((width + ColumnGap + 0.05) / (PosterMinWidth + ColumnGap)))
-                : LandscapeColumns(width, out _);
+        var cols = ColumnsFor(width);
         var colsChanged = cols != _cols;
         var widthChanged = Math.Abs(width - _width) > 0.5;
         if (_cols > 0 && (colsChanged || widthChanged) && !force
@@ -415,5 +474,27 @@
     }
 
     private sealed record Cell(int Index, int Row, string Key, string Style, VideoCard Card);
+
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
+    private void OpenCf(VideoCard v)
+    {
+        var page = v.SeasonId > 0 ? $"ss{v.SeasonId}" : v.Epid > 0 ? $"ep{v.Epid}" : "";
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate($"/video/{page}");
+            return;
+        }
+        BiliAwA.UI.SystemLauncher.OpenUrl(CfFallbackUrl, Root);
+    }
+
+    private static bool MemberBadge(string badge) => badge.Contains("会员") || badge.Contains("特价");
+
+    private static string BadgeLabel(string badge)
+    {
+        if (badge.Contains("特价")) return "特价";
+        if (badge.Contains("会员")) return "会员";
+        return badge;
+    }
 
 }

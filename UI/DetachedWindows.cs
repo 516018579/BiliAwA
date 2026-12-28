@@ -22,7 +22,6 @@ public static class DetachedWindows
         public double NormalWidth = 1240;
         public double NormalHeight = 780;
         public bool SizeDirty;
-        public NativeWindowRefs NativeRefs;
     }
 
     private static readonly Slot VideoSlot = new() { Kind = "video" };
@@ -90,7 +89,6 @@ public static class DetachedWindows
                 };
             });
             slot.Window = window;
-            slot.NativeRefs = NativeWindowRelease.Capture(window);
             slot.NormalWidth = size.Width;
             slot.NormalHeight = size.Height;
             slot.SizeDirty = false;
@@ -155,11 +153,9 @@ public static class DetachedWindows
             };
             lock (ExtraLiveWindows) ExtraLiveWindows.Add(window);
             manager.Show(window);
-            var native = NativeWindowRelease.Capture(window);
             window.Closed += _ =>
             {
                 lock (ExtraLiveWindows) ExtraLiveWindows.Remove(window);
-                NativeWindowRelease.Release(native);
             };
             window.BringToFront();
             window.Activate();
@@ -181,9 +177,6 @@ public static class DetachedWindows
         // window is still alive by geometry events and the 500ms poll.
         slot.Window = null;
         slot.Scope = null;
-        var native = slot.NativeRefs;
-        slot.NativeRefs = default;
-        NativeWindowRelease.Release(native);
         FlushSizeSave();
     }
 

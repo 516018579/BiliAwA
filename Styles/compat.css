@@ -1274,3 +1274,209 @@
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* PGC 选集：正片 + 花絮/预告分组、会员/限免角标 */
+.pgc-episodes { max-height: 240px; }
+.pgc-seq { flex: 0 0 26px; font-size: 11.5px; letter-spacing: 0.2px; }
+.pgc-extra { height: 32px; min-height: 32px; }
+.pgc-ep.vc-ep.pgc-extra .vc-ep-title { font-size: 12.5px; }
+.pgc-extra .vc-playing { height: 14px; }
+.pgc-sec-head {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 29px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-top: 1px dashed var(--line);
+}
+.pgc-sec-head:first-child { margin-top: 0; border-top: 0; }
+.pgc-sec-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 16px;
+  letter-spacing: 0.3px;
+}
+.pgc-sec-count {
+  flex: none;
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.pgc-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pgc-chip.vip { border-color: var(--accent-a26); background: var(--accent-a12); color: var(--accent); }
+.pgc-chip.free { border-color: rgba(255, 160, 60, 0.34); background: rgba(255, 160, 60, 0.14); color: #ffa53c; }
+.pgc-chip.prev { border-color: var(--line); color: var(--text-3); }
+
+/* PGC 影视/番剧信息卡：封面 + 标题/评分 + UP 主与追番按钮 */
+.pgc-head {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.pgc-cover-wrap {
+  flex: 0 0 124px;
+  width: 124px;
+}
+.pgc-cover {
+  display: block;
+  width: 124px;
+  height: 168px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.20);
+}
+.pgc-cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.pgc-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+.pgc-title-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.pgc-cat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  margin-top: 2px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.16);
+}
+.pgc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+  word-break: break-word;
+}
+.pgc-rating {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.pgc-score {
+  color: #ffa53c;
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.pgc-score-sub {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+.pgc-chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pgc-owner {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.pgc-owner-avatar {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+.pgc-owner-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+.pgc-owner-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.pgc-owner-fans {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.pgc-follow { margin-left: 0; }
+.pgc-head + .vd-wrap { margin-top: 10px; }

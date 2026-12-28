@@ -14,7 +14,7 @@
   </div>
 
   <div class="@(_searching.Value ? "tb-back sb-hide" : "tb-back")">
-    @if (!Ctx.Route.IsPopup && (Ctx.Route.Current.Value.Name == "video" || Ctx.Route.Current.Value.Name == "space" || (Ctx.Route.Current.Value.Name == "live" && Ctx.Route.Current.Value.Part(1) is not null)))
+    @if (ShowBack)
     {
       <AwAUI.UI.Button class="btn-el titlebar-back" title="返回上一页" data-window-region="client" @onclick="@(() => Back())">
         <Icon Document="@Icons.Get("ArrowLeft")" Size="15px" />
@@ -282,7 +282,7 @@
     {
         ("recommend", "推荐", "MuseSpark"),
         ("popular", "热门", "MuseFlame"),
-        ("bangumi", "追番", "MuseAnime"),
+        ("bangumi", "番剧", "MuseAnime"),
         ("cinema", "影视", "MuseCinema"),
         ("channel", "频道", "MuseBento"),
     };
@@ -811,6 +811,19 @@
         window.Topmost = next;
         if (next) window.BringToFront();
         _pinned.Value = window.Topmost;
+    }
+
+    // Every page-level back button lives in the titlebar. Add new page routes here
+    // instead of rendering a back button inside the page content.
+    private bool ShowBack
+    {
+        get
+        {
+            if (Ctx.Route.IsPopup) return false;
+            var route = Ctx.Route.Current.Value;
+            return route.Name is "video" or "space" or "cinema" or "anime"
+                || (route.Name == "live" && route.Part(1) is not null);
+        }
     }
 
     private void Back() => Ctx.Route.Back();

@@ -247,46 +247,135 @@ public partial class BiliClient
     private async Task<FeedPage> PgcIndexAsync(long page, long seasonType, string order, CancellationToken ct)
     {
         if (page < 1) page = 1;
-        var p = new Dictionary<string, string>
-        {
-            ["st"] = "1",
-            ["order"] = order,
-            ["season_version"] = "-1",
-            ["spoken_language_type"] = "-1",
-            ["area"] = "-1",
-            ["is_finish"] = "-1",
-            ["copyright"] = "-1",
-            ["season_status"] = "-1",
-            ["season_month"] = "-1",
-            ["year"] = "-1",
-            ["style_id"] = "-1",
-            ["sort"] = "0",
-            ["page"] = page.ToString(),
-            ["season_type"] = seasonType.ToString(),
-            ["pagesize"] = "24",
-            ["type"] = "1",
-        };
-
+        var p = PgcParams(page, seasonType, order.Length == 0 ? "0" : order, new CinemaFilter(), 24);
         var data = await GetAsync("https://api.bilibili.com/pgc/season/index/result", p, RefererMain, ct)
             .ConfigureAwait(false);
+        return PgcPage(data, page);
+    }
+
+    /// <summary>
+    /// Filtered cinema index. SeasonType 0 ("全部") queries movie, TV, documentary and variety
+    /// in parallel and interleaves their pages, because the upstream index has no combined type.
+    /// </summary>
+    public async Task<FeedPage> PgcFilterAsync(long page, CinemaFilter filter, CancellationToken ct = default)
+    {
+        if (page < 1) page = 1;
+        const string url = "https://api.bilibili.com/pgc/season/index/result";
+        if (filter.SeasonType > 0)
+        {
+            var data = await GetAsync(url, PgcParams(page, filter.SeasonType, filter.Order, filter, 28), RefererMain, ct)
+                .ConfigureAwait(false);
+            return PgcPage(data, page);
+        }
+
+        long[] types = { 2, 5, 3, 7 };
+        var tasks = new Task<JsonElement>[types.Length];
+        for (int i = 0; i < types.Length; i++)
+            tasks[i] = GetAsync(url, PgcParams(page, types[i], filter.Order, filter, 14), RefererMain, ct);
+        var pages = await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        var merged = new FeedPage { Cursor = (page + 1).ToString() };
+        var lists = new IReadOnlyList<JsonElement>[pages.Length];
+        int max = 0;
+        for (int i = 0; i < pages.Length; i++)
+        {
+            lists[i] = pages[i].Arr("list");
+            if (lists[i].Count > max) max = lists[i].Count;
+            if (pages[i].Long("has_next") == 1) merged.HasMore = true;
+        }
+        for (int row = 0; row < max; row++)
+        {
+            for (int i = 0; i < lists.Length; i++)
+            {
+                if (row >= lists[i].Count) continue;
+                var card = PgcCard(lists[i][row]);
+                if (card.Title.Length > 0) merged.Items.Add(card);
+            }
+        }
+        if (merged.Items.Count == 0) merged.HasMore = false;
+        return merged;
+    }
+
+    private static Dictionary<string, string> PgcParams(long page, long seasonType, string order, CinemaFilter f, int pageSize)
+    {
+        // Movie/TV/documentary index by release date range; anime/variety index by year range.
+        string date = "-1", year = "-1";
+        if (f.YearKey.StartsWith("[", StringComparison.Ordinal))
+        {
+            year = f.YearKey;
+        }
+        else if (f.YearKey.Length > 0 && f.YearKey != "-1" && YearRange(f.YearKey) is var (from, to))
+        {
+            if (seasonType is 2 or 3 or 5)
+                date = from < 0
+                    ? $"[,{to}-01-01 00:00:00)"
+                    : $"[{from}-01-01 00:00:00,{to}-01-01 00:00:00)";
+            else
+                year = from < 0 ? $"[,{to})" : $"[{from},{to})";
+        }
+        return new Dictionary<string, string>
+        {
+            ["st"] = "1",
+            ["order"] = order.Length == 0 ? "0" : order,
+            ["sort"] = f.Sort.Length == 0 ? "0" : f.Sort,
+            ["season_version"] = f.SeasonVersion.Length == 0 ? "-1" : f.SeasonVersion,
+            ["spoken_language_type"] = f.SpokenLanguage.Length == 0 ? "-1" : f.SpokenLanguage,
+            ["area"] = f.Area.Length == 0 ? "-1" : f.Area,
+            ["is_finish"] = f.IsFinish.Length == 0 ? "-1" : f.IsFinish,
+            ["copyright"] = f.Copyright.Length == 0 ? "-1" : f.Copyright,
+            ["season_status"] = f.SeasonStatus.Length == 0 ? "-1" : f.SeasonStatus,
+            ["season_month"] = f.SeasonMonth.Length == 0 ? "-1" : f.SeasonMonth,
+            ["year"] = year,
+            ["style_id"] = f.StyleId.Length == 0 ? "-1" : f.StyleId,
+            ["release_date"] = date,
+            ["page"] = page.ToString(),
+            ["season_type"] = seasonType.ToString(),
+            ["pagesize"] = pageSize.ToString(),
+            ["type"] = "1",
+        };
+    }
+
+    private static (int From, int To)? YearRange(string key)
+    {
+        if (int.TryParse(key, out var y) && y >= 1900 && y <= 2100) return (y, y + 1);
+        return key switch
+        {
+            "2015-2010" => (2010, 2016),
+            "2009-2005" => (2005, 2010),
+            "2004-2000" => (2000, 2005),
+            "90s" => (1990, 2000),
+            "80s" => (1980, 1990),
+            "earlier" => (-1, 1980),
+            _ => null,
+        };
+    }
+
+    private static VideoCard PgcCard(JsonElement it)
+    {
+        var e = (JsonElement?)it;
+        var cover = e.Str("cover").Replace("http://", "https://");
+        return new VideoCard
+        {
+            Kind = "bangumi",
+            SeasonId = e.Long("season_id"),
+            Epid = e.Prop("first_ep").Long("ep_id"),
+            Title = e.Str("title").Trim(),
+            Cover = J.AbsUrl(cover),
+            Desc = e.Str("index_show"),
+            Badge = e.Str("badge"),
+            Reason = e.Str("order"),
+            Score = e.Str("score"),
+            SubTitle = e.Str("subTitle"),
+        };
+    }
+
+    private static FeedPage PgcPage(JsonElement data, long page)
+    {
         var outPage = new FeedPage { Cursor = (page + 1).ToString(), HasMore = data.Long("has_next") == 1 };
         foreach (var it in data.Arr("list"))
         {
-            var e = (JsonElement?)it;
-            var cover = e.Str("cover").Replace("http://", "https://");
-            outPage.Items.Add(new VideoCard
-            {
-                Kind = "bangumi",
-                SeasonId = e.Long("season_id"),
-                Epid = e.Prop("first_ep").Long("ep_id"),
-                Title = e.Str("title"),
-                Cover = J.AbsUrl(cover),
-                Desc = e.Str("index_show"),
-                Badge = e.Str("badge"),
-                Reason = e.Str("order"),
-                Score = e.Str("score"),
-                SubTitle = e.Str("subTitle"),
-            });
+            var card = PgcCard(it);
+            if (card.Title.Length > 0) outPage.Items.Add(card);
         }
         if (outPage.Items.Count == 0) outPage.HasMore = false;
         return outPage;

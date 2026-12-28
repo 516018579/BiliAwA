@@ -172,6 +172,19 @@ public sealed class BiliService
     public Task UnfollowPgc(long seasonId, CancellationToken ct = default)
         => _bili.UnfollowPgcAsync(seasonId, ct);
 
+    /// <summary>Loads a PGC season (番剧/电影/纪录片…) by episode id or season id.</summary>
+    public Task<PgcSeason> PgcSeason(long epId, long seasonId, CancellationToken ct = default)
+        => _bili.PgcSeasonAsync(epId, seasonId, ct);
+
+    /// <summary>Follows or unfollows a PGC season (追番 / 追剧 / 想看).</summary>
+    public Task SetPgcFollow(long seasonId, bool follow, CancellationToken ct = default)
+        => _bili.PgcFollowAsync(seasonId, follow, ct);
+
+    /// <summary>Reports a PGC episode heartbeat (type=4) for history/progress sync.</summary>
+    public Task PgcHeartbeat(string bvid, long aid, long cid, long epId, long seasonId, long played, int subType,
+        CancellationToken ct = default)
+        => _bili.PgcHeartbeatAsync(bvid, aid, cid, epId, seasonId, played, subType, ct);
+
     // -----------------------------------------------------------------------
     // Feeds
     // -----------------------------------------------------------------------
@@ -191,6 +204,9 @@ public sealed class BiliService
     public Task<FeedPage> CinemaList(long seasonType, string order, long page, CancellationToken ct = default)
         => _bili.CinemaListAsync(seasonType, order, page, ct);
 
+    public Task<FeedPage> CinemaFilter(long page, CinemaFilter filter, CancellationToken ct = default)
+        => _bili.PgcFilterAsync(page, filter, ct);
+
     public Task<List<HotWord>> HotWords(CancellationToken ct = default) => _bili.HotWordsAsync(ct);
 
     public Task<FeedPage> Ranking(long rid, CancellationToken ct = default) => _bili.RankingAsync(rid, ct);
@@ -198,6 +214,10 @@ public sealed class BiliService
     public Task<FeedPage> RankPgc(int seasonType, CancellationToken ct = default) => _bili.RankPgcAsync(seasonType, ct);
 
     public Task<FeedPage> Bangumi(long page, CancellationToken ct = default) => _bili.BangumiAsync(page, ct);
+
+    public Task<AnimeHome> AnimeHome(CancellationToken ct = default) => _bili.AnimeHomeAsync(ct);
+
+    public Task<FeedPage> AnimeFeed(string cursor, CancellationToken ct = default) => _bili.AnimeFeedAsync(cursor, ct);
 
     public Task<FeedPage> Cinema(long page, CancellationToken ct = default) => _bili.CinemaAsync(page, ct);
 
@@ -322,13 +342,30 @@ public sealed class BiliService
         }
 
         var data = await _bili.PlayUrlAsync(bvid, cid, qn, ct).ConfigureAwait(false);
+        return BuildPlayResult(data, cfg);
+    }
+
+    /// <summary>Resolves a PGC (番剧/电影/…) episode stream the same way as a UGC video.</summary>
+    public async Task<PlayResult> PlayPgc(long epId, string bvid, long aid, long cid, long qn, CancellationToken ct = default)
+    {
+        var cfg = _settings.Get();
+        if (qn == 0) qn = cfg.Player.Quality;
+        if (qn == 0) qn = 80;
+        var data = await _bili.PgcPlayUrlAsync(epId, cid, qn, ct).ConfigureAwait(false);
+        return BuildPlayResult(data, cfg);
+    }
+
+    private PlayResult BuildPlayResult(PlayUrlData data, SettingsModel cfg)
+    {
         var res = new PlayResult { Qn = data.Qn, Duration = data.Duration, Qualities = data.Qualities };
 
         if (data.Dash is null || data.Dash.Video.Count == 0)
         {
             if (data.Durl.Count > 0)
             {
-                res.Kind = "flv";
+                // durl is a progressive container: MP4 for PGC and newer archive replies,
+                // FLV for legacy archive replies. They need different players in the webview.
+                res.Kind = data.Format.Contains("flv", StringComparison.OrdinalIgnoreCase) ? "flv" : "mp4";
                 var durl = Rewrite(data.Durl[0], cfg.Cdn);
                 res.CdnHost = HostOf(durl);
                 res.Url = _media.Proxy(durl);
@@ -442,6 +479,9 @@ public sealed class BiliService
 
     public Task<CommentPage> Comments(long aid, int page, string sort = "hot", CancellationToken ct = default)
         => _bili.CommentsAsync(aid, page, sort, ct);
+
+    public Task<CommentPage> PgcComments(long aid, string cursor, string sort = "hot", CancellationToken ct = default)
+        => _bili.PgcCommentsAsync(aid, cursor, sort, ct);
 
     // -----------------------------------------------------------------------
     // Live

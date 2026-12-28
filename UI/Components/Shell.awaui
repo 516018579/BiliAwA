@@ -44,6 +44,12 @@
             case "search":
               <SearchView />
               break;
+            case "cinema":
+              <CinemaView />
+              break;
+            case "anime":
+              <AnimeIndexView />
+              break;
             case "video":
               <VideoView />
               break;

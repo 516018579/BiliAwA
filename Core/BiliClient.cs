@@ -389,7 +389,7 @@ public partial class BiliClient : IDisposable
         }
     }
 
-    private static JsonElement ParseEnvelope(byte[] bytes, bool throwOnError = true)
+    private static JsonElement ParseEnvelope(byte[] bytes, bool throwOnError = true, bool resultKey = false)
     {
         JsonDocument doc;
         try
@@ -408,6 +408,8 @@ public partial class BiliClient : IDisposable
             var message = root.TryGetProperty("message", out var msgEl) ? StringOf(msgEl) : "";
             if (code != 0 && throwOnError) throw BiliException.FromEnvelope(code, message);
             if (root.TryGetProperty("data", out var data)) return data.Clone();
+            // PGC endpoints (season / playurl) wrap their payload in "result" instead of "data".
+            if (resultKey && root.TryGetProperty("result", out var result)) return result.Clone();
             return default;
         }
     }
@@ -431,6 +433,20 @@ public partial class BiliClient : IDisposable
         var bytes = await SendAsync(HttpMethod.Get, url, null, null, referer ?? RefererMain, ct, 32 << 20)
             .ConfigureAwait(false);
         return ParseEnvelope(bytes);
+    }
+
+    /// <summary>GET an API endpoint whose payload lives in "result" (PGC season / playurl).</summary>
+    public async Task<JsonElement> GetResultAsync(string url, Dictionary<string, string>? query, string? referer,
+        CancellationToken ct = default)
+    {
+        if (query is { Count: > 0 })
+        {
+            var q = EncodeQuery(query);
+            url += (url.Contains('?') ? "&" : "?") + q;
+        }
+        var bytes = await SendAsync(HttpMethod.Get, url, null, null, referer ?? RefererMain, ct, 32 << 20)
+            .ConfigureAwait(false);
+        return ParseEnvelope(bytes, true, true);
     }
 
     /// <summary>Form POST and return its envelope data (usually empty).</summary>

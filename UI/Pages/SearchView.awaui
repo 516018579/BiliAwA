@@ -1231,9 +1231,12 @@
         if (IsPgc(v.Kind))
         {
             var page = v.SeasonId > 0 ? "ss" + v.SeasonId : v.Epid > 0 ? "ep" + v.Epid : "";
-            OpenExternal(page.Length > 0
-                ? "https://www.bilibili.com/bangumi/play/" + page
-                : "https://www.bilibili.com/video/" + (v.Bvid.Length > 0 ? v.Bvid : "av" + v.Aid));
+            if (page.Length > 0)
+            {
+                Ctx.Route.Navigate("/video/" + page);
+                return;
+            }
+            OpenExternal("https://www.bilibili.com/video/" + (v.Bvid.Length > 0 ? v.Bvid : "av" + v.Aid));
             return;
         }
         if (v.Kind == "article" && v.Aid > 0)
@@ -1249,6 +1252,12 @@
 
     private void OpenMedia(SearchMedia m)
     {
+        var page = m.SeasonId > 0 ? "ss" + m.SeasonId : PgcPageFromUrl(m.Url);
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate("/video/" + page);
+            return;
+        }
         OpenExternal(m.Url.Length > 0
             ? m.Url
             : "https://www.bilibili.com/bangumi/play/ss" + m.SeasonId);
@@ -1257,8 +1266,30 @@
     private void OpenEp(PointerEvent e, SearchMediaEp ep, SearchMedia m)
     {
         e.StopPropagation();
+        var page = PgcPageFromUrl(ep.Url);
+        if (page.Length > 0)
+        {
+            Ctx.Route.Navigate("/video/" + page);
+            return;
+        }
         if (ep.Url.Length > 0) OpenExternal(ep.Url);
         else OpenMedia(m);
+    }
+
+    /// <summary>Extracts the ss/ep id from a bangumi play URL so it opens in-app.</summary>
+    private static string PgcPageFromUrl(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return "";
+        const string marker = "/bangumi/play/";
+        var idx = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return "";
+        var rest = url.Substring(idx + marker.Length);
+        var cut = rest.IndexOfAny(new[] { '?', '#', '/' });
+        if (cut >= 0) rest = rest.Substring(0, cut);
+        if (rest.Length > 2
+            && (rest.StartsWith("ss", StringComparison.OrdinalIgnoreCase) || rest.StartsWith("ep", StringComparison.OrdinalIgnoreCase)))
+            return rest;
+        return "";
     }
 
     // ------------------------------------------------------------------
