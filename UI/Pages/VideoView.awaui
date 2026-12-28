@@ -69,16 +69,16 @@
                                 }
                             </div>
                             <div class="vw-info-actions">
-                                <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Cid="@_cid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" />
+                                <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Cid="@_cid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" VideoTitle="@info.Title" PartName="@CurrentPartName()" PageNo="@CurrentPageNo()" PageCount="@(info.Pages.Count)" OnThirdPartyMatched="@OnThirdPartyMatched" />
                             </div>
                             <VideoInfo Detail="@_detail.Value" HideDescription="@true" HideStats="@true" />
                             @if (info.Pages.Count > 1)
                             {
-                                <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" OnSelect="@SwitchPart" />
+                                <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
                             }
                             @if (info.Collection is { } collection)
                             {
-                                <VideoCollectionPanel Collection="@collection" Current="@info.Bvid" CurrentAid="@info.Aid" Playing="@_playing.Value" />
+                                <VideoCollectionPanel Collection="@collection" Current="@info.Bvid" CurrentAid="@info.Aid" Playing="@_playing.Value" AutoNext="@(_autoNextScope.Value == "collection")" OnToggleAutoNext="@ToggleCollectionAutoNext" />
                             }
                             @* Only mount what the side rail can show. Mounting the full related set
                                fetches dozens of covers and avatars together, so the first visible pictures
@@ -167,7 +167,7 @@ else
                             }
                         </div>
                         <div class="grow"></div>
-                        <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Cid="@_cid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" />
+                        <VideoEngagementBar @key="@("engage-legacy-" + d.Bvid)" Aid="@d.Aid" Bvid="@d.Bvid" Cid="@_cid" Stat="@d.Stat" OnOpenWeb="@(() => OpenWeb(d.Bvid))" VideoTitle="@d.Title" PartName="@CurrentPartName()" PageNo="@CurrentPageNo()" PageCount="@(d.Pages.Count)" OnThirdPartyMatched="@OnThirdPartyMatched" />
                     </div>
                     <VideoInfo Detail="@d" HideDescription="@true" HideStats="@true" />
                 </div>
@@ -185,11 +185,11 @@ else
             }
             @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
             {
-                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" OnSelect="@SwitchPart" />
+                <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
             }
             @if (_detail.Value is { } c4 && c4.Collection is { } collection)
             {
-                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" Playing="@_playing.Value" />
+                <VideoCollectionPanel Collection="@collection" Current="@c4.Bvid" CurrentAid="@c4.Aid" Playing="@_playing.Value" AutoNext="@(_autoNextScope.Value == "collection")" OnToggleAutoNext="@ToggleCollectionAutoNext" />
             }
             <div class="section-head">
                 <text class="t-h2">相关推荐</text>
@@ -266,6 +266,12 @@ else
     // Third-party (弹弹play) danmaku for the current part; merged with the native list when
     // either side arrives or the source switch changes.
     private List<Danmaku>? _thirdDanmaku;
+    /// <summary>Third-party danmaku were added manually from the danmaku list popup for this
+    /// part; keep reloading them after a quality switch/refresh until the part changes.</summary>
+    private bool _manualThirdParty;
+    // Header toggle for advancing at the end of this video: "" (off), "collection" or "parts".
+    // Cleared whenever the video (or its part) changes, so it only ever applies to one video.
+    private readonly State<string> _autoNextScope = new("");
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
@@ -372,6 +378,8 @@ else
         _beat = 0;
         _loadedKey = "";
         _loadedStrategy = "";
+        _manualThirdParty = false;
+        _autoNextScope.Value = "";
         // Never let a freshly mounted player pick up the previous page's payload from the
         // window-scoped player queue while this page is still resolving its stream.
         Ctx.Player.ClearPendingLoad();
@@ -737,7 +745,7 @@ else
             Ctx.Player.SetLoad(payload);
             _danmakuRows = danmaku;
             _thirdDanmaku = null;
-            if (Settings.Danmaku.ThirdParty && detail is not null)
+            if ((Settings.Danmaku.ThirdParty || _manualThirdParty) && detail is not null)
                 _ = LoadThirdPartyDanmakuAsync(request, view, detail, pageNo, ct);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
@@ -855,6 +863,8 @@ else
     {
         if (cid == _cid) return;
         AppState.RequestFloatingPanelsDismiss();
+        _manualThirdParty = false;
+        _autoNextScope.Value = "";
         _seekTo = 0;
         _time = 0;
         _loadedKey = "";
@@ -1185,7 +1195,7 @@ else
         catch { return; }
         if (autoSimplify is null && thirdParty is null) return;
         if (_cts is { IsCancellationRequested: true }) return;
-        if (thirdParty == false) _thirdDanmaku = null;
+        if (thirdParty == false) { _thirdDanmaku = null; _manualThirdParty = false; }
         if (thirdParty == true && _thirdDanmaku is null && _detail.Value is { } detail)
             _ = LoadThirdPartyDanmakuAsync(_playGeneration, _viewGeneration, detail, CurrentPageNo(), _cts.Token);
         if (_danmakuRows is { Count: > 0 } || _thirdDanmaku is { Count: > 0 })
@@ -1204,6 +1214,32 @@ else
                 if (pages[i].Cid == _cid) return i + 1;
         }
         return 1;
+    }
+
+    /// <summary>Part name of the currently loaded cid, passed to the 弹弹play lookup.</summary>
+    private string CurrentPartName()
+    {
+        var pages = _detail.Value?.Pages;
+        if (pages is { Count: > 0 })
+        {
+            foreach (var p in pages)
+                if (p.Cid == _cid) return p.Part;
+        }
+        return "";
+    }
+
+    /// <summary>Third-party danmaku were added manually from the danmaku list popup:
+    /// merge them into the player overlay right away and keep them for this part.</summary>
+    private void OnThirdPartyMatched(DandanplayMatch match)
+    {
+        if (match.Comments.Count == 0) return;
+        _manualThirdParty = true;
+        _thirdDanmaku = match.Comments;
+        PushMergedDanmaku();
+        var name = match.EpisodeTitle.Length > 0
+            ? $"{match.AnimeTitle} · {match.EpisodeTitle}"
+            : match.AnimeTitle;
+        AppState.Toast($"已载入弹弹play 弹幕：{name}");
     }
 
     /// <summary>
@@ -1266,11 +1302,49 @@ else
         BeginPlay(_viewGeneration, _bvid, _cid, _qn, _seekTo, _cts.Token);
     }
 
-    /// <summary>Applies 单集循环 / 列表循环 / 播放方式 when the player reports the end of a stream.</summary>
+    private void TogglePartsAutoNext() => ToggleAutoNext("parts");
+
+    private void ToggleCollectionAutoNext() => ToggleAutoNext("collection");
+
+    /// <summary>Flips the temporary auto-next for one list; clicking the active list again turns it off.</summary>
+    private void ToggleAutoNext(string scope)
+        => _autoNextScope.Value = _autoNextScope.Value == scope ? "" : scope;
+
+    /// <summary>Applies the temporary auto-next, then 单集循环 / 列表循环 / 播放方式 when the player reports the end of a stream.</summary>
     private void HandleEnded()
     {
         if (_cts is null || _cts.IsCancellationRequested) return;
         var p = Settings.Player;
+        var detail = _detail.Value;
+        // The header's temporary auto-next is one-shot: Start / SwitchPart clear the scope, so the
+        // next video does not keep advancing unless its header button is clicked again.
+        switch (_autoNextScope.Value)
+        {
+            case "collection":
+                if (detail?.Collection is { Episodes.Count: > 0 } tempCollection)
+                {
+                    var index = tempCollection.Episodes.FindIndex(ep => IsCurrentEpisode(ep));
+                    if (index >= 0 && index + 1 < tempCollection.Episodes.Count)
+                    {
+                        OpenEpisode(tempCollection.Episodes[index + 1]);
+                        return;
+                    }
+                }
+                _autoNextScope.Value = "";
+                break;
+            case "parts":
+                if (detail is { Pages.Count: > 1 })
+                {
+                    var index = detail.Pages.FindIndex(page => page.Cid == _cid);
+                    if (index >= 0 && index + 1 < detail.Pages.Count)
+                    {
+                        SwitchPart(detail.Pages[index + 1].Cid);
+                        return;
+                    }
+                }
+                _autoNextScope.Value = "";
+                break;
+        }
         if (p.LoopSingle)
         {
             Ctx.Player.Replay();
@@ -1278,7 +1352,6 @@ else
         }
         if (p.PlayMode != "auto" && !p.LoopList) return;
 
-        var detail = _detail.Value;
         if (detail?.Collection is { Episodes.Count: > 0 } collection)
         {
             var idx = collection.Episodes.FindIndex(ep => IsCurrentEpisode(ep));

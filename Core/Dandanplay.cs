@@ -43,21 +43,23 @@ public static class Dandanplay
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MissTtl = TimeSpan.FromMinutes(2);
 
-    private sealed class Anime
+    /// <summary>One anime returned by 弹弹play's search API.</summary>
+    public sealed class DandanplayAnime
     {
-        public string Id = "";
-        public string Name = "";
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
     }
 
-    private sealed class Episode
+    /// <summary>One episode of a <see cref="DandanplayAnime"/>.</summary>
+    public sealed class DandanplayEpisode
     {
-        public long Id;
-        public string Name = "";
+        public long Id { get; set; }
+        public string Name { get; set; } = "";
     }
 
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, (DateTime At, List<Anime> Value)> SearchCache = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, (DateTime At, List<Episode> Value)> EpisodeCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (DateTime At, List<DandanplayAnime> Value)> SearchCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (DateTime At, List<DandanplayEpisode> Value)> EpisodeCache = new(StringComparer.Ordinal);
     private static readonly Dictionary<long, (DateTime At, List<Danmaku> Value)> CommentCache = new();
     private static readonly Dictionary<string, (DateTime At, DandanplayMatch? Value)> ResultCache = new(StringComparer.Ordinal);
 
@@ -163,6 +165,47 @@ public static class Dandanplay
         return result;
     }
 
+    /// <summary>
+    /// Manual search: searches 弹弹play with the keyword exactly as typed (no candidate
+    /// generation) and sorts the hits by similarity to the keyword, so the popup can show
+    /// the user a small, relevant list to pick the anime and episode from.
+    /// </summary>
+    public static async Task<List<DandanplayAnime>> SearchAsync(string keyword, CancellationToken ct = default)
+    {
+        var text = (keyword ?? "").Trim();
+        if (Squash(text).Length < 2) return new List<DandanplayAnime>();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(12));
+        var list = await SearchAnimeAsync(text, budget.Token).ConfigureAwait(false);
+        list.Sort((a, b) =>
+            LongestCommonSubstring(text, b.Name).CompareTo(LongestCommonSubstring(text, a.Name)));
+        return list;
+    }
+
+    /// <summary>Episode list of one anime picked from <see cref="SearchAsync"/>.</summary>
+    public static Task<List<DandanplayEpisode>> EpisodesOfAsync(string animeId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(animeId)) return Task.FromResult(new List<DandanplayEpisode>());
+        return EpisodesAsync(animeId, ct);
+    }
+
+    /// <summary>Danmaku of one episode picked from <see cref="EpisodesOfAsync"/>.</summary>
+    public static Task<List<Danmaku>> CommentsOfAsync(long episodeId, CancellationToken ct = default)
+    {
+        if (episodeId <= 0) return Task.FromResult(new List<Danmaku>());
+        return CommentsAsync(episodeId, ct);
+    }
+
+    /// <summary>Best guess of a search keyword for a Bilibili title (fan-sub / quality / episode
+    /// markers stripped); used to prefill the manual search box.</summary>
+    public static string GuessKeyword(string title)
+    {
+        var raw = (title ?? "").Trim();
+        if (raw.Length == 0) return "";
+        var compound = SplitCompoundTitle(raw);
+        return CleanTitle(compound?.SeriesName ?? raw);
+    }
+
     private static async Task<DandanplayMatch?> ResolveAsync(string seriesName, string episode, CancellationToken ct)
     {
         var keywords = BuildKeywords(seriesName);
@@ -172,7 +215,7 @@ public static class Dandanplay
         foreach (var keyword in keywords)
         {
             if (ct.IsCancellationRequested) return null;
-            List<Anime> list;
+            List<DandanplayAnime> list;
             try
             {
                 list = await SearchAnimeAsync(keyword, ct).ConfigureAwait(false);
@@ -195,7 +238,7 @@ public static class Dandanplay
             var anime = ChooseAnime(ranked, seriesName);
             if (anime is null) continue;
 
-            List<Episode> episodes;
+            List<DandanplayEpisode> episodes;
             try
             {
                 episodes = await EpisodesAsync(anime.Id, ct).ConfigureAwait(false);
@@ -227,7 +270,7 @@ public static class Dandanplay
         return null;
     }
 
-    private static Anime? ChooseAnime(List<Anime> animes, string seriesName)
+    private static DandanplayAnime? ChooseAnime(List<DandanplayAnime> animes, string seriesName)
     {
         var target = NormalizeName(seriesName);
         if (target.Length > 0)
@@ -252,7 +295,7 @@ public static class Dandanplay
         return animes.Count == 1 ? animes[0] : null;
     }
 
-    private static Episode? ChooseEpisode(List<Episode> episodes, string episode)
+    private static DandanplayEpisode? ChooseEpisode(List<DandanplayEpisode> episodes, string episode)
     {
         if (episode.Length > 0)
         {
@@ -558,16 +601,16 @@ public static class Dandanplay
         catch (JsonException) { return null; }
     }
 
-    private static async Task<List<Anime>> SearchAnimeAsync(string keyword, CancellationToken ct)
+    private static async Task<List<DandanplayAnime>> SearchAnimeAsync(string keyword, CancellationToken ct)
     {
         var key = keyword.ToLowerInvariant();
         lock (Gate)
         {
             if (SearchCache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < CacheTtl)
-                return new List<Anime>(hit.Value);
+                return new List<DandanplayAnime>(hit.Value);
         }
 
-        var list = new List<Anime>();
+        var list = new List<DandanplayAnime>();
         var fetched = await GetAsync("/api/v2/search/anime?keyword=" + Uri.EscapeDataString(keyword), body =>
         {
             using var doc = JsonDocument.Parse(body);
@@ -588,7 +631,7 @@ public static class Dandanplay
             foreach (var row in rows)
             {
                 var name = counts[row.Name] > 1 && row.Type.Length > 0 ? $"{row.Name}({row.Type})" : row.Name;
-                list.Add(new Anime { Id = row.Id, Name = name });
+                list.Add(new DandanplayAnime { Id = row.Id, Name = name });
             }
             return list;
         }, ct).ConfigureAwait(false);
@@ -598,18 +641,18 @@ public static class Dandanplay
             if (SearchCache.Count > 200) SearchCache.Clear();
             SearchCache[key] = (DateTime.UtcNow, list);
         }
-        return fetched is null ? new List<Anime>() : new List<Anime>(list);
+        return fetched is null ? new List<DandanplayAnime>() : new List<DandanplayAnime>(list);
     }
 
-    private static async Task<List<Episode>> EpisodesAsync(string animeId, CancellationToken ct)
+    private static async Task<List<DandanplayEpisode>> EpisodesAsync(string animeId, CancellationToken ct)
     {
         lock (Gate)
         {
             if (EpisodeCache.TryGetValue(animeId, out var hit) && DateTime.UtcNow - hit.At < CacheTtl)
-                return new List<Episode>(hit.Value);
+                return new List<DandanplayEpisode>(hit.Value);
         }
 
-        var list = new List<Episode>();
+        var list = new List<DandanplayEpisode>();
         await GetAsync("/api/v2/bangumi/" + Uri.EscapeDataString(animeId), body =>
         {
             using var doc = JsonDocument.Parse(body);
@@ -624,7 +667,7 @@ public static class Dandanplay
                     ? idEl.GetInt64()
                     : long.TryParse(idEl.GetString(), out var parsed) ? parsed : 0;
                 if (id <= 0) continue;
-                list.Add(new Episode { Id = id, Name = JsonString(el, "episodeTitle") });
+                list.Add(new DandanplayEpisode { Id = id, Name = JsonString(el, "episodeTitle") });
             }
             return list;
         }, ct).ConfigureAwait(false);
@@ -634,7 +677,7 @@ public static class Dandanplay
             if (EpisodeCache.Count > 100) EpisodeCache.Clear();
             EpisodeCache[animeId] = (DateTime.UtcNow, list);
         }
-        return new List<Episode>(list);
+        return new List<DandanplayEpisode>(list);
     }
 
     private static async Task<List<Danmaku>> CommentsAsync(long episodeId, CancellationToken ct)

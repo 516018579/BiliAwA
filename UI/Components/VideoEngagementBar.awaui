@@ -135,37 +135,163 @@
           <div class="ve-dm-head">
             <div class="ve-dm-head-copy">
               <text class="ve-dm-title">弹幕列表</text>
-              <text class="ve-dm-sub">@(Stat.Danmaku > 0 ? "共 " + Fmt.Count(Stat.Danmaku) + " 条弹幕" : "当前视频的弹幕")</text>
+              <text class="ve-dm-sub">@DmSubText</text>
             </div>
             <AwAUI.UI.Button class="btn-el ve-dm-close" title="关闭弹幕列表" aria-label="关闭弹幕列表" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
           </div>
-          @if (_dmLoading.Value)
+          @if (_dmSearch.Value)
           {
-            <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在加载弹幕…</text></div>
-          }
-          else if (_dmFailed.Value)
-          {
-            <div class="ve-dm-state">
-              <text>弹幕加载失败</text>
-              <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => _ = LoadDanmakuAsync())"><text>重试</text></AwAUI.UI.Button>
+            <!-- Manual 弹弹play search: find an anime by name, pick one episode, load its danmaku. -->
+            <div class="ve-dm-shead">
+              <AwAUI.UI.Button class="btn-el ve-dm-back" title="返回弹幕列表" aria-label="返回弹幕列表" @onclick="CloseDmSearch"><Icon Document="@Icons.Get("ArrowLeft")" Size="14px" /></AwAUI.UI.Button>
+              <div class="ve-dm-qbox">
+                <Icon Document="@Icons.Get("Search")" Size="12px" />
+                <input class="ve-dm-q" value="@_dmQuery.Value" placeholder="搜索番剧名" aria-label="搜索番剧名" @oninput="@(e => OnDmQuery(e))" @onkeydown="@(e => OnDmQueryKey(e))" />
+                @if (_dmQuery.Value.Length > 0)
+                {
+                  <AwAUI.UI.Button class="btn-el ve-dm-qclear" title="清空" aria-label="清空搜索内容" @onclick="@(() => _dmQuery.Value = "")"><Icon Document="@Icons.Get("X")" Size="11px" /></AwAUI.UI.Button>
+                }
+              </div>
+              <AwAUI.UI.Button class="btn-el btn small ve-dm-go" Disabled="@_dmSearching.Value" title="搜索弹弹play 番剧" @onclick="@(() => _ = SearchDandanplayAsync())"><text>搜索</text></AwAUI.UI.Button>
             </div>
-          }
-          else if (_dm.Count == 0)
-          {
-            <div class="ve-dm-state"><text>还没有弹幕</text></div>
+            @if (_dmSearchError.Value.Length > 0)
+            {
+              <div class="ve-dm-err" role="alert"><text>@_dmSearchError.Value</text></div>
+            }
+            @if (_dmSearching.Value)
+            {
+              <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在搜索番剧…</text></div>
+            }
+            else if (_dmAnimeId.Value.Length > 0)
+            {
+              <div class="ve-dm-picked">
+                <span class="ve-dm-picked-name" title="@_dmAnimeName.Value">@_dmAnimeName.Value</span>
+                <AwAUI.UI.Button class="btn-el ve-dm-link" title="返回搜索结果" @onclick="BackToDmResults"><text>换一部</text></AwAUI.UI.Button>
+              </div>
+              @if (_dmEpisodesLoading.Value)
+              {
+                <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在加载集数…</text></div>
+              }
+              else if (_dmEpisodesFailed.Value)
+              {
+                <div class="ve-dm-state">
+                  <text>集数加载失败</text>
+                  <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => _ = PickDmAnimeAsync(_dmAnimeId.Value, _dmAnimeName.Value))"><text>重试</text></AwAUI.UI.Button>
+                </div>
+              }
+              else if (_dmEpisodes.Value.Count == 0)
+              {
+                <div class="ve-dm-state"><text>这部番剧没有可用的集数</text></div>
+              }
+              else
+              {
+                <div class="ve-dm-episodes" role="list" aria-label="选集">
+                  @for (var i = 0; i < DmEpisodeShown; i++)
+                  {
+                    var ep = _dmEpisodes.Value[i];
+                    <AwAUI.UI.Button @key="ep.Id" class="btn-el ve-dm-ep" Disabled="@(_dmEpisodeLoadingId.Value == ep.Id)" title="@ep.Name" @onclick="@(() => _ = PickDmEpisodeAsync(ep))">
+                      @if (_dmEpisodeLoadingId.Value == ep.Id)
+                      {
+                        <span class="ve-spin" aria-hidden="true"></span>
+                      }
+                      <span class="ve-dm-ep-name">@ep.Name</span>
+                    </AwAUI.UI.Button>
+                  }
+                  @if (_dmEpisodes.Value.Count > DmEpisodeShown)
+                  {
+                    <AwAUI.UI.Button class="btn-el ve-dm-more" @onclick="ShowMoreDmEpisodes"><text>@($"显示更多（还有 {_dmEpisodes.Value.Count - DmEpisodeShown} 集）")</text></AwAUI.UI.Button>
+                  }
+                </div>
+              }
+            }
+            else if (_dmSearched.Value)
+            {
+              @if (_dmAnime.Value.Count == 0)
+              {
+                <div class="ve-dm-state"><text>未找到匹配番剧，换个关键词试试</text></div>
+              }
+              else
+              {
+                <div class="ve-dm-hint"><text>@($"「{_dmQuery.Value.Trim()}」共 {_dmAnime.Value.Count} 条，选一部番剧")</text></div>
+                <div class="ve-dm-animes" role="list" aria-label="搜索结果">
+                  @for (var i = 0; i < DmAnimeShown; i++)
+                  {
+                    var a = _dmAnime.Value[i];
+                    <AwAUI.UI.Button @key="a.Id" class="btn-el ve-dm-anime" title="@a.Name" @onclick="@(() => _ = PickDmAnimeAsync(a))"><span class="ve-dm-anime-name">@a.Name</span></AwAUI.UI.Button>
+                  }
+                  @if (_dmAnime.Value.Count > DmAnimeShown)
+                  {
+                    <AwAUI.UI.Button class="btn-el ve-dm-more" @onclick="ShowMoreDmAnimes"><text>@($"显示更多（还有 {_dmAnime.Value.Count - DmAnimeShown} 条）")</text></AwAUI.UI.Button>
+                  }
+                </div>
+              }
+            }
+            else
+            {
+              <div class="ve-dm-state"><text>搜索弹弹play 弹幕库，选一部番剧和对应集数</text></div>
+            }
           }
           else
           {
-            <div class="ve-dm-list" @onscroll="OnDanmakuScroll" role="list" aria-label="弹幕">
-              @for (var i = 0; i < DmVisibleCount; i++)
+            <div class="ve-dm-src">
+              @if (_dmThirdNote.Value.Length > 0)
               {
-                var dm = _dm[i];
-                <div class="ve-dm-row" @key="i">
-                  <span class="ve-dm-time">@DmTime(dm.Time)</span>
-                  <span class="ve-dm-text" title="@DmText(dm.Text)">@DmText(dm.Text)</span>
-                </div>
+                <span class="ve-dm-src-tag" aria-hidden="true"><Icon Document="@Icons.Get("Sparkles")" Size="11px" /><text>弹弹play</text></span>
+                <span class="ve-dm-src-name" title="@("弹弹play · " + _dmThirdNote.Value)">@_dmThirdNote.Value</span>
               }
+              else if (_dmThirdFailed.Value)
+              {
+                <span class="ve-dm-src-fail">未找到相关的第三方弹幕</span>
+                <AwAUI.UI.Button class="btn-el btn small ve-dm-add" title="重新匹配弹弹play 弹幕" @onclick="@(() => _ = AddThirdPartyDanmakuAsync())"><text>重试</text></AwAUI.UI.Button>
+              }
+              else
+              {
+                <AwAUI.UI.Button class="btn-el btn small ve-dm-add" Disabled="@_dmThirdBusy.Value" title="从弹弹play 匹配并添加相关的第三方弹幕" @onclick="@(() => _ = AddThirdPartyDanmakuAsync())">
+                  @if (_dmThirdBusy.Value)
+                  {
+                    <span class="ve-spin" aria-hidden="true"></span>
+                    <text>正在匹配第三方弹幕…</text>
+                  }
+                  else
+                  {
+                    <Icon Document="@Icons.Get("Plus")" Size="12px" />
+                    <text>添加第三方弹幕</text>
+                  }
+                </AwAUI.UI.Button>
+              }
+              <AwAUI.UI.Button class="btn-el btn small ve-dm-add" title="手动搜索弹弹play 番剧和集数" @onclick="OpenDmSearch">
+                <Icon Document="@Icons.Get("Search")" Size="12px" />
+                <text>搜索</text>
+              </AwAUI.UI.Button>
             </div>
+            @if (_dmLoading.Value)
+            {
+              <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在加载弹幕…</text></div>
+            }
+            else if (_dmFailed.Value)
+            {
+              <div class="ve-dm-state">
+                <text>弹幕加载失败</text>
+                <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => _ = LoadDanmakuAsync())"><text>重试</text></AwAUI.UI.Button>
+              </div>
+            }
+            else if (_dm.Count == 0)
+            {
+              <div class="ve-dm-state"><text>还没有弹幕</text></div>
+            }
+            else
+            {
+              <div class="ve-dm-list" @onscroll="OnDanmakuScroll" role="list" aria-label="弹幕">
+                @for (var i = 0; i < DmVisibleCount; i++)
+                {
+                  var dm = _dm[i];
+                  <div class="ve-dm-row" @key="i">
+                    <span class="ve-dm-time">@DmTime(dm.Time)</span>
+                    <span class="ve-dm-text" title="@DmText(dm.Text)">@DmText(dm.Text)</span>
+                  </div>
+                }
+              </div>
+            }
           }
         </div>
       </div>
@@ -180,6 +306,15 @@
     public Stat Stat { get; set; } = new();
     /// <summary>Opens the video on bilibili.com (toolbar action at the far right, after the danmaku button).</summary>
     public Action? OnOpenWeb { get; set; }
+    /// <summary>Title of the current video; used to look up third-party danmaku on 弹弹play.</summary>
+    public string VideoTitle { get; set; } = "";
+    /// <summary>Part name of the current page, paired with PageNo for the 弹弹play lookup.</summary>
+    public string PartName { get; set; } = "";
+    public int PageNo { get; set; } = 1;
+    public int PageCount { get; set; } = 1;
+    /// <summary>Called after third-party danmaku were matched from the list popup, so the
+    /// player overlay can merge them into the current video as well.</summary>
+    public Action<BiliAwA.Core.DandanplayMatch>? OnThirdPartyMatched { get; set; }
 
     private readonly State<bool> _liked = new(false);
     private readonly State<int> _coined = new(0);
@@ -197,9 +332,31 @@
     private readonly State<bool> _dmLoading = new(false);
     private readonly State<bool> _dmFailed = new(false);
     private readonly State<int> _dmShown = new(0);
+    private readonly State<bool> _dmThirdBusy = new(false);
+    private readonly State<bool> _dmThirdFailed = new(false);
+    private readonly State<string> _dmThirdNote = new("");
+    private readonly State<bool> _dmSearch = new(false);
+    private readonly State<string> _dmQuery = new("");
+    private readonly State<bool> _dmSearching = new(false);
+    private readonly State<bool> _dmSearched = new(false);
+    private readonly State<bool> _dmEpisodesLoading = new(false);
+    private readonly State<bool> _dmEpisodesFailed = new(false);
+    private readonly State<int> _dmAnimeShown = new(DmAnimePage);
+    private readonly State<int> _dmEpisodeShown = new(DmEpisodePage);
+    private readonly State<long> _dmEpisodeLoadingId = new(0);
+    private readonly State<string> _dmSearchError = new("");
     private List<BiliAwA.Core.Danmaku> _dm = new();
+    private List<BiliAwA.Core.Danmaku> _dmNative = new();
+    private List<BiliAwA.Core.Danmaku> _dmThird = new();
+    private readonly State<List<BiliAwA.Core.Dandanplay.DandanplayAnime>> _dmAnime = new(new());
+    private readonly State<List<BiliAwA.Core.Dandanplay.DandanplayEpisode>> _dmEpisodes = new(new());
+    private readonly State<string> _dmAnimeId = new("");
+    private readonly State<string> _dmAnimeName = new("");
+    private int _dmSearchSeq;
     private long _dmCid;
     private const int DmPageSize = 300;
+    private const int DmAnimePage = 10;
+    private const int DmEpisodePage = 40;
     private readonly Ref<Element> _likeBtnRef = new();
     private readonly Ref<Element> _coinBtnRef = new();
     private readonly Ref<Element> _coinTrayRef = new();
@@ -233,6 +390,16 @@
     private string FavClass => _favorited.Value ? "btn-el ve-btn on fav" : "btn-el ve-btn fav";
     private string DmClass => _panel.Value == "danmaku" ? "btn-el ve-btn ve-dm-btn on" : "btn-el ve-btn ve-dm-btn";
     private int DmVisibleCount => Math.Min(_dm.Count, _dmShown.Value);
+    private int DmAnimeShown => Math.Min(_dmAnime.Value.Count, _dmAnimeShown.Value);
+    private int DmEpisodeShown => Math.Min(_dmEpisodes.Value.Count, _dmEpisodeShown.Value);
+    private string DmSubText
+    {
+        get
+        {
+            if (_dmThird.Count > 0) return "共 " + Fmt.Count(_dm.Count) + " 条弹幕（含弹弹play）";
+            return Stat.Danmaku > 0 ? "共 " + Fmt.Count(Stat.Danmaku) + " 条弹幕" : "当前视频的弹幕";
+        }
+    }
     private bool IsTripleDone => _liked.Value && _coined.Value > 0 && _favorited.Value;
     private string LikeTitle => _liked.Value ? "取消点赞" : "点赞这个视频";
     private string CoinTitle => IsTripleDone ? "已一键三连：点赞、投币并收藏" : _coined.Value >= 2 ? "已投满 2 枚 · 长按投币一键三连补齐" : "投币（长按一键三连）";
@@ -610,7 +777,19 @@
         if (_panel.Value == "danmaku") { _panel.Value = ""; return; }
         if (Cid <= 0) { AppState.Toast("弹幕尚未加载完成，请稍后再试"); return; }
         _panel.Value = "danmaku";
+        ResetDmSearch();
         if (DmNeedsLoad) _ = LoadDanmakuAsync();
+    }
+
+    /// <summary>Leaves the manual search view and ignores any request that is still in flight.</summary>
+    private void ResetDmSearch()
+    {
+        _dmSearchSeq++;
+        _dmSearch.Value = false;
+        _dmSearching.Value = false;
+        _dmEpisodesLoading.Value = false;
+        _dmEpisodeLoadingId.Value = 0;
+        _dmSearchError.Value = "";
     }
 
     private bool DmNeedsLoad => _dmCid != Cid || (_dm.Count == 0 && !_dmLoading.Value);
@@ -626,6 +805,15 @@
         if (cid <= 0) return;
         var token = _cts?.Token ?? CancellationToken.None;
         if (token.IsCancellationRequested) return;
+        if (_dmCid != cid)
+        {
+            // A different part (or video) invalidates any third-party list added for the last one.
+            _dmThird = new();
+            _dmThirdNote.Value = "";
+            _dmThirdFailed.Value = false;
+            _dmThirdBusy.Value = false;
+            ResetDmSearch();
+        }
         _dmCid = cid;
         _dmLoading.Value = true;
         _dmFailed.Value = false;
@@ -633,8 +821,9 @@
         {
             var rows = await BiliAwA.Core.AppServices.Bili.Danmaku(cid, token);
             if (!IsMounted || token.IsCancellationRequested || cid != Cid) return;
-            _dm = rows;
-            _dmShown.Value = Math.Min(rows.Count, DmPageSize);
+            _dmNative = rows;
+            _dm = _dmThird.Count > 0 ? BiliAwA.Core.Dandanplay.Merge(rows, _dmThird) : rows;
+            _dmShown.Value = Math.Min(_dm.Count, DmPageSize);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (BiliAwA.Core.BiliException) { if (IsMounted && cid == Cid) _dmFailed.Value = true; }
@@ -642,6 +831,213 @@
         finally
         {
             if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmLoading.Value = false;
+        }
+    }
+
+    // Manual 弹弹play lookup from the list popup: matches the current title/part and shows the
+    // matched third-party danmaku merged into the list (and adds them to the player overlay).
+    private async Task AddThirdPartyDanmakuAsync()
+    {
+        if (_dmThirdBusy.Value) return;
+        var cid = Cid;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested || cid <= 0) return;
+        _dmThirdBusy.Value = true;
+        _dmThirdFailed.Value = false;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(VideoTitle)) { _dmThirdFailed.Value = true; return; }
+            var match = await BiliAwA.Core.Dandanplay.FetchAsync(VideoTitle, PartName, PageNo, Math.Max(1, PageCount), token);
+            if (!IsMounted || token.IsCancellationRequested || cid != Cid) return;
+            if (match is not { Comments.Count: > 0 }) { _dmThirdFailed.Value = true; return; }
+            ApplyThirdParty(match.Comments, match.AnimeTitle, match.EpisodeTitle, match.EpisodeId);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch { if (IsMounted && cid == Cid) _dmThirdFailed.Value = true; }
+        finally
+        {
+            if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmThirdBusy.Value = false;
+        }
+    }
+
+    // Swaps the list (and the player overlay) to a third-party danmaku set picked either manually
+    // from the search view or by the automatic title match.
+    private void ApplyThirdParty(List<BiliAwA.Core.Danmaku> comments, string animeTitle, string episodeTitle, long episodeId = 0)
+    {
+        _dmThird = comments;
+        var name = episodeTitle.Length > 0 ? animeTitle + " · " + episodeTitle : animeTitle;
+        _dmThirdNote.Value = name + " · " + Fmt.Count(comments.Count) + " 条";
+        _dmThirdFailed.Value = false;
+        _dm = BiliAwA.Core.Dandanplay.Merge(_dmNative, _dmThird);
+        _dmShown.Value = Math.Min(_dm.Count, DmPageSize);
+        OnThirdPartyMatched?.Invoke(new BiliAwA.Core.DandanplayMatch
+        {
+            EpisodeId = episodeId,
+            AnimeTitle = animeTitle,
+            EpisodeTitle = episodeTitle,
+            Comments = comments,
+        });
+    }
+
+    private void OpenDmSearch()
+    {
+        _dmSearchError.Value = "";
+        _dmSearching.Value = false;
+        _dmSearched.Value = false;
+        _dmEpisodesLoading.Value = false;
+        _dmEpisodesFailed.Value = false;
+        _dmEpisodeLoadingId.Value = 0;
+        _dmAnimeId.Value = "";
+        _dmAnimeName.Value = "";
+        _dmAnime.Value = new();
+        _dmEpisodes.Value = new();
+        _dmAnimeShown.Value = DmAnimePage;
+        _dmEpisodeShown.Value = DmEpisodePage;
+        if (string.IsNullOrWhiteSpace(_dmQuery.Value))
+            _dmQuery.Value = BiliAwA.Core.Dandanplay.GuessKeyword(VideoTitle);
+        _dmSearch.Value = true;
+    }
+
+    private void CloseDmSearch()
+    {
+        ResetDmSearch();
+    }
+
+    private void OnDmQuery(InputEvent e)
+    {
+        _dmQuery.Value = e.Value ?? "";
+        if (_dmSearchError.Value.Length > 0) _dmSearchError.Value = "";
+    }
+
+    private void OnDmQueryKey(KeyEvent e)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) _ = SearchDandanplayAsync();
+    }
+
+    private void BackToDmResults()
+    {
+        _dmSearchSeq++;
+        _dmAnimeId.Value = "";
+        _dmAnimeName.Value = "";
+        _dmEpisodes.Value = new();
+        _dmEpisodesLoading.Value = false;
+        _dmEpisodeLoadingId.Value = 0;
+        _dmSearchError.Value = "";
+    }
+
+    private void ShowMoreDmAnimes() => _dmAnimeShown.Value = Math.Min(_dmAnime.Value.Count, _dmAnimeShown.Value + DmAnimePage);
+    private void ShowMoreDmEpisodes() => _dmEpisodeShown.Value = Math.Min(_dmEpisodes.Value.Count, _dmEpisodeShown.Value + DmEpisodePage);
+
+    private async Task SearchDandanplayAsync()
+    {
+        var query = _dmQuery.Value.Trim();
+        if (query.Length < 2)
+        {
+            _dmAnime.Value = new();
+            _dmSearched.Value = true;
+            _dmSearchError.Value = "请输入至少 2 个字的番剧名";
+            return;
+        }
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        var seq = ++_dmSearchSeq;
+        _dmSearchError.Value = "";
+        _dmSearched.Value = false;
+        _dmSearching.Value = true;
+        _dmAnimeId.Value = "";
+        _dmAnimeName.Value = "";
+        _dmEpisodes.Value = new();
+        _dmAnime.Value = new();
+        _dmEpisodesFailed.Value = false;
+        _dmEpisodesLoading.Value = false;
+        _dmAnimeShown.Value = DmAnimePage;
+        try
+        {
+            var list = await BiliAwA.Core.Dandanplay.SearchAsync(query, token);
+            if (!IsMounted || token.IsCancellationRequested || seq != _dmSearchSeq) return;
+            _dmAnime.Value = list;
+            _dmSearched.Value = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch
+        {
+            if (IsMounted && seq == _dmSearchSeq)
+            {
+                _dmAnime.Value = new();
+                _dmSearched.Value = true;
+                _dmSearchError.Value = "搜索失败，请检查网络后重试";
+            }
+        }
+        finally
+        {
+            if (IsMounted && seq == _dmSearchSeq) _dmSearching.Value = false;
+        }
+    }
+
+    private Task PickDmAnimeAsync(BiliAwA.Core.Dandanplay.DandanplayAnime anime)
+        => PickDmAnimeAsync(anime.Id, anime.Name);
+
+    private async Task PickDmAnimeAsync(string animeId, string animeName)
+    {
+        if (string.IsNullOrEmpty(animeId)) return;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        var seq = ++_dmSearchSeq;
+        _dmAnimeId.Value = animeId;
+        _dmAnimeName.Value = animeName;
+        _dmEpisodes.Value = new();
+        _dmEpisodesFailed.Value = false;
+        _dmEpisodesLoading.Value = true;
+        _dmEpisodeLoadingId.Value = 0;
+        _dmEpisodeShown.Value = DmEpisodePage;
+        _dmSearchError.Value = "";
+        try
+        {
+            var eps = await BiliAwA.Core.Dandanplay.EpisodesOfAsync(animeId, token);
+            if (!IsMounted || token.IsCancellationRequested || seq != _dmSearchSeq) return;
+            _dmEpisodes.Value = eps;
+        }
+        catch (Exception)
+        {
+            if (IsMounted && seq == _dmSearchSeq) _dmEpisodesFailed.Value = true;
+        }
+        finally
+        {
+            if (IsMounted && seq == _dmSearchSeq) _dmEpisodesLoading.Value = false;
+        }
+    }
+
+    private async Task PickDmEpisodeAsync(BiliAwA.Core.Dandanplay.DandanplayEpisode ep)
+    {
+        if (_dmEpisodeLoadingId.Value > 0) return;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (token.IsCancellationRequested) return;
+        var seq = ++_dmSearchSeq;
+        _dmEpisodeLoadingId.Value = ep.Id;
+        _dmSearchError.Value = "";
+        try
+        {
+            var comments = await BiliAwA.Core.Dandanplay.CommentsOfAsync(ep.Id, token);
+            if (!IsMounted || token.IsCancellationRequested || seq != _dmSearchSeq) return;
+            if (comments.Count == 0)
+            {
+                _dmSearchError.Value = "这一集没有弹幕，换一集试试";
+                return;
+            }
+            ApplyThirdParty(comments, _dmAnimeName.Value, ep.Name, ep.Id);
+            // Back to the merged danmaku list with the picked episode shown as the source.
+            _dmSearch.Value = false;
+            _dmSearched.Value = false;
+            _dmSearching.Value = false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch
+        {
+            if (IsMounted && seq == _dmSearchSeq) _dmSearchError.Value = "弹幕加载失败，请检查网络后重试";
+        }
+        finally
+        {
+            if (IsMounted && seq == _dmSearchSeq) _dmEpisodeLoadingId.Value = 0;
         }
     }
 

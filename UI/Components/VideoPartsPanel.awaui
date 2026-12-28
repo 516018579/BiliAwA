@@ -13,7 +13,10 @@
         </div>
       </div>
       <div class="vc-actions">
-        <AwAUI.UI.Button class="btn-el vc-fold" title="@FoldTitle" aria-label="@FoldTitle" @onclick="ToggleFold">
+        <AwAUI.UI.Button @ref="_autoRef" class="@AutoNextClass" title="@AutoNextTitle" aria-label="@AutoNextTitle" aria-pressed="@(AutoNext ? "true" : "false")" @onclick="ToggleAutoNext" @onpointerenter="EnterAutoTip" @onpointerleave="LeaveTip">
+          <Icon Document="@Icons.Get("SkipForward")" Size="15px" />
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button @ref="_foldRef" class="btn-el vc-fold" title="@FoldTitle" aria-label="@FoldTitle" @onclick="ToggleFold" @onpointerenter="EnterFoldTip" @onpointerleave="LeaveTip">
           @* Collapsed points down to open the list; expanded points up to fold it away. *@
           <Icon Document="@Icons.Get(_collapsed.Value ? "ChevronDown" : "ChevronUp")" Size="15px" />
         </AwAUI.UI.Button>
@@ -53,9 +56,14 @@
   @if (!_collapsed.Value && _showJump.Value)
   {
     @* Floats over the list only while the playing row is outside the scroll viewport. *@
-    <AwAUI.UI.Button class="btn-el vc-jump" title="@JumpTitle" aria-label="@JumpTitle" @onclick="JumpToCurrent">
+    <AwAUI.UI.Button @ref="_jumpRef" class="btn-el vc-jump" title="@JumpTitle" aria-label="@JumpTitle" @onclick="JumpToCurrent" @onpointerenter="EnterJumpTip" @onpointerleave="LeaveTip">
       <Icon Document="@Icons.Get("Crosshair")" Size="15px" />
     </AwAUI.UI.Button>
+  }
+  @if (_tipKind.Value.Length > 0)
+  {
+    @* Viewport-fixed: the side rail clips any hint drawn inside the panel. *@
+    <div @ref="_tipRef" class="rl-title-tip" role="tooltip" style="left:0px;top:0px;visibility:hidden;">@TipText</div>
   }
 </div>
 
@@ -63,11 +71,20 @@
     public List<VideoPage> Pages { get; set; } = new();
     public long CurrentCid { get; set; }
     public Action<long>? OnSelect { get; set; }
+    /// <summary>Temporary one-shot auto-next chosen in the parts header.</summary>
+    public bool AutoNext { get; set; }
+    public Action? OnToggleAutoNext { get; set; }
 
     private readonly State<bool> _collapsed = new(false);
     private readonly State<bool> _showJump = new(false);
     private readonly Ref<Element> _revealRef = new();
     private readonly Ref<Element> _episodesRef = new();
+    private readonly Ref<Element> _autoRef = new();
+    private readonly Ref<Element> _foldRef = new();
+    private readonly Ref<Element> _jumpRef = new();
+    private readonly Ref<Element> _tipRef = new();
+    private readonly State<string> _tipKind = new("");
+    private Element? _tipAnchor;
     // Rows stay mounted so both directions can animate their real layout height.
     private const double RevealMaxHeight = 206;
     private const double RevealRowPitch = 35;
@@ -82,6 +99,56 @@
     private UIRoot? _layoutRoot;
 
     private string FoldTitle => _collapsed.Value ? "展开视频选集" : "折叠视频选集";
+    private string AutoNextClass => AutoNext ? "btn-el vc-auto on" : "btn-el vc-auto";
+    private string AutoNextTitle => AutoNext
+        ? "已开启临时自动切换：本视频播放完自动切换下一P（切换后自动关闭）"
+        : "临时自动切换：本视频播放完自动切换下一P";
+    private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
+    private string TipText => _tipKind.Value switch
+    {
+        "auto" => AutoNextTitle,
+        "fold" => FoldTitle,
+        "jump" => JumpTitle,
+        _ => "",
+    };
+
+    private void EnterAutoTip() => ShowTip("auto", _autoRef.Current);
+    private void EnterFoldTip() => ShowTip("fold", _foldRef.Current);
+    private void EnterJumpTip() => ShowTip("jump", _jumpRef.Current);
+
+    private void ShowTip(string kind, Element? anchor)
+    {
+        if (anchor is null) return;
+        _tipAnchor = anchor;
+        if (_tipKind.Value != kind) _tipKind.Value = kind;
+        Root?.RequestAfterLayout(PlaceTip);
+    }
+
+    private void LeaveTip()
+    {
+        _tipAnchor = null;
+        if (_tipKind.Value.Length > 0) _tipKind.Value = "";
+    }
+
+    private void PlaceTip()
+    {
+        if (!IsMounted || _tipKind.Value.Length == 0) return;
+        if (_tipAnchor is not { IsAttached: true } anchor || _tipRef.Current is not { IsAttached: true } tip) return;
+        var a = anchor.GetBoundingClientRect();
+        var m = tip.GetBoundingClientRect();
+        double w = m.Width > 1 ? m.Width : 180;
+        double h = m.Height > 1 ? m.Height : 30;
+        double viewW = Root?.ViewportSize.Width ?? 1320;
+        double viewH = Root?.ViewportSize.Height ?? 905;
+        double left = Math.Min(viewW - w - 8, Math.Max(8, (double)a.X + ((double)a.Width - w) / 2));
+        double top = (double)a.Y + a.Height + 6;
+        if (top + h > viewH - 8) top = Math.Max(8, (double)a.Y - h - 6);
+        tip.SetStyleOverride("left", left.ToString("0.##", Inv) + "px");
+        tip.SetStyleOverride("top", top.ToString("0.##", Inv) + "px");
+        tip.SetStyleOverride("visibility", "visible");
+    }
+
+    private void ToggleAutoNext() => OnToggleAutoNext?.Invoke();
 
     private int CurrentPage
     {
