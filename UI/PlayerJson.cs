@@ -165,6 +165,8 @@ internal sealed class PlayerDanmakuDto
     public bool Bold { get; set; }
     public int Stroke { get; set; }
     public bool MergeSame { get; set; }
+    public bool AutoSimplify { get; set; }
+    public bool ThirdParty { get; set; }
 }
 
 internal sealed class PlayerAssistDto

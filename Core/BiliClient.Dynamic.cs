@@ -48,6 +48,38 @@ public partial class BiliClient
     }
 
     /// <summary>
+    /// Change probe for the auto-refresh setting: the ids of the first page of the feed the
+    /// timeline currently shows (all followed UPs, or one UP's space when uid &gt; 0). It skips
+    /// the charging-detail enrichment because nothing from this response is rendered.
+    /// </summary>
+    public async Task<List<string>> DynamicLatestIdsAsync(long uid, CancellationToken ct = default)
+    {
+        if (uid > 0)
+        {
+            var mid = uid.ToString();
+            var data = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space",
+                new Dictionary<string, string>
+                {
+                    ["host_mid"] = mid,
+                    ["offset"] = "",
+                    ["features"] = "itemOpusStyle",
+                    ["timezone_offset"] = "-480",
+                }, "https://space.bilibili.com/" + mid + "/dynamic", ct).ConfigureAwait(false);
+            return ParseDynamicPage(data).Items.Select(i => i.Id).ToList();
+        }
+
+        var timeline = await GetAsync("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all",
+            new Dictionary<string, string>
+            {
+                ["type"] = "all",
+                ["page"] = "1",
+                ["features"] = "itemOpusStyle",
+                ["timezone_offset"] = "-480",
+            }, RefererMain, ct).ConfigureAwait(false);
+        return ParseDynamicPage(timeline).Items.Select(i => i.Id).ToList();
+    }
+
+    /// <summary>
     /// The official dynamic page's "我的关注" strip. The portal endpoint supplies the
     /// same ordered list of recently-active / priority followed UPs that the website shows
     /// at the top of the feed, including whether each one has an update.

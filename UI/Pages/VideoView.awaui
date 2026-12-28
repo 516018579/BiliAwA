@@ -260,6 +260,12 @@ else
     // a failure must leave the player's own error overlay and retry button usable instead
     // of covering them with a native one.
     private bool _refreshRequested;
+    // Raw timeline danmaku of the loaded stream, kept so a change of the simplified-text
+    // switch can re-send the list without re-fetching it.
+    private List<Danmaku>? _danmakuRows;
+    // Third-party (弹弹play) danmaku for the current part; merged with the native list when
+    // either side arrives or the source switch changes.
+    private List<Danmaku>? _thirdDanmaku;
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
@@ -718,7 +724,8 @@ else
                 }
             }
             var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard, subtitles,
-                detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo, sponsors);
+                detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo, sponsors,
+                RememberedSpeed());
 
             // _loadedKey is the mark that this exact stream reached the player. Publish it only
             // after a successful resolve: committing it before an await let a cancelled request
@@ -728,6 +735,10 @@ else
             _loadedStrategy = Settings.Player.PlayStrategy;
             _refreshRequested = false;
             Ctx.Player.SetLoad(payload);
+            _danmakuRows = danmaku;
+            _thirdDanmaku = null;
+            if (Settings.Danmaku.ThirdParty && detail is not null)
+                _ = LoadThirdPartyDanmakuAsync(request, view, detail, pageNo, ct);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
             Ctx.Player.PushViewerCount(_viewerCount);
@@ -797,7 +808,10 @@ else
             {
                 danmaku = await Full(danmakuTask).ConfigureAwait(false);
                 if (danmaku is { Count: > 0 } && Current())
-                    Ctx.Player.PushDanmaku(PlayerPayload.DanmakuJson(danmaku));
+                {
+                    _danmakuRows = danmaku;
+                    PushMergedDanmaku();
+                }
             }
 
             if (storyboard is null)
@@ -943,6 +957,13 @@ else
             var type = typeEl.GetString() ?? "";
             switch (type)
             {
+                case "ready":
+                    // The page only accepts bridge messages after its script announces ready.
+                    // A third-party danmaku lookup can resolve earlier (the cache answers
+                    // instantly), and those pushes were dropped while the host was not ready,
+                    // so replay the merged list now that the page can receive it.
+                    if (_thirdDanmaku is { Count: > 0 } || _danmakuRows is { Count: > 0 }) PushMergedDanmaku();
+                    break;
                 case "progress":
                     // While a new stream resolves the previous video is still inside the player;
                     // its clock must not be heartbeated or saved under the video being opened.
@@ -961,6 +982,10 @@ else
                         && (plEl.ValueKind == JsonValueKind.True || plEl.ValueKind == JsonValueKind.False))
                         _playing.Value = plEl.ValueKind == JsonValueKind.True;
                     break;
+                case "rate-changed":
+                    if (root.TryGetProperty("rate", out var rtEl) && rtEl.TryGetDouble(out var rt))
+                        RememberRate(rt);
+                    break;
                 case "ended":
                     _playing.Value = false;
                     HandleEnded();
@@ -975,9 +1000,15 @@ else
                     RefreshStream();
                     break;
                 case "danmaku-settings":
-                    if (root.TryGetProperty("settings", out var ds))
+                    if (root.TryGetProperty("settings", out var ds) && ds.ValueKind == JsonValueKind.Object)
                     {
-                        _ = AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{ds.GetRawText()}}}");
+                        var simplify = ds.TryGetProperty("autoSimplify", out var asEl)
+                            && asEl.ValueKind == JsonValueKind.True;
+                        var third = ds.TryGetProperty("thirdParty", out var tpEl)
+                            && tpEl.ValueKind == JsonValueKind.True;
+                        _ = ApplyDanmakuSettingsAsync(ds.GetRawText(),
+                            simplify != Settings.Danmaku.AutoSimplify ? simplify : null,
+                            third != Settings.Danmaku.ThirdParty ? third : null);
                     }
                     break;
                 case "danmaku-send":
@@ -1053,6 +1084,25 @@ else
         catch { /* malformed bridge message */ }
     }
 
+    /// <summary>倍速记忆「窗口记忆」：同一窗口内下一次解析播放流时使用的倍速（0 表示不覆盖）。</summary>
+    private double RememberedSpeed()
+        => Settings.Player.SpeedMemory == "window" && Ctx.SpeedMemory is { } speed ? speed : 0;
+
+    /// <summary>Applies 倍速记忆 to a playback rate the user just chose in the player.</summary>
+    private void RememberRate(double rate)
+    {
+        if (!(rate > 0)) return;
+        var p = Settings.Player;
+        if (p.SpeedMemory == "window")
+        {
+            Ctx.SpeedMemory = rate;
+            return;
+        }
+        if (p.SpeedMemory != "all" || Math.Abs(p.Speed - rate) < 0.001) return;
+        _ = AppState.UpdateSettingsJsonAsync("{\"player\":{\"speed\":" +
+            rate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "}}");
+    }
+
     private async Task SendVideoDanmakuAsync(string text, long progressMs, int mode, int fontSize, int color, string requestId)
     {
         var ok = false;
@@ -1122,6 +1172,81 @@ else
                 new CdnTestMessage { Region = region, Error = ex.Message },
                 PlayerJsonContext.Default.CdnTestMessage));
         }
+    }
+
+    /// <summary>
+    /// Persists the player's danmaku settings. When the auto-simplify or third-party source
+    /// switch flipped, the already-loaded list is re-sent (converted / merged) so the overlay
+    /// updates immediately.
+    /// </summary>
+    private async Task ApplyDanmakuSettingsAsync(string settingsJson, bool? autoSimplify, bool? thirdParty)
+    {
+        try { await AppState.UpdateSettingsJsonAsync($"{{\"danmaku\":{settingsJson}}}"); }
+        catch { return; }
+        if (autoSimplify is null && thirdParty is null) return;
+        if (_cts is { IsCancellationRequested: true }) return;
+        if (thirdParty == false) _thirdDanmaku = null;
+        if (thirdParty == true && _thirdDanmaku is null && _detail.Value is { } detail)
+            _ = LoadThirdPartyDanmakuAsync(_playGeneration, _viewGeneration, detail, CurrentPageNo(), _cts.Token);
+        if (_danmakuRows is { Count: > 0 } || _thirdDanmaku is { Count: > 0 })
+            PushMergedDanmaku();
+        else if (thirdParty == false)
+            Ctx.Player.PushDanmakuReplace("[]");
+    }
+
+    /// <summary>1-based number of the part currently loaded, derived from its cid.</summary>
+    private int CurrentPageNo()
+    {
+        var pages = _detail.Value?.Pages;
+        if (pages is { Count: > 0 })
+        {
+            for (var i = 0; i < pages.Count; i++)
+                if (pages[i].Cid == _cid) return i + 1;
+        }
+        return 1;
+    }
+
+    /// <summary>
+    /// Pushes the merged (native + third-party, de-duplicated) list. Replaces the player's
+    /// list in place without touching the playhead or the current quality.
+    /// </summary>
+    private void PushMergedDanmaku()
+    {
+        var rows = _thirdDanmaku is { Count: > 0 }
+            ? Dandanplay.Merge(_danmakuRows, _thirdDanmaku)
+            : _danmakuRows;
+        if (rows is not { Count: > 0 }) return;
+        Ctx.Player.PushDanmakuReplace(PlayerPayload.DanmakuJson(rows));
+    }
+
+    /// <summary>
+    /// Looks the current title up on 弹弹play in the background and merges the result into
+    /// the native danmaku. Only runs while the third-party source switch is on; any network
+    /// or matching failure is silent and simply leaves the native list untouched.
+    /// </summary>
+    private async Task LoadThirdPartyDanmakuAsync(int request, int view, VideoDetail detail,
+        int pageNo, CancellationToken ct)
+    {
+        bool Current() => request == _playGeneration && view == _viewGeneration && !ct.IsCancellationRequested;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(detail.Title)) return;
+            var pages = detail.Pages;
+            var part = pageNo >= 1 && pageNo <= pages.Count ? pages[pageNo - 1].Part : "";
+            var match = await Dandanplay.FetchAsync(detail.Title, part, pageNo, pages.Count, ct);
+            if (match is not { Comments.Count: > 0 } || !Current()) return;
+            _thirdDanmaku = match.Comments;
+            PushMergedDanmaku();
+            if (Settings.Danmaku.ThirdParty)
+            {
+                var name = match.EpisodeTitle.Length > 0
+                    ? $"{match.AnimeTitle} · {match.EpisodeTitle}"
+                    : match.AnimeTitle;
+                AppState.Toast($"已载入弹弹play 弹幕：{name}");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
     }
 
     /// <summary>Persists a panel change and re-resolves the stream when the codec strategy changed.</summary>

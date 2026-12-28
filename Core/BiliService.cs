@@ -617,6 +617,9 @@ public sealed class BiliService
     public Task<DynamicPortal> DynamicPortal(bool more = false, CancellationToken ct = default)
         => _bili.DynamicPortalAsync(more, ct);
 
+    public Task<List<string>> DynamicLatestIds(long uid, CancellationToken ct = default)
+        => _bili.DynamicLatestIdsAsync(uid, ct);
+
     public Task<DynamicReserveUpdate> DynReserve(string dynId, string reserveId, int curStatus, long total,
         CancellationToken ct = default)
         => _bili.DynReserveAsync(dynId, reserveId, curStatus, total, ct);

@@ -1871,7 +1871,7 @@ input[type="range"]::-moz-range-thumb {
 .cc-more-icon { flex: none; width: 14px; height: 14px; transition: transform 180ms var(--ease); }
 .popover-cc.expanded .cc-more-icon { transform: rotate(180deg); }
 .opt-ai { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 16px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.72); font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0.03em; white-space: nowrap; }
-.cc-trigger.unavailable { opacity: 0.42; }
+.cc-trigger.unavailable { display: none; }
 .opt-note { flex: none; font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
 .opt-note-fail { color: #ff9db6; }
 .switch:disabled { opacity: 0.45; cursor: default; }

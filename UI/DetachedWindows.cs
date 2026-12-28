@@ -59,7 +59,11 @@ public static class DetachedWindows
         var key = KeyPrefix + slot.Kind + ":" + target.Hash;
         if (slot.Window is { IsClosed: false } open)
         {
-            if (open.Key != key)
+            // The player window can navigate on its own (parts, related videos, back). Its
+            // entry key only records what the main window opened first, so compare the live
+            // route instead of trusting a key that went stale.
+            var current = slot.Scope?.Current.Value.Hash ?? "";
+            if (StripPopup(current) != target.Hash)
             {
                 open.Key = key;
                 // Navigate (not Replace) so the window keeps the history of the videos / rooms
@@ -106,6 +110,11 @@ public static class DetachedWindows
             return false;
         }
     }
+
+    /// <summary>Removes the popup marker a detached window appends to every route.</summary>
+    private static string StripPopup(string hash) =>
+        hash.Replace("?popup=1", "", StringComparison.Ordinal)
+            .Replace("&popup=1", "", StringComparison.Ordinal);
 
     /// <summary>Closes both detached windows (leaving multi-window mode, or closing the main window).</summary>
     public static void CloseIfAny()

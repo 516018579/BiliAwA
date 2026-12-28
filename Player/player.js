@@ -99,6 +99,7 @@
       danmaku: {
         enabled: true, opacity: 0.9, fontSize: 25, speed: 6, density: 75, area: 60,
         showScroll: true, showTop: true, showBottom: true, bold: false, stroke: 1.2, mergeSame: true,
+        autoSimplify: false, thirdParty: false,
       },
       assist: {
         enabled: true, showButton: true, sponsorBlock: true, sponsorMarkers: true, danmakuSkip: true, danmakuAuto: false,
@@ -204,7 +205,8 @@
     dmArea: $('dm-area'), dmAreaVal: $('dm-area-val'),
     dmStroke: $('dm-stroke'), dmStrokeVal: $('dm-stroke-val'),
     dmShowScroll: $('dm-show-scroll'), dmShowTop: $('dm-show-top'), dmShowBottom: $('dm-show-bottom'),
-    dmBold: $('dm-bold'), dmMerge: $('dm-merge'),
+    dmBold: $('dm-bold'), dmMerge: $('dm-merge'), dmSimplify: $('dm-simplify'), dmSimplifyRow: $('dm-simplify-row'),
+    dmThirdParty: $('dm-thirdparty'), dmThirdPartyRow: $('dm-thirdparty-row'),
 
     subtitleLayer: $('subtitle-layer'), subPrimary: $('sub-primary'), subSecondary: $('sub-secondary'),
     ccBtn: $('cc-btn'), ccPop: $('cc-pop'), ccEnabled: $('cc-enabled'), ccList: $('cc-list'),
@@ -2599,6 +2601,25 @@
     state.volume = val;
     updateVolumeUI();
     sendState(true);
+    queueVolumeChanged();
+  }
+
+  /* 直播音量记忆: report the user's volume choice to the host. Dragging the slider fires
+     an input event per step, so coalesce consecutive reports into ~130ms batches. */
+  var volumeChangedAt = 0, volumeChangedTimer = 0;
+  function queueVolumeChanged() {
+    var t = nowMs();
+    if (t - volumeChangedAt >= 120) {
+      volumeChangedAt = t;
+      Bridge.send('volume-changed', { volume: round3(state.volume) });
+      return;
+    }
+    if (volumeChangedTimer) return;
+    volumeChangedTimer = setTimeout(function () {
+      volumeChangedTimer = 0;
+      volumeChangedAt = nowMs();
+      Bridge.send('volume-changed', { volume: round3(state.volume) });
+    }, 130);
   }
 
   function setMuted(m) {
@@ -2613,15 +2634,16 @@
     if (state.isLive) {
       // Live rooms are realtime: playback speed is a VOD-only feature.
       state.rate = 1;
-      try { video.playbackRate = 1; } catch (e) { /* noop */ }
+      try { video.defaultPlaybackRate = 1; video.playbackRate = 1; } catch (e) { /* noop */ }
       return;
     }
     var val = clamp(num(r, 1), 0.25, 4);
     state.rate = val;
-    try { video.playbackRate = val; } catch (e) { /* noop */ }
+    try { video.defaultPlaybackRate = val; video.playbackRate = val; } catch (e) { /* noop */ }
     updateRateUI();
     renderSpeeds();
     sendState(true);
+    Bridge.send('rate-changed', { rate: val });
     if (!silent) toast('倍速 ' + rateLabel(val) + 'x');
   }
 
@@ -2673,6 +2695,7 @@
       enabled: !!d.enabled, opacity: d.opacity, fontSize: d.fontSize, speed: d.speed,
       density: d.density, area: d.area, showScroll: !!d.showScroll, showTop: !!d.showTop,
       showBottom: !!d.showBottom, bold: !!d.bold, stroke: d.stroke, mergeSame: !!d.mergeSame,
+      autoSimplify: !!d.autoSimplify, thirdParty: !!d.thirdParty,
     };
   }
 
@@ -2895,7 +2918,13 @@
     }
     state.qn = resolveQuality(num(p.currentQn, 0), state.qualities);
     state.animeHint = !!p.anime;
-    if (p.settings && typeof p.settings === 'object') applySettings(p.settings, true);
+    if (p.settings && typeof p.settings === 'object') {
+      // Refreshing the stream (or switching its quality) in the same live room only swaps
+      // the URL; keep the volume the viewer set in the room even when 直播音量记忆 is off,
+      // otherwise the freshly built payload would put the playback default back.
+      if (keepLiveState) p.settings = Object.assign({}, p.settings, { volume: state.volume });
+      applySettings(p.settings, true);
+    }
 
     el.title.textContent = state.title || '视频';
     el.subtitle.textContent = state.subtitle || '';
@@ -2932,7 +2961,9 @@
     state.rate = state.isLive ? 1 : state.settings.speed;
     // A live stream has no paused resting state: always start/reconnect it playing.
     state.autoPlayPending = state.isLive || !!state.settings.autoPlay || refreshResume;
-    try { video.playbackRate = state.rate; } catch (e) { /* noop */ }
+    // A media element resets playbackRate to defaultPlaybackRate whenever a new source is
+    // loaded, so the remembered rate must also become the default.
+    try { video.defaultPlaybackRate = state.rate; video.playbackRate = state.rate; } catch (e) { /* noop */ }
 
     Danmaku.resize();
     applyPlaybackPresentation();
@@ -3053,6 +3084,14 @@
         if (Array.isArray(value)) appendDanmaku(value);
         else if (value && Array.isArray(value.list)) appendDanmaku(value.list);
         break;
+      case 'danmaku-replace':
+        if (Array.isArray(value)) {
+          state.danmakuList = value;
+          Danmaku.load(state.danmakuList);
+          Danmaku.setEnabled(state.settings.danmaku.enabled);
+          if (!state.isLive) Danmaku.seekTo(video.currentTime || 0);
+        }
+        break;
       case 'danmaku-send-result': finishDmSend(value); break;
       case 'live-danmaku':
         if (Array.isArray(value)) Danmaku.pushLive(value);
@@ -3114,7 +3153,7 @@
     if (d.density !== undefined) out.density = clamp(num(d.density, 75), 0, 100);
     if (d.area !== undefined) out.area = clamp(num(d.area, 60), 10, 100);
     if (d.stroke !== undefined) out.stroke = clamp(num(d.stroke, 1), 0, 4);
-    ['showScroll', 'showTop', 'showBottom', 'bold', 'mergeSame'].forEach(function (k) {
+    ['showScroll', 'showTop', 'showBottom', 'bold', 'mergeSame', 'autoSimplify', 'thirdParty'].forEach(function (k) {
       if (d[k] !== undefined) out[k] = !!d[k];
     });
     return out;
@@ -3209,7 +3248,7 @@
     try { video.volume = st.volume; } catch (e) { /* noop */ }
     if (s.muted !== undefined) { try { video.muted = st.muted; } catch (e) { /* noop */ } }
     if (state.loaded && s.speed !== undefined) {
-      try { video.playbackRate = state.isLive ? 1 : st.speed; } catch (e) { /* noop */ }
+      try { video.defaultPlaybackRate = state.isLive ? 1 : st.speed; video.playbackRate = state.isLive ? 1 : st.speed; } catch (e) { /* noop */ }
     }
 
     Danmaku.refresh();
@@ -4061,6 +4100,11 @@
     markDmToggle(el.dmShowBottom, d.showBottom !== false, 'aria-pressed');
     markDmToggle(el.dmBold, !!d.bold, 'aria-checked');
     markDmToggle(el.dmMerge, d.mergeSame !== false, 'aria-checked');
+    markDmToggle(el.dmSimplify, !!d.autoSimplify, 'aria-checked');
+    markDmToggle(el.dmThirdParty, !!d.thirdParty, 'aria-checked');
+    // Live danmaku are spawned as they arrive and never pass through the timeline script.
+    if (el.dmSimplifyRow) el.dmSimplifyRow.style.display = state.isLive ? 'none' : '';
+    if (el.dmThirdPartyRow) el.dmThirdPartyRow.style.display = state.isLive ? 'none' : '';
 
     var op = Math.round(d.opacity * 100);
     el.dmOpacity.value = String(op);
@@ -5936,7 +5980,8 @@
     }
     [
       [el.dmShowScroll, 'showScroll'], [el.dmShowTop, 'showTop'], [el.dmShowBottom, 'showBottom'],
-      [el.dmBold, 'bold'], [el.dmMerge, 'mergeSame'],
+      [el.dmBold, 'bold'], [el.dmMerge, 'mergeSame'], [el.dmSimplify, 'autoSimplify'],
+      [el.dmThirdParty, 'thirdParty'],
     ].forEach(function (pair) {
       if (pair[0]) pair[0].addEventListener('click', function () { toggleDmChoice(pair[0], pair[1]); });
     });

@@ -19,6 +19,12 @@ public sealed class WindowContext
     /// <summary>The player bridge channel owned by this window.</summary>
     public PlayerChannel Player { get; } = new();
 
+    /// <summary>
+    /// 窗口记忆的倍速（倍速记忆设置为「窗口记忆」时使用）：同一窗口中打开的视频沿用这个值。
+    /// 它只活在 <see cref="WindowContext"/> 上，窗口关闭后随上下文一起丢弃，即回到默认倍速。
+    /// </summary>
+    public double? SpeedMemory { get; set; }
+
     public State<bool> PlayerFullscreen { get; } = new(false);
 
     public event Action<bool>? PlayerFullscreenChanged;

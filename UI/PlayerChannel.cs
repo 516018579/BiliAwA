@@ -102,6 +102,9 @@ public sealed class PlayerChannel
     /// <summary>Appends a danmaku batch to the mounted player (used when the fetch outlives the load).</summary>
     public void PushDanmaku(string danmakuJson) =>
         Host?.Send($"{{\"type\":\"cmd\",\"name\":\"danmaku-append\",\"value\":{danmakuJson}}}");
+    /// <summary>Replaces the mounted player's timeline danmaku (e.g. after the text script setting changed).</summary>
+    public void PushDanmakuReplace(string danmakuJson) =>
+        Host?.Send($"{{\"type\":\"cmd\",\"name\":\"danmaku-replace\",\"value\":{danmakuJson}}}");
 
     /// <summary>
     /// Hands newly received live-room danmaku to the mounted player. Unlike timeline

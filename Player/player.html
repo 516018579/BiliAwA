@@ -251,7 +251,7 @@
         <span class="spacer"></span>
 
         <button type="button" class="icon-btn cc-trigger" id="cc-btn" aria-label="字幕" aria-haspopup="dialog" aria-expanded="false">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.4" y="4.6" width="19.2" height="14.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="12" y="15.05" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif" font-size="8.6" font-weight="700" letter-spacing="-0.3" fill="currentColor">CC</text></svg>
         </button>
 
         <button type="button" class="icon-btn" id="dm-btn" aria-label="弹幕开关" aria-pressed="true">
@@ -620,8 +620,20 @@
           <div class="dm-switch-row">
             <span class="dm-row-label">样式</span>
             <div class="dm-chips dm-effect-chips">
-              <button type="button" class="dm-toggle" id="dm-bold" role="switch" aria-checked="false"><span class="dm-toggle-dot" aria-hidden="true"></span>加粗</button>
+              <button type="button" class="dm-toggle" id="dm-bold" role="switch" aria-checked="false"><span class="dm-toggle-dot" aria-hidden="true"></span>粗体</button>
               <button type="button" class="dm-toggle" id="dm-merge" role="switch" aria-checked="true"><span class="dm-toggle-dot" aria-hidden="true"></span>合并重复</button>
+            </div>
+          </div>
+          <div class="dm-switch-row" id="dm-simplify-row">
+            <span class="dm-row-label">文本</span>
+            <div class="dm-chips dm-effect-chips">
+              <button type="button" class="dm-toggle" id="dm-simplify" role="switch" aria-checked="false"><span class="dm-toggle-dot" aria-hidden="true"></span>自动转换简体</button>
+            </div>
+          </div>
+          <div class="dm-switch-row" id="dm-thirdparty-row">
+            <span class="dm-row-label">来源</span>
+            <div class="dm-chips dm-effect-chips">
+              <button type="button" class="dm-toggle" id="dm-thirdparty" role="switch" aria-checked="false"><span class="dm-toggle-dot" aria-hidden="true"></span>弹弹play 弹幕</button>
             </div>
           </div>
         </div>

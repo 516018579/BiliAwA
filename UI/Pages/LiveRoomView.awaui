@@ -937,6 +937,33 @@ else
         Invalidate();
     }
 
+    /// <summary>Applies 音量记忆 to a volume the user just set inside the live player.</summary>
+    private void RememberVolume(double volume)
+    {
+        if (!double.IsFinite(volume) || _roomId <= 0) return;
+        var pct = (int)Math.Round(Math.Clamp(volume, 0, 1) * 100);
+        var live = AppState.Settings.Value.Live;
+        var roomKey = _roomId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var text = pct.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (live.VolumeMemory == "all")
+        {
+            if (live.Volume == pct) return;
+            _ = AppState.UpdateSettingsJsonAsync("{\"live\":{\"volume\":" + text + "}}");
+            return;
+        }
+        if (live.VolumeMemory != "room") return;
+        if (live.RoomVolumes != null && live.RoomVolumes.TryGetValue(roomKey, out var saved) && saved == pct) return;
+        var volumes = new System.Text.Json.Nodes.JsonObject();
+        if (live.RoomVolumes != null)
+            foreach (var kv in live.RoomVolumes) volumes[kv.Key] = kv.Value;
+        volumes[roomKey] = pct;
+        var patch = new System.Text.Json.Nodes.JsonObject
+        {
+            ["live"] = new System.Text.Json.Nodes.JsonObject { ["roomVolumes"] = volumes },
+        };
+        _ = AppState.UpdateSettingsJsonAsync(patch.ToJsonString());
+    }
+
     private void OpenWeb()
     {
         var roomId = _roomId > 0 ? _roomId : RoomIdFromRoute();
@@ -974,6 +1001,10 @@ else
                     {
                         _ = AppState.UpdateSettingsJsonAsync($"{{\"liveDanmaku\":{ds.GetRawText()}}}");
                     }
+                    break;
+                case "volume-changed":
+                    if (root.TryGetProperty("volume", out var vcEl) && vcEl.TryGetDouble(out var vcVol))
+                        RememberVolume(vcVol);
                     break;
                 case "quality-change":
                     if (root.TryGetProperty("qn", out var qcEl) && qcEl.TryGetInt64(out var qc))

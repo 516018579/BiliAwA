@@ -343,6 +343,7 @@ else
         Root?.RequestAfterLayout(DisableListScrollAnchoring);
         _ = StartAsync();
         _ = LiveLoopAsync(_cts.Token);
+        _ = AutoRefreshLoopAsync(_cts.Token);
     }
 
     protected override void OnUnmount()
@@ -690,6 +691,52 @@ else
     }
 
     private void OnRefreshRequested() => _ = RefreshAsync();
+
+    private const int AutoRefreshIntervalSeconds = 20;
+
+    private bool ViewingDynamic => Ctx.Route.Current.Value.Name == "dynamic";
+
+    /// <summary>
+    /// Auto refresh: only while the dynamic route is the one being browsed. The view stays
+    /// mounted in the shell cache on every route, so the route check is essential. Polls the
+    /// first page of the feed the page is showing and reloads through the same path as the
+    /// refresh button when it contains an id the loaded list does not have yet.
+    /// </summary>
+    private async Task AutoRefreshLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(AutoRefreshIntervalSeconds), ct);
+                if (!AppState.Settings.Value.Dynamic.AutoRefresh) continue;
+                if (!IsMounted || !ViewingDynamic || !AppState.Auth.Value.LoggedIn) continue;
+                if (_initial.Value || _busy || _refreshing) continue;
+                if (_items.Value.Count == 0) continue;
+
+                var only = _only.Value;
+                List<string> latest;
+                try
+                {
+                    latest = await BiliAwA.Core.AppServices.Bili.DynamicLatestIds(only?.Mid ?? 0, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                catch { continue; }
+                if (ct.IsCancellationRequested || !IsMounted) break;
+                // New dynamics show up as ids in the latest first page that the loaded list
+                // does not have yet (a pinned/old top item alone would hide them).
+                var known = new HashSet<string>(_items.Value.Select(i => i.Id));
+                if (latest.Count == 0 || latest.All(known.Contains)) continue;
+                // Re-check after the await: the settings or route may have changed meanwhile.
+                if (!AppState.Settings.Value.Dynamic.AutoRefresh || !ViewingDynamic) continue;
+                await RefreshAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // page closed
+        }
+    }
 
     private void OpenLive(LiveFollow f)
     {

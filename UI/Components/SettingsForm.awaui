@@ -1156,7 +1156,16 @@
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">动态</div>
-      <div class="hint">关注动态时间线的过滤规则</div>
+      <div class="hint">关注动态时间线的过滤与刷新规则</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动刷新动态</text>
+        <span>有新动态且正在浏览动态页面时自动刷新</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Dynamic.AutoRefresh ? " on" : ""))" @onclick="@(() => Save(Bool("dynamic", "autoRefresh", !Settings.Dynamic.AutoRefresh)))"></AwAUI.UI.Button>
+      </div>
     </div>
     <div class="field">
       <div class="label">
@@ -1317,12 +1326,20 @@
     </div>
     <div class="field">
       <div class="label">
-        <text class="t-b">加粗 / 描边</text>
+        <text class="t-b">粗体</text>
       </div>
       <div class="control">
         <AwAUI.UI.Button class="@("btn-el switch" + (Dm.Bold ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "bold", !Dm.Bold)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">描边</text>
+        <span>0 为不描边，数值越大描边越粗</span>
+      </div>
+      <div class="control">
         <div class="range-wrap2">
-          <SettingSlider Value="@Dm.Stroke" Min="@(0)" Max="@(4)" Step="@(1)" Integer="@true" Label="描边强度"
+          <SettingSlider Value="@Dm.Stroke" Min="@(0)" Max="@(4)" Step="@(1)" Integer="@true" Label="描边"
               Group="@DmGroup" Field="stroke" Motion="@Settings.Motion" Changed="OnSliderChanged" />
         </div>
       </div>
@@ -1335,6 +1352,27 @@
         <AwAUI.UI.Button class="@("btn-el switch" + (Dm.MergeSame ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "mergeSame", !Dm.MergeSame)))"></AwAUI.UI.Button>
       </div>
     </div>
+    @if (!IsLive)
+    {
+    <div class="field">
+      <div class="label">
+        <text class="t-b">自动转换简体</text>
+        <span>使用 OpenCC 把繁体弹幕自动转换为简体显示</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.AutoSimplify ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "autoSimplify", !Dm.AutoSimplify)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">第三方弹幕</text>
+        <span>开启后播放视频时自动从弹弹play 搜索并载入，与原生弹幕去重合并</span>
+      </div>
+      <div class="control">
+        <AwAUI.UI.Button class="@("btn-el switch" + (Dm.ThirdParty ? " on" : ""))" @onclick="@(() => Save(Bool(DmGroup, "thirdParty", !Dm.ThirdParty)))"></AwAUI.UI.Button>
+      </div>
+    </div>
+    }
     <div class="field field-stack">
       <div class="label">
         <text class="t-b">屏蔽关键词</text>
@@ -1447,6 +1485,25 @@
       </div>
     </div>
   </div>
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">音量</div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">音量记忆</text>
+        <span>关闭：进入直播间时使用默认音量；统一记忆：所有直播间共用上一次调节的音量；按直播间记忆：每个直播间分别记住自己的音量</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "off")))">关闭</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "all")))">统一记忆</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "room" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "room")))">按直播间记忆</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+  </div>
 }
 
 
@@ -1541,6 +1598,20 @@
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.25) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.25, false)))">1.25x</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 1.5) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 1.5, false)))">1.5x</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Math.Abs(Settings.Player.Speed - 2.0) < 0.001 ? " on" : ""))" @onclick="@(() => Save(NumJson("player", "speed", 2.0, false)))">2x</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
+        <text class="t-b">倍速记忆</text>
+        <span>关闭：每次打开视频使用默认倍速；统一记忆：所有视频共用上一次在播放器里调节的倍速；窗口记忆：只在当前窗口内记住倍速，关闭窗口后重置</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "off")))">关闭</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "all")))">统一记忆</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "window" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "window")))">窗口记忆</AwAUI.UI.Button>
         <TabGlide />
         </div>
       </div>

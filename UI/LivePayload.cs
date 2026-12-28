@@ -23,6 +23,16 @@ public static class LivePayload
         var liveHost = "";
         if (room != null && System.Uri.TryCreate(room.LiveUrl, System.UriKind.Absolute, out var liveUri))
             liveHost = liveUri.Host;
+        // 直播音量记忆：统一记忆用上次调好的直播音量，按直播间记忆则查该房间的记录；
+        // 没记录过（或记忆关闭）时回退到播放设置里的默认音量。
+        var volume = settings.Player.Volume;
+        var live = settings.Live;
+        if (live.VolumeMemory == "all" && live.Volume >= 0)
+            volume = live.Volume;
+        else if (live.VolumeMemory == "room"
+                 && live.RoomVolumes != null
+                 && live.RoomVolumes.TryGetValue(roomId.ToString(System.Globalization.CultureInfo.InvariantCulture), out var roomVolume))
+            volume = roomVolume;
 
         var payload = new LivePayloadDto
         {
@@ -43,7 +53,7 @@ public static class LivePayload
             // player's live-danmaku command, which spawns it directly on the overlay.
             Settings = new LiveSettingsDto
             {
-                Volume = settings.Player.Volume / 100.0,
+                Volume = volume / 100.0,
                 AutoPlay = true,
                 RoundedCorners = settings.Player.RoundedCorners,
                 Danmaku = new PlayerDanmakuDto

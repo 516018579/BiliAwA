@@ -11432,14 +11432,15 @@ div.confirm-delete .btn.danger:hover {
 
 /* ---------------------------------------------------------------------------
    Video engagement toolbar (like / coins / favorite folders)
-   The three actions sit in the title meta row immediately before the web-open
-   icon. Folders and coin choices open as anchored trays without reflowing the
-   row or covering the native player with a modal.
+   The three actions sit in the title meta row followed by the danmaku list
+   and web-open icons (web-open at the far right). Folders and coin choices
+   open as anchored trays without reflowing the row or covering the native
+   player with a modal.
    --------------------------------------------------------------------------- */
 .ve-bar { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: none; align-self: center; }
 .vw-head .ve-bar, .video-head .ve-bar { margin: 0; }
-.ve-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.ve-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transform-origin: center; transition: background .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
+.ve-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ve-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transform-origin: center; transition: background .16s ease, border-color .16s ease, color .16s ease, transform .12s ease; }
 .ve-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); background: var(--panel); }
 .ve-btn:active:not(:disabled) { transform: scale(.97); }
 .ve-btn:focus-visible { outline: 2px solid var(--accent-a72); outline-offset: 2px; }
@@ -11450,8 +11451,12 @@ div.confirm-delete .btn.danger:hover {
 .ve-btn:disabled { opacity: .5; cursor: default; }
 .ve-btn.on:disabled { opacity: .82; }
 
+/* Hover hint for the two icon-only toolbar actions (danmaku list and web-open). */
+.ve-btn > .ve-tip { position: absolute; right: -1px; top: calc(100% + 6px); z-index: 60; display: block; height: 26px; padding: 0 9px; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line-strong); box-shadow: 0 10px 26px -8px rgba(0, 0, 0, .4); color: var(--text); font-size: 12px; font-weight: 500; line-height: 24px; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity .14s var(--ease), transform .14s var(--ease), visibility .14s var(--ease); }
+.ve-btn:hover > .ve-tip, .ve-btn:focus-visible > .ve-tip { opacity: 1; visibility: visible; transform: none; }
+
 /* Icon-only web-open action shares the toolbar buttons' 34px height, radius and background;
-   it sits inside .ve-actions immediately before Like. */
+   it sits at the far right of .ve-actions, after the danmaku list button. */
 .ve-btn.ve-web-open { width: 34px; padding: 0; flex: none; }
 .ve-btn.ve-web-open svg { display: block; width: 17px; height: 17px; flex: none; }
 

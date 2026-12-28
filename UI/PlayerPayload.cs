@@ -23,15 +23,21 @@ public static class PlayerPayload
     }
 
     /// <summary>Wire shape of one danmaku item, shared by the initial payload and late pushes.</summary>
-    private static DanmakuDto ToJsonDanmaku(Danmaku d) =>
-        new() { Time = d.Time, Mode = d.Mode, Size = d.Size, Color = d.Color, Text = d.Text };
+    private static DanmakuDto ToJsonDanmaku(Danmaku d, bool simplify) =>
+        new()
+        {
+            Time = d.Time, Mode = d.Mode, Size = d.Size, Color = d.Color,
+            Text = simplify ? ChineseText.ToSimplified(d.Text) : d.Text,
+        };
 
-    private static List<DanmakuDto> ToJsonDanmaku(List<Danmaku>? list) =>
-        (list ?? new List<Danmaku>()).Select(ToJsonDanmaku).ToList();
+    private static List<DanmakuDto> ToJsonDanmaku(List<Danmaku>? list, bool simplify) =>
+        (list ?? new List<Danmaku>()).Select(d => ToJsonDanmaku(d, simplify)).ToList();
 
     /// <summary>Serializes a danmaku batch on its own so it can be appended after playback starts.</summary>
     public static string DanmakuJson(List<Danmaku>? list) =>
-        JsonSerializer.Serialize(ToJsonDanmaku(list), PlayerJsonContext.Default.ListDanmakuDto);
+        JsonSerializer.Serialize(
+            ToJsonDanmaku(list, AppState.Settings.Value.Danmaku.AutoSimplify),
+            PlayerJsonContext.Default.ListDanmakuDto);
 
     /// <summary>Serializes the energy curve when it finishes after playback has already started.</summary>
     public static string HeatJson(HighEnergy heat) =>
@@ -95,7 +101,8 @@ public static class PlayerPayload
         SettingsModel settings,
         string bvid = "",
         int page = 1,
-        List<SponsorSegment>? sponsors = null)
+        List<SponsorSegment>? sponsors = null,
+        double speedOverride = 0)
     {
         var cdnResults = LoadCdnResults();
         var payload = new PlayerPayloadDto
@@ -139,12 +146,12 @@ public static class PlayerPayload
                 .ToList(),
             Heat = heat == null ? null : new HeatDto { StepSec = heat.StepSec, MaxTime = heat.MaxTime, Values = new List<double>(heat.Values) },
             Storyboard = storyboard == null ? null : ToJsonStoryboard(storyboard),
-            Danmaku = ToJsonDanmaku(danmaku),
+            Danmaku = ToJsonDanmaku(danmaku, settings.Danmaku.AutoSimplify),
             Subtitles = ToJsonSubtitles(subtitles),
             Settings = new PlayerSettingsDto
             {
                 Volume = settings.Player.Volume / 100.0,
-                Speed = settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
+                Speed = speedOverride > 0 ? speedOverride : settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
                 AutoPlay = settings.Player.AutoPlay,
                 SkipOpEd = settings.Player.SkipOpEd,
                 RememberTime = settings.Player.RememberTime,
@@ -177,6 +184,8 @@ public static class PlayerPayload
                     Bold = settings.Danmaku.Bold,
                     Stroke = settings.Danmaku.Stroke,
                     MergeSame = settings.Danmaku.MergeSame,
+                    AutoSimplify = settings.Danmaku.AutoSimplify,
+                    ThirdParty = settings.Danmaku.ThirdParty,
                 },
                 Assist = new PlayerAssistDto
                 {

@@ -2,9 +2,6 @@
 @using System.Globalization
 <div class="ve-bar" role="toolbar" aria-label="视频互动">
   <div class="ve-actions">
-    <AwAUI.UI.Button class="btn-el ve-btn ve-web-open" title="在网页中打开" aria-label="在网页中打开" @onclick="@(() => OnOpenWeb?.Invoke())">
-      <Icon Document="@Icons.Get("ExternalLink")" Size="17px" />
-    </AwAUI.UI.Button>
     <AwAUI.UI.Button @ref="_likeBtnRef" class="@LikeClass" title="@LikeTitle" aria-label="@LikeTitle" aria-pressed="@BoolText(_liked.Value)" Disabled="@(_busy.Value.Length > 0 || _relationLoading.Value)" @onclick="@(() => _ = ToggleLikeAsync())">
       @if (_busy.Value == "like") { <span class="ve-spin" aria-hidden="true"></span> } else { <Icon Document="@Icons.Get("BiliLike")" Size="17px" /> }
       <span class="ve-count">@Fmt.Count(Math.Max(0, Stat.Like + _likeDelta.Value))</span>
@@ -29,6 +26,12 @@
     </AwAUI.UI.Button>
     <AwAUI.UI.Button class="@DmClass" title="弹幕列表" aria-label="弹幕列表" aria-expanded="@BoolText(_panel.Value == "danmaku")" @onclick="ToggleDanmaku">
       <Icon Document="@Icons.Get("RailDanmaku")" Size="17px" />
+      <span class="ve-tip" aria-hidden="true">弹幕列表</span>
+    </AwAUI.UI.Button>
+    <!-- The web-open action sits at the far right of the toolbar (after the danmaku button). -->
+    <AwAUI.UI.Button class="btn-el ve-btn ve-web-open" title="在网页中打开" aria-label="在网页中打开" @onclick="@(() => OnOpenWeb?.Invoke())">
+      <Icon Document="@Icons.Get("ExternalLink")" Size="17px" />
+      <span class="ve-tip" aria-hidden="true">在网页中打开</span>
     </AwAUI.UI.Button>
   </div>
   @if (_panel.Value == "coin")
@@ -159,7 +162,7 @@
                 var dm = _dm[i];
                 <div class="ve-dm-row" @key="i">
                   <span class="ve-dm-time">@DmTime(dm.Time)</span>
-                  <span class="ve-dm-text" title="@dm.Text">@dm.Text</span>
+                  <span class="ve-dm-text" title="@DmText(dm.Text)">@DmText(dm.Text)</span>
                 </div>
               }
             </div>
@@ -175,7 +178,7 @@
     public string Bvid { get; set; } = "";
     public long Cid { get; set; }
     public Stat Stat { get; set; } = new();
-    /// <summary>Opens the video on bilibili.com (toolbar action placed before Like).</summary>
+    /// <summary>Opens the video on bilibili.com (toolbar action at the far right, after the danmaku button).</summary>
     public Action? OnOpenWeb { get; set; }
 
     private readonly State<bool> _liked = new(false);
@@ -241,6 +244,7 @@
         base.OnMount();
         _cts = new CancellationTokenSource();
         AppState.AuthChanged += OnAuthChanged;
+        AppState.SettingsChanged += OnSettingsChanged;
         AppState.FloatingPanelsDismissRequested += OnFloatingPanelsDismissRequested;
         _ = RefreshAsync();
     }
@@ -249,11 +253,18 @@
     {
         StopEngagementMotion();
         AppState.AuthChanged -= OnAuthChanged;
+        AppState.SettingsChanged -= OnSettingsChanged;
         AppState.FloatingPanelsDismissRequested -= OnFloatingPanelsDismissRequested;
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
         base.OnUnmount();
+    }
+
+    private void OnSettingsChanged()
+    {
+        // The danmaku list shows simplified text when the setting is on.
+        if (IsMounted) Invalidate();
     }
 
     private void OnAuthChanged()
@@ -603,6 +614,11 @@
     }
 
     private bool DmNeedsLoad => _dmCid != Cid || (_dm.Count == 0 && !_dmLoading.Value);
+
+    private static string DmText(string text) =>
+        AppState.Settings.Value.Danmaku.AutoSimplify
+            ? BiliAwA.Core.ChineseText.ToSimplified(text)
+            : text;
 
     private async Task LoadDanmakuAsync()
     {

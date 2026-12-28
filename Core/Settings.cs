@@ -18,6 +18,10 @@ public sealed class DanmakuSettings
     public bool Bold { get; set; } = true;
     public int Stroke { get; set; } = 2;
     public bool MergeSame { get; set; } = true;
+    /// <summary>自动把繁体弹幕转换为简体显示（OpenCC 简繁转换）。</summary>
+    public bool AutoSimplify { get; set; }
+    /// <summary>开启后播放视频时自动从弹弹play 搜索并载入第三方弹幕（与原生弹幕去重合并）。</summary>
+    public bool ThirdParty { get; set; }
     public List<string> BlockKeywords { get; set; } = new();
     public List<string> BlockRegex { get; set; } = new();
     public List<string> BlockUsers { get; set; } = new();
@@ -45,6 +49,8 @@ public sealed class DynamicSettings
     public bool BlockCharging { get; set; }
     public List<string> BlockedUps { get; set; } = new();
     public List<string> BlockedKeywords { get; set; } = new();
+    /// <summary>正在浏览动态页面时，检测到关注的 UP 有新动态就自动刷新页面。</summary>
+    public bool AutoRefresh { get; set; }
 }
 
 public sealed class PlayerSettings
@@ -53,6 +59,8 @@ public sealed class PlayerSettings
     public bool AutoPlay { get; set; } = true;
     public int Volume { get; set; } = 70;
     public double Speed { get; set; } = 1;
+    /// <summary>倍速记忆：off（每次用默认倍速）/ all（统一记忆）/ window（窗口内记忆，关闭窗口后重置）。</summary>
+    public string SpeedMemory { get; set; } = "off";
     public bool SkipOpEd { get; set; }
     public bool RememberTime { get; set; } = true;
     public bool RoundedCorners { get; set; } = true;
@@ -186,6 +194,12 @@ public sealed class LiveSettings
     /// or "room" (over the video, the original behaviour). Both keep the inline
     /// card in the scrolling chat list.</summary>
     public string SuperChatDisplay { get; set; } = "top";
+    /// <summary>直播音量记忆：off（每次用默认音量）/ all（统一记忆）/ room（按直播间记忆）。</summary>
+    public string VolumeMemory { get; set; } = "off";
+    /// <summary>统一记忆的直播音量（百分比）；-1 表示还没记录过，使用默认音量。</summary>
+    public int Volume { get; set; } = -1;
+    /// <summary>按直播间记忆的音量：直播间房间号 → 百分比。</summary>
+    public Dictionary<string, int> RoomVolumes { get; set; } = new();
 }
 
 /// <summary>Outer window size (DIPs) of one detached player window.</summary>
@@ -309,6 +323,11 @@ public sealed class SettingsModel
         if (s.Live.Quality <= 0) s.Live.Quality = d.Live.Quality;
         if (s.Live.LastJoinedLotteryId < 0) s.Live.LastJoinedLotteryId = 0;
         if (s.Live.SuperChatDisplay != "room") s.Live.SuperChatDisplay = "top";
+        s.Live.VolumeMemory = s.Live.VolumeMemory is "all" or "room" ? s.Live.VolumeMemory : d.Live.VolumeMemory;
+        s.Live.Volume = Math.Clamp(s.Live.Volume, -1, 100);
+        s.Live.RoomVolumes = (s.Live.RoomVolumes ?? new Dictionary<string, int>())
+            .Where(kv => kv.Key.Length > 0 && kv.Value >= 0 && kv.Value <= 100)
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
         s.DetachedVideo ??= new WindowSizeSettings();
         s.DetachedLive ??= new WindowSizeSettings();
         NormalizeWindowSize(s.DetachedVideo, d.DetachedVideo.Width, d.DetachedVideo.Height);
@@ -331,6 +350,7 @@ public sealed class SettingsModel
         if (s.Player.Volume == 0) s.Player.Volume = d.Player.Volume;
         if (s.Player.Quality == 0) s.Player.Quality = d.Player.Quality;
         if (s.Player.Speed == 0) s.Player.Speed = d.Player.Speed;
+        s.Player.SpeedMemory = s.Player.SpeedMemory is "all" or "window" ? s.Player.SpeedMemory : d.Player.SpeedMemory;
         s.Player.PlayMode = s.Player.PlayMode is "auto" or "pause" ? s.Player.PlayMode : d.Player.PlayMode;
         s.Player.AspectRatio = s.Player.AspectRatio is "4:3" or "16:9" ? s.Player.AspectRatio : d.Player.AspectRatio;
         s.Player.PlayStrategy = s.Player.PlayStrategy is "av1" or "hevc" or "avc" ? s.Player.PlayStrategy : d.Player.PlayStrategy;
