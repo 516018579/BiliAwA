@@ -1,0 +1,557 @@
+<!-- 我的追番 / 追剧：站内还原 space.bilibili.com/.../bangumi 的侧栏 tab、状态筛选、三列横向卡片与分页。 -->
+<div class="flw-page" @ref="_root">
+  <div class="flw-side">
+    <div class="flw-tabs">
+      <AwAUI.UI.Button class="@Cls("btn-el flw-tab", _tab.Value == 1)" title="追番" @onclick="@(() => PickTab(1))">
+        <Icon Document="@Icons.Get("Tv")" Size="16px" />
+        <text>追番</text>
+        @if (_countsReady.Value)
+        {
+          <span class="flw-tab-count">@_bangumiCount.Value</span>
+        }
+      </AwAUI.UI.Button>
+      <AwAUI.UI.Button class="@Cls("btn-el flw-tab", _tab.Value == 2)" title="追剧" @onclick="@(() => PickTab(2))">
+        <Icon Document="@Icons.Get("Clapperboard")" Size="16px" />
+        <text>追剧</text>
+        @if (_countsReady.Value)
+        {
+          <span class="flw-tab-count">@_pgcCount.Value</span>
+        }
+      </AwAUI.UI.Button>
+      <TabGlide />
+    </div>
+  </div>
+  <div class="flw-content">
+    <div class="flw-head">
+      <div class="flw-heading">
+        <text class="flw-heading-title">@TabTitle</text>
+        @if (_countsReady.Value && _total.Value > 0)
+        {
+          <text class="flw-heading-total">共 @_total.Value 部</text>
+        }
+      </div>
+      <div class="seg flw-filter">
+        @foreach (var f in Filters)
+        {
+          var fv = f.Value;
+          <AwAUI.UI.Button class="@Cls("btn-el", _filter.Value == fv)" title="@f.Label" @key="@($"flw-filter-{fv}")" @onclick="@(() => PickFilter(fv))"><text>@f.Label</text></AwAUI.UI.Button>
+        }
+        <TabGlide />
+      </div>
+    </div>
+
+    @if (!AppState.Auth.Value.LoggedIn)
+    {
+      <div class="state flw-state">
+        <Icon Document="@Icons.Get("Heart")" Size="38px" />
+        <text class="t-h3">登录后查看我的追番</text>
+        <text class="t-p">登录后可同步追番、追剧与观看进度。</text>
+        <AwAUI.UI.Button class="btn-el btn primary small" title="扫码登录" @onclick="@(() => AppState.LoginOpen.Value = true)"><text>扫码登录</text></AwAUI.UI.Button>
+      </div>
+    }
+    else if (_loading.Value)
+    {
+      <div class="flw-grid">
+        @for (var i = 0; i < 6; i++)
+        {
+          <div class="flw-card flw-skel-card" @key="@($"flw-skel-{i}")">
+            <div class="sk flw-skel-cover"></div>
+            <div class="flw-details">
+              <div class="sk flw-skel-line title"></div>
+              <div class="sk flw-skel-line"></div>
+              <div class="sk flw-skel-line short"></div>
+              <div class="sk flw-skel-line tiny"></div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+    else if (_error.Value.Length > 0)
+    {
+      <div class="state flw-state">
+        <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
+        <text class="t-h3">拉取失败</text>
+        <text class="t-p">@_error.Value</text>
+        <AwAUI.UI.Button class="btn-el btn small" title="重试" @onclick="LoadInitial"><text>重试</text></AwAUI.UI.Button>
+      </div>
+    }
+    else if (_items.Value.Count == 0)
+    {
+      <div class="state flw-state">
+        <Icon Document="@Icons.Get("Smile")" Size="38px" />
+        <text class="t-h3">@EmptyText</text>
+        <text class="t-p">去番剧或影视页面发现更多内容吧。</text>
+      </div>
+    }
+    else
+    {
+      <div class="flw-grid">
+        @foreach (var item0 in _items.Value)
+        {
+          var it = item0;
+          var lines = DescLines(it);
+          <div class="flw-card" @key="@($"flw-card-{it.SeasonId}")" title="@it.Title" @onclick="@(() => Open(it))">
+            <div class="flw-cover">
+              <img src="@Fmt.Img(it.Cover, 360)" alt="" title="@it.Title" />
+              @if (it.BadgeImage.Length > 0)
+              {
+                <div class="flw-badge flw-badge-img-wrap">
+                  <img class="flw-badge-img" src="@Fmt.Img(it.BadgeImage, 160)" alt="@it.BadgeText" title="@it.BadgeText" />
+                </div>
+              }
+              else if (it.BadgeText.Length > 0)
+              {
+                <div class="flw-badge flw-badge-text" style="@BadgeStyle(it)" title="@it.BadgeText"><text>@it.BadgeText</text></div>
+              }
+            </div>
+            <div class="flw-details">
+              <div class="flw-title" title="@it.Title">@it.Title</div>
+              @if (it.Summary.Length > 0)
+              {
+                <div class="flw-summary" title="@it.Summary">@it.Summary</div>
+              }
+              @if (lines.Count > 0)
+              {
+                <div class="flw-desc">
+                  @foreach (var line0 in lines)
+                  {
+                    var line = line0;
+                    <div class="flw-desc-line" title="@line">@line</div>
+                  }
+                </div>
+              }
+              @if (it.BothFollow)
+              {
+                <span class="flw-tag">我和TA都在追</span>
+              }
+            </div>
+            <AwAUI.UI.Button class="btn-el flw-more" title="更多操作" aria-label="更多操作" @onclick="@((PointerEvent e) => { e.StopPropagation(); ToggleMenu(it.SeasonId); })">
+              <Icon Document="@Icons.Get("MoreVertical")" Size="16px" />
+            </AwAUI.UI.Button>
+            @if (_menuId.Value == it.SeasonId)
+            {
+              <div style="position:fixed;top:0;right:0;bottom:0;left:0;z-index:29" @onclick="CloseMenu"></div>
+              <div class="tile-menu flw-menu" @onclick="@((PointerEvent e) => e.StopPropagation())">
+                @if (it.FollowStatus != 1)
+                {
+                  <AwAUI.UI.Button class="btn-el" title="标记为想看" disabled="@_busy.Value" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = ChangeStatusAsync(it, 1); })">
+                    <Icon Document="@Icons.Get("Eye")" Size="15px" />
+                    <text>标记为想看</text>
+                  </AwAUI.UI.Button>
+                }
+                @if (it.FollowStatus != 2)
+                {
+                  <AwAUI.UI.Button class="btn-el" title="标记为在看" disabled="@_busy.Value" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = ChangeStatusAsync(it, 2); })">
+                    <Icon Document="@Icons.Get("Play")" Size="15px" />
+                    <text>标记为在看</text>
+                  </AwAUI.UI.Button>
+                }
+                @if (it.FollowStatus != 3)
+                {
+                  <AwAUI.UI.Button class="btn-el" title="标记为看过" disabled="@_busy.Value" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = ChangeStatusAsync(it, 3); })">
+                    <Icon Document="@Icons.Get("Check")" Size="15px" />
+                    <text>标记为看过</text>
+                  </AwAUI.UI.Button>
+                }
+                <div class="flw-menu-sep"></div>
+                <AwAUI.UI.Button class="btn-el flw-menu-danger" title="@CancelLabel" disabled="@_busy.Value" @onclick="@((PointerEvent e) => { e.StopPropagation(); _ = UnfollowAsync(it); })">
+                  <Icon Document="@Icons.Get("Heart")" Size="15px" />
+                  <text>@CancelLabel</text>
+                </AwAUI.UI.Button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      @if (PageCount > 1)
+      {
+        var nums = PageNumbers();
+        <div class="flw-pager">
+          <AwAUI.UI.Button class="btn-el flw-page-btn" title="上一页" aria-label="上一页" disabled="@(_page.Value <= 1)" @onclick="@(() => GoPage(_page.Value - 1))">
+            <Icon Document="@Icons.Get("ChevronLeft")" Size="16px" />
+          </AwAUI.UI.Button>
+          @for (var i = 0; i < nums.Count; i++)
+          {
+            var pn = nums[i];
+            var pi = i;
+            if (pn <= 0)
+            {
+              <span class="flw-page-gap" @key="@($"flw-gap-{pi}")">…</span>
+            }
+            else
+            {
+              <AwAUI.UI.Button class="@Cls("btn-el flw-page-btn", _page.Value == pn)" title="第 @pn 页" @key="@($"flw-pg-{pi}-{pn}")" @onclick="@(() => GoPage(pn))"><text>@pn</text></AwAUI.UI.Button>
+            }
+          }
+          <AwAUI.UI.Button class="btn-el flw-page-btn" title="下一页" aria-label="下一页" disabled="@(_page.Value >= PageCount)" @onclick="@(() => GoPage(_page.Value + 1))">
+            <Icon Document="@Icons.Get("ChevronRight")" Size="16px" />
+          </AwAUI.UI.Button>
+        </div>
+      }
+    }
+  </div>
+</div>
+
+@code {
+    private const int PageSize = 24;
+    private const int FollowColumns = 3;
+
+    private static readonly (int Value, string Label)[] Filters =
+    {
+        (0, "全部"), (1, "想看"), (2, "在看"), (3, "看过"),
+    };
+
+    private readonly State<int> _tab = new(1);
+    private readonly State<int> _filter = new(0);
+    private readonly State<int> _page = new(1);
+    private readonly State<int> _total = new(0);
+    private readonly State<int> _bangumiCount = new(0);
+    private readonly State<int> _pgcCount = new(0);
+    private readonly State<bool> _countsReady = new(false);
+    private readonly State<bool> _loading = new(true);
+    private readonly State<string> _error = new("");
+    private readonly State<List<PgcFollowItem>> _items = new(new List<PgcFollowItem>());
+    private readonly State<long> _menuId = new(0);
+    private readonly State<bool> _busy = new(false);
+    private readonly Ref<Element> _root = new();
+    private int _loadGen;
+
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+
+    private string TabTitle => _tab.Value == 1 ? "追番" : "追剧";
+    private string CancelLabel => _tab.Value == 1 ? "取消追番" : "取消追剧";
+    private int PageCount => Math.Max(1, (_total.Value + PageSize - 1) / PageSize);
+
+    private string EmptyText
+    {
+        get
+        {
+            var kind = _tab.Value == 1 ? "番" : "剧";
+            return _filter.Value switch
+            {
+                1 => $"没有任何想看的{kind}呢 ((+_+))",
+                2 => $"没有任何一部{kind}正在看呢 Σ( ° △ °|||)︴",
+                3 => $"还没有看完过一部{kind} (:з」∠)",
+                _ => $"还没有追任何一部{kind}呢 (；′⌒`)",
+            };
+        }
+    }
+
+    private static string Cls(string baseCls, bool on) => on ? baseCls + " on" : baseCls;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        AppState.AuthChanged += OnAuthChanged;
+        LoadInitial();
+    }
+
+    protected override void OnUnmount()
+    {
+        AppState.AuthChanged -= OnAuthChanged;
+        _loadGen++;
+        base.OnUnmount();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!IsMounted) return;
+        _tab.Value = 1;
+        _filter.Value = 0;
+        _page.Value = 1;
+        _menuId.Value = 0;
+        _countsReady.Value = false;
+        LoadInitial();
+    }
+
+    private void LoadInitial()
+    {
+        if (!AppState.Auth.Value.LoggedIn)
+        {
+            _loadGen++;
+            _loading.Value = false;
+            _error.Value = "";
+            _items.Value = new List<PgcFollowItem>();
+            _total.Value = 0;
+            _bangumiCount.Value = 0;
+            _pgcCount.Value = 0;
+            _countsReady.Value = false;
+            return;
+        }
+        _ = InitializeAsync();
+    }
+
+    private async Task InitializeAsync()
+    {
+        var gen = ++_loadGen;
+        var tab = _tab.Value;
+        var filter = _filter.Value;
+        var page = Math.Max(1, _page.Value);
+        _loading.Value = true;
+        _error.Value = "";
+        _menuId.Value = 0;
+        _items.Value = new List<PgcFollowItem>();
+        _loading.Value = true;
+        try
+        {
+            var c1 = CountAsync(1);
+            var c2 = CountAsync(2);
+            var pageTask = AppServices.Bili.FollowedPgcDetail(tab, filter, page, PageSize);
+            await Task.WhenAll(c1, c2, pageTask);
+            if (gen != _loadGen || !IsMounted) return;
+            var res = pageTask.Result;
+            _items.Value = res.Items;
+            _total.Value = res.Total;
+            if (c1.Result >= 0) _bangumiCount.Value = c1.Result;
+            if (c2.Result >= 0) _pgcCount.Value = c2.Result;
+            if (filter == 0)
+            {
+                if (tab == 1 && c1.Result >= 0) _bangumiCount.Value = res.Total;
+                if (tab == 2 && c2.Result >= 0) _pgcCount.Value = res.Total;
+            }
+            _countsReady.Value = true;
+        }
+        catch (Exception ex)
+        {
+            if (gen != _loadGen || !IsMounted) return;
+            _error.Value = ex.Message.Length > 0 ? ex.Message : "加载失败，请稍后重试";
+        }
+        finally
+        {
+            if (gen == _loadGen && IsMounted) _loading.Value = false;
+        }
+    }
+
+    private async Task<int> CountAsync(int type)
+    {
+        try
+        {
+            var res = await AppServices.Bili.FollowedPgcDetail(type, 0, 1, 1);
+            return res.Total;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    private void PickTab(int type)
+    {
+        if (_tab.Value == type) return;
+        _tab.Value = type;
+        _filter.Value = 0;
+        _page.Value = 1;
+        _ = LoadPageAsync();
+        ScrollTop();
+    }
+
+    private void PickFilter(int filter)
+    {
+        if (_filter.Value == filter) return;
+        _filter.Value = filter;
+        _page.Value = 1;
+        _ = LoadPageAsync();
+        ScrollTop();
+    }
+
+    private void GoPage(int page)
+    {
+        if (page < 1 || page > PageCount || page == _page.Value) return;
+        _page.Value = page;
+        _ = LoadPageAsync();
+        ScrollTop();
+    }
+
+    private async Task LoadPageAsync()
+    {
+        var gen = ++_loadGen;
+        var tab = _tab.Value;
+        var filter = _filter.Value;
+        var page = Math.Max(1, _page.Value);
+        _loading.Value = true;
+        _error.Value = "";
+        _menuId.Value = 0;
+        _items.Value = new List<PgcFollowItem>();
+        try
+        {
+            var res = await AppServices.Bili.FollowedPgcDetail(tab, filter, page, PageSize);
+            if (gen != _loadGen || !IsMounted) return;
+            _items.Value = res.Items;
+            _total.Value = res.Total;
+            if (filter == 0)
+            {
+                if (tab == 1) _bangumiCount.Value = res.Total;
+                else _pgcCount.Value = res.Total;
+            }
+            _countsReady.Value = true;
+        }
+        catch (Exception ex)
+        {
+            if (gen != _loadGen || !IsMounted) return;
+            _error.Value = ex.Message.Length > 0 ? ex.Message : "加载失败，请稍后重试";
+        }
+        finally
+        {
+            if (gen == _loadGen && IsMounted) _loading.Value = false;
+        }
+    }
+
+    private void ToggleMenu(long id)
+    {
+        _menuId.Value = _menuId.Value == id ? 0 : id;
+    }
+
+    private void CloseMenu() => _menuId.Value = 0;
+
+    private void Open(PgcFollowItem it)
+    {
+        if (LiveLinks.SwallowTrailingClick()) return;
+        if (it.SeasonId <= 0) return;
+        Ctx.Route.Navigate($"/video/ss{it.SeasonId}");
+    }
+
+    private async Task ChangeStatusAsync(PgcFollowItem it, int status)
+    {
+        if (_busy.Value) return;
+        _menuId.Value = 0;
+        _busy.Value = true;
+        try
+        {
+            await AppServices.Bili.SetPgcFollowStatus(it.SeasonId, status);
+            if (!IsMounted) return;
+            AppState.Toast(status == 1 ? "已标记为想看" : status == 2 ? "已标记为在看" : "已标记为看过");
+            var filter = _filter.Value;
+            if (filter != 0 && filter != status)
+            {
+                var list = new List<PgcFollowItem>(_items.Value);
+                list.RemoveAll(x => x.SeasonId == it.SeasonId);
+                _items.Value = list;
+                _total.Value = Math.Max(0, _total.Value - 1);
+                if (list.Count == 0 && _page.Value > 1)
+                {
+                    _page.Value = Math.Max(1, _page.Value - 1);
+                    await LoadPageAsync();
+                }
+            }
+            else
+            {
+                var list = new List<PgcFollowItem>(_items.Value);
+                var idx = list.FindIndex(x => x.SeasonId == it.SeasonId);
+                if (idx >= 0)
+                {
+                    list[idx] = WithStatus(list[idx], status);
+                    _items.Value = list;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) AppState.Toast(ex.Message.Length > 0 ? ex.Message : "更新追番状态失败");
+        }
+        finally
+        {
+            if (IsMounted) _busy.Value = false;
+        }
+    }
+
+    private async Task UnfollowAsync(PgcFollowItem it)
+    {
+        if (_busy.Value) return;
+        _menuId.Value = 0;
+        _busy.Value = true;
+        try
+        {
+            await AppServices.Bili.UnfollowPgcByType(it.SeasonId, it.SeasonType);
+            if (!IsMounted) return;
+            AppState.Toast(_tab.Value == 1 ? "已取消追番" : "已取消追剧");
+            var list = new List<PgcFollowItem>(_items.Value);
+            list.RemoveAll(x => x.SeasonId == it.SeasonId);
+            _items.Value = list;
+            _total.Value = Math.Max(0, _total.Value - 1);
+            if (_tab.Value == 1) _bangumiCount.Value = Math.Max(0, _bangumiCount.Value - 1);
+            else _pgcCount.Value = Math.Max(0, _pgcCount.Value - 1);
+            if (list.Count == 0 && _page.Value > 1)
+            {
+                _page.Value = Math.Max(1, _page.Value - 1);
+                await LoadPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) AppState.Toast(ex.Message.Length > 0 ? ex.Message : "取消追番失败");
+        }
+        finally
+        {
+            if (IsMounted) _busy.Value = false;
+        }
+    }
+
+    private static PgcFollowItem WithStatus(PgcFollowItem x, int status) => new()
+    {
+        SeasonId = x.SeasonId,
+        SeasonType = x.SeasonType,
+        FollowStatus = status,
+        Title = x.Title,
+        Summary = x.Summary,
+        Cover = x.Cover,
+        SeasonTypeName = x.SeasonTypeName,
+        Area = x.Area,
+        NewEpShow = x.NewEpShow,
+        Progress = x.Progress,
+        BadgeText = x.BadgeText,
+        BadgeImage = x.BadgeImage,
+        BadgeColor = x.BadgeColor,
+        BothFollow = x.BothFollow,
+    };
+
+    private static List<string> DescLines(PgcFollowItem it)
+    {
+        var lines = new List<string>();
+        var meta = it.SeasonTypeName;
+        if (it.Area.Length > 0) meta = meta.Length > 0 ? meta + " · " + it.Area : it.Area;
+        if (meta.Length > 0) lines.Add(meta);
+        if (it.NewEpShow.Length > 0) lines.Add(it.NewEpShow);
+        if (it.Progress.Length > 0) lines.Add(it.Progress);
+        return lines;
+    }
+
+    private static string BadgeStyle(PgcFollowItem it)
+    {
+        var color = it.BadgeColor;
+        return color.StartsWith("#", StringComparison.Ordinal) || color.StartsWith("rgb", StringComparison.OrdinalIgnoreCase)
+            ? $"background:{color};"
+            : "";
+    }
+
+    private List<int> PageNumbers()
+    {
+        var count = PageCount;
+        var cur = Math.Clamp(_page.Value, 1, count);
+        var list = new List<int>();
+        if (count <= 7)
+        {
+            for (var i = 1; i <= count; i++) list.Add(i);
+            return list;
+        }
+        list.Add(1);
+        var start = Math.Max(2, cur - 1);
+        var end = Math.Min(count - 1, cur + 1);
+        if (start > 2) list.Add(0);
+        for (var i = start; i <= end; i++) list.Add(i);
+        if (end < count - 1) list.Add(0);
+        list.Add(count);
+        return list;
+    }
+
+    private void ScrollTop()
+    {
+        for (var el = _root.Current; el is not null; el = el.Parent)
+        {
+            if (el.ScrollController is not { } ctl) continue;
+            ScrollMotion.Cancel();
+            ctl.JumpTo(0, 0);
+            return;
+        }
+    }
+}

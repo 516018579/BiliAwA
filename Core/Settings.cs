@@ -59,6 +59,8 @@ public sealed class PlayerSettings
     public bool AutoPlay { get; set; } = true;
     public int Volume { get; set; } = 70;
     public double Speed { get; set; } = 1;
+    /// <summary>音量记忆：off（每次用默认音量）/ all（统一记忆）/ window（窗口内记忆，关闭窗口后重置）。</summary>
+    public string VolumeMemory { get; set; } = "off";
     /// <summary>倍速记忆：off（每次用默认倍速）/ all（统一记忆）/ window（窗口内记忆，关闭窗口后重置）。</summary>
     public string SpeedMemory { get; set; } = "off";
     public bool SkipOpEd { get; set; }
@@ -218,6 +220,16 @@ public sealed class MainWindowSettings
     public double? Y { get; set; }
 }
 
+/// <summary>Application network proxy. The scope decides which hosts are routed
+/// through the explicit proxy; an empty URL leaves the OS proxy in use.</summary>
+public sealed class NetworkSettings
+{
+    /// <summary>Proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.</summary>
+    public string ProxyUrl { get; set; } = "";
+    /// <summary>off、bahamut (default, only gamer/bahamut hosts) or all.</summary>
+    public string ProxyMode { get; set; } = NetworkProxy.ModeBahamut;
+}
+
 /// <summary>Persisted configuration. JSON keys match BiliGo's settings.json exactly.</summary>
 public sealed class SettingsModel
 {
@@ -254,6 +266,7 @@ public sealed class SettingsModel
     public SubtitleSettings Subtitle { get; set; } = new();
     public AssistSettings Assist { get; set; } = new();
     public CdnSettings Cdn { get; set; } = new();
+    public NetworkSettings Network { get; set; } = new();
     public MessagesSettings Messages { get; set; } = new();
     public WebViewCacheSettings WebViewCache { get; set; } = new();
     public LiveSettings Live { get; set; } = new();
@@ -317,6 +330,12 @@ public sealed class SettingsModel
         if (!s.Assist.SponsorBlock) s.Assist.SponsorCategories.Clear();
         s.Assist.SponsorBlock = true;
         s.Cdn ??= new CdnSettings();
+        s.Network ??= new NetworkSettings();
+        s.Network.ProxyUrl = (s.Network.ProxyUrl ?? "").Trim();
+        if (s.Network.ProxyUrl.Length > 0 && NetworkProxy.TryNormalizeProxyUrl(s.Network.ProxyUrl, out var normalizedProxy, out _))
+            s.Network.ProxyUrl = normalizedProxy;
+        if (s.Network.ProxyMode is not (NetworkProxy.ModeOff or NetworkProxy.ModeBahamut or NetworkProxy.ModeAll))
+            s.Network.ProxyMode = d.Network.ProxyMode;
         s.Messages ??= new MessagesSettings();
         s.WebViewCache ??= new WebViewCacheSettings();
         s.Live ??= new LiveSettings();
@@ -347,9 +366,10 @@ public sealed class SettingsModel
             : d.WebViewCache.MaxSizeMB;
         if (s.Danmaku.FontSize == 0) s.Danmaku = new DanmakuSettings();
         if (s.LiveDanmaku.FontSize == 0) s.LiveDanmaku = new DanmakuSettings { FontSize = 18, Area = 100, Density = 90 };
-        if (s.Player.Volume == 0) s.Player.Volume = d.Player.Volume;
+        s.Player.Volume = Math.Clamp(s.Player.Volume, 0, 100);
         if (s.Player.Quality == 0) s.Player.Quality = d.Player.Quality;
         if (s.Player.Speed == 0) s.Player.Speed = d.Player.Speed;
+        s.Player.VolumeMemory = s.Player.VolumeMemory is "all" or "window" ? s.Player.VolumeMemory : d.Player.VolumeMemory;
         s.Player.SpeedMemory = s.Player.SpeedMemory is "all" or "window" ? s.Player.SpeedMemory : d.Player.SpeedMemory;
         s.Player.PlayMode = s.Player.PlayMode is "auto" or "pause" ? s.Player.PlayMode : d.Player.PlayMode;
         s.Player.AspectRatio = s.Player.AspectRatio is "4:3" or "16:9" ? s.Player.AspectRatio : d.Player.AspectRatio;

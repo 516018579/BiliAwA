@@ -821,7 +821,7 @@
         {
             if (Ctx.Route.IsPopup) return false;
             var route = Ctx.Route.Current.Value;
-            return route.Name is "video" or "space" or "cinema" or "anime"
+            return route.Name is "video" or "space" or "cinema" or "anime" or "follows"
                 || (route.Name == "live" && route.Part(1) is not null);
         }
     }

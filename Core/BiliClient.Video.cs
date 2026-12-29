@@ -846,6 +846,47 @@ public partial class BiliClient
         public Danmaku Value = new();
     }
 
+    /// <summary>Resolves the part cid of a video page without loading tags or other detail extras.</summary>
+    public async Task<(long Cid, string Bvid, string Title, int Page, int PageCount)> DanmakuTargetAsync(
+        string bvid, long aid, int page, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string>();
+        if (!string.IsNullOrWhiteSpace(bvid)) query["bvid"] = bvid.Trim();
+        else if (aid > 0) query["aid"] = aid.ToString();
+        else throw new BiliException(-400, "视频标识无效");
+
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/view", query,
+            RefererMain, ct).ConfigureAwait(false);
+        var pages = data.Arr("pages");
+        var pageCount = pages.Count;
+        var wanted = page > 0 ? page : 1;
+        long cid = 0;
+        if (pageCount > 0)
+        {
+            if (wanted > pageCount)
+                throw new BiliException(0, "该视频只有 " + pageCount + " P");
+            foreach (var el in pages)
+            {
+                if (el.Int("page") != wanted) continue;
+                cid = el.Long("cid");
+                break;
+            }
+            if (cid <= 0) throw new BiliException(0, "未找到第 " + wanted + " P");
+        }
+        else if (wanted == 1)
+        {
+            cid = data.Long("cid");
+        }
+        else
+        {
+            throw new BiliException(0, "该视频只有 1 P");
+        }
+
+        var resolvedBvid = data.Str("bvid");
+        if (resolvedBvid.Length == 0) resolvedBvid = bvid.Trim();
+        return (cid, resolvedBvid, data.Str("title"), wanted, pageCount);
+    }
+
     public async Task<List<Danmaku>> DanmakuAsync(long cid, CancellationToken ct = default)
     {
         var referer = "https://www.bilibili.com/video/av" + cid;

@@ -11590,6 +11590,10 @@ div.confirm-delete .btn.danger:hover {
 .theme-light .ve-dm-panel { background: #ffffff; border-color: var(--line-strong); box-shadow: 0 28px 80px rgba(20, 24, 40, .24), 0 4px 14px rgba(20, 24, 40, .12); }
 .ve-dm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; flex: none; padding: 0 4px 12px 0; border-bottom: 1px solid var(--line); }
 .ve-dm-head-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1; text-align: left; }
+.ve-dm-head-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.ve-dm-srcbtn { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--text-2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ve-dm-srcbtn:hover { color: var(--accent); background: var(--accent-a12); }
+.ve-dm-srcbtn svg { display: block; width: 12px; height: 12px; flex: none; }
 .ve-dm-title { color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: -.15px; }
 .ve-dm-sub { color: var(--text-3); font-size: 11.5px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .ve-dm-close { flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); background: transparent; cursor: pointer; }
@@ -11604,6 +11608,38 @@ div.confirm-delete .btn.danger:hover {
 .ve-dm-src-tag svg { display: block; width: 11px; height: 11px; }
 .ve-dm-src-name { flex: 1; min-width: 0; color: var(--text-2); font-size: 11.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ve-dm-src-fail { flex: 1; min-width: 0; color: var(--text-3); font-size: 11.5px; line-height: 1.4; }
+.ve-dm-src-fail-line { flex: none; padding: 6px 2px 0 0; }
+/* Manual URL danmaku sources: each source owns its own timeline offset. */
+.ve-dm-url { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 2px 0 0; }
+.ve-dm-urlbox { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 5px 0 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(128, 128, 144, .08); color: var(--text-3); }
+.ve-dm-urlbox:focus-within { border-color: var(--accent-glow); }
+.ve-dm-url-input { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: transparent; color: var(--text); font-size: 12px; }
+.ve-dm-url-input::placeholder { color: var(--text-3); }
+.ve-dm-urlclear { flex: none; width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); background: var(--panel-3); cursor: pointer; }
+.ve-dm-urlclear:hover { color: var(--text); }
+.ve-dm-url .ve-spin { width: 12px; height: 12px; border-width: 1.6px; }
+.ve-dm-sources { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 182px; overflow-y: auto; overscroll-behavior: contain; padding: 8px 2px 0 0; scrollbar-width: none; scrollbar-color: transparent transparent; }
+.ve-dm-panel.sources .ve-dm-sources { flex: 1; max-height: none; min-height: 120px; }
+.ve-dm-source { flex: none; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(128, 128, 144, .08); }
+.ve-dm-source-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ve-dm-src-tag.native { background: rgba(128, 128, 144, .18); color: var(--text-2); }
+.ve-dm-src-tag.url { background: var(--accent-a12); color: var(--accent); }
+.ve-dm-src-count { flex: none; color: var(--text-3); font-size: 10.5px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ve-dm-src-del { flex: none; width: 18px; height: 18px; padding: 0; border: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); background: transparent; cursor: pointer; }
+.ve-dm-src-del:hover { color: var(--text); background: rgba(128, 128, 144, .16); }
+.ve-dm-src-del svg { display: block; width: 11px; height: 11px; }
+.ve-dm-timeline { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ve-dm-tl-label { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--text-3); font-size: 11px; line-height: 1; }
+.ve-dm-tl-label svg { display: block; width: 11px; height: 11px; }
+.ve-dm-tl-btn { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); background: transparent; font-size: 14px; line-height: 1; cursor: pointer; }
+.ve-dm-tl-btn:hover { color: var(--accent); border-color: var(--accent-a26); background: var(--accent-a12); }
+.ve-dm-tl-input { flex: none; width: 54px; height: 22px; box-sizing: border-box; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: rgba(0, 0, 0, .16); color: var(--text); font-size: 11.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.ve-dm-tl-input:focus { border-color: var(--accent-glow); }
+.theme-light .ve-dm-tl-input { background: rgba(0, 0, 0, .035); }
+.ve-dm-tl-unit { flex: none; color: var(--text-3); font-size: 11px; line-height: 1; }
+.ve-dm-tl-reset { flex: none; margin-left: auto; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); background: transparent; cursor: pointer; }
+.ve-dm-tl-reset:hover { color: var(--accent); background: var(--accent-a12); }
+.ve-dm-tl-reset svg { display: block; width: 11px; height: 11px; }
 /* Manual 弹弹play search view inside the danmaku flyout: one compact search row, then a
    scrollable list of anime hits or the picked anime's episodes. */
 .ve-dm-shead { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 10px 2px 0 0; }
@@ -12770,3 +12806,60 @@ div.fav-picker .fav-picker-target {
 .an-skel-feature { flex: 1 1 0; min-width: 0; height: 340px; border-radius: var(--radius-lg); }
 .an-skel-hot-item { display: flex; align-items: center; gap: 9px; height: 76px; padding: 5px; min-width: 0; }
 .an-skel-hot-thumb { flex: 0 0 104px; height: 62px; border-radius: 8px; }
+
+/* ---------- my followed bangumi / cinema (我的追番) ---------- */
+.flw-page { display: flex; align-items: flex-start; gap: 24px; padding-top: 6px; }
+.flw-side { flex: 0 0 150px; position: sticky; top: 0; }
+.flw-tabs { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.flw-tab { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--text-2); text-align: left; transition: color 0.18s var(--ease); }
+.flw-tab:hover { color: var(--text); }
+.flw-tab.on { color: var(--accent); font-weight: 650; }
+.flw-tab-count { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+.flw-tabs > .tab-glide { border-radius: 10px; background: var(--accent-soft); box-shadow: none; }
+.flw-tabs:has(> .tab-glide) > .btn-el.on { background: transparent; box-shadow: none; }
+.flw-content { flex: 1 1 0; min-width: 0; }
+.flw-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.flw-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.flw-heading-title { font-size: 24px; font-weight: 600; line-height: 34px; color: var(--text); }
+.flw-heading-total { font-size: 13px; color: var(--text-3); }
+.flw-filter { flex: none; }
+.flw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 20px; align-items: start; }
+.flw-card { position: relative; display: flex; align-items: flex-start; min-width: 0; padding: 8px; margin: -8px; border-radius: 12px; cursor: pointer; transition: background 0.18s var(--ease); }
+.flw-card:hover { background: var(--panel-2); }
+.flw-cover { position: relative; flex: 0 0 154px; width: 154px; height: 205px; border-radius: 8px; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 6px 16px rgba(0, 0, 0, 0.24); }
+.flw-cover > img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s var(--ease); }
+.flw-card:hover .flw-cover > img { transform: scale(1.04); }
+.flw-badge { position: absolute; top: 10px; right: 0; height: 22px; display: inline-flex; align-items: center; overflow: hidden; z-index: 2; }
+.flw-badge-img-wrap { border-radius: 6px 0 0 6px; }
+.flw-badge-img { height: 22px; width: auto; display: block; }
+.flw-badge-text { padding: 0 8px; border-radius: 6px 0 0 6px; background: linear-gradient(135deg, #fb7299, #f0548a); color: #fff; font-size: 11.5px; font-weight: 650; line-height: 22px; white-space: nowrap; }
+.flw-badge-text > text { display: block; line-height: 22px; }
+.flw-details { flex: 1 1 0; min-width: 0; margin-left: 12px; padding-right: 22px; }
+.flw-title { font-size: 16px; font-weight: 550; line-height: 22px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flw-summary { margin: 10px 0; font-size: 14px; line-height: 20px; color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; word-break: break-word; }
+.flw-desc { display: flex; flex-direction: column; gap: 4px; }
+.flw-desc-line { font-size: 14px; line-height: 20px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flw-tag { display: inline-flex; align-items: center; height: 20px; margin-top: 8px; padding: 0 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 600; }
+.flw-more { position: absolute; top: 2px; right: 0; z-index: 2; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--text-3); }
+.flw-more:hover { background: var(--panel); color: var(--text); }
+.flw-menu { right: 0; top: 32px; z-index: 30; min-width: 152px; }
+.flw-menu-sep { height: 1px; margin: 3px 4px; background: var(--line); }
+.flw-menu-danger { color: #f07178 !important; }
+.flw-menu-danger:hover { background: rgba(240, 113, 120, 0.12) !important; color: #f07178 !important; }
+.flw-menu .btn-el:disabled, .flw-more:disabled { opacity: 0.45; pointer-events: none; }
+.flw-pager { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 44px 0 12px; flex-wrap: wrap; }
+.flw-page-btn { position: relative; min-width: 34px; height: 34px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-2); background: var(--panel); border: 1px solid var(--line); transition: color 0.18s var(--ease), background 0.18s var(--ease), border-color 0.18s var(--ease); }
+.flw-page-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.flw-page-btn.on { color: var(--accent-ink); background: var(--accent-fill); border-color: transparent; box-shadow: 0 2px 8px var(--accent-glow); }
+.flw-page-btn:disabled { opacity: 0.38; }
+.flw-page-gap { min-width: 22px; text-align: center; color: var(--text-3); font-size: 14px; }
+.flw-state { margin: 60px 0 30px; }
+.flw-skel-card { pointer-events: none; cursor: default; }
+.flw-skel-card:hover { background: transparent; }
+.flw-skel-cover { flex: 0 0 154px; width: 154px; height: 205px; border-radius: 8px; }
+.flw-skel-line { height: 16px; margin-top: 12px; border-radius: 6px; width: 86%; }
+.flw-skel-line.title { height: 22px; margin-top: 4px; width: 64%; }
+.flw-skel-line.short { width: 52%; }
+.flw-skel-line.tiny { width: 36%; }
+@media (max-width: 1250px) { .flw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .flw-grid { grid-template-columns: minmax(0, 1fr); } .flw-page { flex-direction: column; } .flw-side { position: static; width: 100%; flex: none; } .flw-tabs { flex-direction: row; } }

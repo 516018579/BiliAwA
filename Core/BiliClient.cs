@@ -61,6 +61,8 @@ public partial class BiliClient : IDisposable
         _jarPath = Path.Combine(dir, "cookies.json");
         var handler = new HttpClientHandler
         {
+            UseProxy = true,
+            Proxy = NetworkProxy.Shared,
             UseCookies = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         };
@@ -1075,6 +1077,97 @@ public partial class BiliClient : IDisposable
             return date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + suffix;
         }
         return text;
+    }
+
+    /// <summary>
+    /// Followed PGC seasons with the rich fields used by the web "我的追番" page.
+    /// type: 1 = 番剧, 2 = 追剧; followStatus: 0 = 全部, 1 = 想看, 2 = 在看, 3 = 看过.
+    /// </summary>
+    public async Task<PgcFollowPage> FollowedPgcDetailAsync(int type, int followStatus, int page, int pageSize = 24,
+        CancellationToken ct = default)
+    {
+        var mid = CookieValue("DedeUserID");
+        if (mid.Length == 0) return new PgcFollowPage();
+        var pageSafe = Math.Max(1, page);
+        var sizeSafe = Math.Clamp(pageSize, 1, 48);
+        var data = await GetAsync("https://api.bilibili.com/x/space/bangumi/follow/list",
+            new Dictionary<string, string>
+            {
+                ["vmid"] = mid,
+                ["type"] = type == 2 ? "2" : "1",
+                ["pn"] = pageSafe.ToString(),
+                ["ps"] = sizeSafe.ToString(),
+                ["playform"] = "web",
+                ["follow_status"] = Math.Clamp(followStatus, 0, 3).ToString(),
+            }, "https://space.bilibili.com/", ct).ConfigureAwait(false);
+
+        var result = new PgcFollowPage { Total = (int)Math.Max(0, data.Long("total")) };
+        foreach (var it in data.Arr("list"))
+        {
+            var e = (JsonElement?)it;
+            if (e is null) continue;
+            var badge = e.Prop("badge_info");
+            var areas = e.Arr("areas");
+            var area = areas.Count > 0 ? ((JsonElement?)areas[0]).Str("name") : "";
+            var item = new PgcFollowItem
+            {
+                SeasonId = e.Long("season_id"),
+                SeasonType = e.Long("season_type"),
+                FollowStatus = e.Int("follow_status"),
+                Title = e.Str("title").Trim(),
+                Summary = e.Str("summary").Trim(),
+                Cover = J.AbsUrl(e.Str("cover")),
+                SeasonTypeName = e.Str("season_type_name").Trim(),
+                Area = area.Trim(),
+                NewEpShow = e.Prop("new_ep").Str("index_show").Trim(),
+                Progress = e.Str("progress").Trim(),
+                BadgeText = badge.Str("text").Trim(),
+                BadgeImage = J.AbsUrl(badge.Str("img")),
+                BadgeColor = badge.Str("bg_color").Trim(),
+                BothFollow = e.Bool("both_follow"),
+            };
+            if (item.Title.Length == 0) item.Title = e.Str("translated_title").Trim();
+            if (item.SeasonId > 0) result.Items.Add(item);
+        }
+        return result;
+    }
+
+    /// <summary>Sets the follow/watch status of a PGC season (1 想看, 2 在看, 3 看过).</summary>
+    public async Task SetPgcFollowStatusAsync(long seasonId, int status, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (seasonId <= 0) throw new BiliException(-400, "番剧标识无效");
+        if (status is < 1 or > 3) throw new BiliException(-400, "追番状态无效");
+        var data = await PostFormAsync("https://api.bilibili.com/pgc/web/follow/status/update",
+            new Dictionary<string, string>
+            {
+                ["season_id"] = seasonId.ToString(),
+                ["status"] = status.ToString(),
+                ["csrf"] = csrf,
+            }, RefererMain, ct).ConfigureAwait(false);
+        if (data.ValueKind is JsonValueKind.False ||
+            (data.ValueKind is JsonValueKind.Number && data.TryGetInt64(out var n) && n <= 0))
+            throw new BiliException(0, "更新追番状态失败，请稍后重试");
+    }
+
+    /// <summary>Unfollows a followed season, sending the season_type the web page sends.</summary>
+    public async Task UnfollowPgcByTypeAsync(long seasonId, long seasonType, CancellationToken ct = default)
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        if (seasonId <= 0) throw new BiliException(-400, "番剧标识无效");
+        var form = new Dictionary<string, string>
+        {
+            ["season_id"] = seasonId.ToString(),
+            ["csrf"] = csrf,
+        };
+        if (seasonType > 0) form["season_type"] = seasonType.ToString();
+        var data = await PostFormAsync("https://api.bilibili.com/pgc/web/follow/del", form, RefererMain, ct)
+            .ConfigureAwait(false);
+        if (data.ValueKind is JsonValueKind.False ||
+            (data.ValueKind is JsonValueKind.Number && data.TryGetInt64(out var n) && n <= 0))
+            throw new BiliException(0, "取消追番失败，请稍后重试");
     }
 
     /// <summary>Unfollow a followed PGC bangumi (type 1) or cinema (type 2) season.</summary>

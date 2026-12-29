@@ -168,6 +168,16 @@ public sealed class BiliService
     public Task<FeedPage> FollowedPgc(int type, int page, CancellationToken ct = default)
         => _bili.FollowedPgcAsync(type, page, ct);
 
+    public Task<PgcFollowPage> FollowedPgcDetail(int type, int followStatus, int page, int pageSize = 24,
+        CancellationToken ct = default)
+        => _bili.FollowedPgcDetailAsync(type, followStatus, page, pageSize, ct);
+
+    public Task SetPgcFollowStatus(long seasonId, int status, CancellationToken ct = default)
+        => _bili.SetPgcFollowStatusAsync(seasonId, status, ct);
+
+    public Task UnfollowPgcByType(long seasonId, long seasonType, CancellationToken ct = default)
+        => _bili.UnfollowPgcByTypeAsync(seasonId, seasonType, ct);
+
     /// <summary>Unfollow a followed PGC bangumi or cinema season (CSRF-protected write).</summary>
     public Task UnfollowPgc(long seasonId, CancellationToken ct = default)
         => _bili.UnfollowPgcAsync(seasonId, ct);
@@ -459,6 +469,10 @@ public sealed class BiliService
     }
 
     public Task<List<Danmaku>> Danmaku(long cid, CancellationToken ct = default) => _bili.DanmakuAsync(cid, ct);
+
+    /// <summary>Loads danmaku from a Bilibili page link or a direct XML/JSON danmaku address.</summary>
+    public Task<DanmakuFetchResult> DanmakuFromUrl(string rawUrl, CancellationToken ct = default)
+        => DanmakuUrl.FetchSourceAsync(rawUrl, _bili, ct);
 
     public Task VideoSendDanmaku(long aid, string bvid, long cid, string text, long progressMs,
         int mode, int fontSize, int color, CancellationToken ct = default)

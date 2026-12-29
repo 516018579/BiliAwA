@@ -102,7 +102,8 @@ public static class PlayerPayload
         string bvid = "",
         int page = 1,
         List<SponsorSegment>? sponsors = null,
-        double speedOverride = 0)
+        double speedOverride = 0,
+        double volumeOverride = -1)
     {
         var cdnResults = LoadCdnResults();
         var payload = new PlayerPayloadDto
@@ -150,7 +151,9 @@ public static class PlayerPayload
             Subtitles = ToJsonSubtitles(subtitles),
             Settings = new PlayerSettingsDto
             {
-                Volume = settings.Player.Volume / 100.0,
+                Volume = volumeOverride >= 0
+                    ? Math.Clamp(volumeOverride, 0, 1)
+                    : settings.Player.Volume / 100.0,
                 Speed = speedOverride > 0 ? speedOverride : settings.Player.Speed <= 0 ? 1 : settings.Player.Speed,
                 AutoPlay = settings.Player.AutoPlay,
                 SkipOpEd = settings.Player.SkipOpEd,
@@ -221,7 +224,7 @@ public static class PlayerPayload
         {
             Lan = t.Lan,
             LanDoc = string.IsNullOrEmpty(t.LanDoc) ? t.Lan : t.LanDoc,
-            Url = t.Url,
+            Url = string.IsNullOrEmpty(t.Url) ? "" : AppServices.Media.Proxy(t.Url),
             Ai = t.Type == 1 || t.AiType > 0,
         }).ToList();
 

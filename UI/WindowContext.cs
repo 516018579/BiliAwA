@@ -25,6 +25,12 @@ public sealed class WindowContext
     /// </summary>
     public double? SpeedMemory { get; set; }
 
+    /// <summary>
+    /// 窗口记忆的音量（音量记忆设置为「窗口记忆」时使用）：同一窗口中打开的视频沿用这个值（0–1）。
+    /// 它只活在 <see cref="WindowContext"/> 上，窗口关闭后随上下文一起丢弃，即回到默认音量。
+    /// </summary>
+    public double? VolumeMemory { get; set; }
+
     public State<bool> PlayerFullscreen { get; } = new(false);
 
     public event Action<bool>? PlayerFullscreenChanged;

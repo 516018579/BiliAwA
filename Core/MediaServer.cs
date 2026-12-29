@@ -54,9 +54,15 @@ public sealed class MediaServer : IDisposable
         var port = FindFreePort();
         Base = $"http://127.0.0.1:{port}";
 
-        _hc = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        _hc = new HttpClient(new HttpClientHandler { UseProxy = true, Proxy = NetworkProxy.Shared })
+        {
+            Timeout = TimeSpan.FromSeconds(45),
+        };
         // Live media never ends on its own: a client timeout would cut FLV streams.
-        _stream = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        _stream = new HttpClient(new HttpClientHandler { UseProxy = true, Proxy = NetworkProxy.Shared })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
     }
 
     private static int FindFreePort()

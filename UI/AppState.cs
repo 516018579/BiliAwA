@@ -94,6 +94,7 @@ public static class AppState
     {
         _ui ??= AwAUI.UI.Reactive.CurrentThreadDispatcher ?? AwAUI.UI.Reactive.DefaultDispatcher;
         var next = CoreApp.Settings.Current;
+        NetworkProxy.Configure(next.Network);
         Commit(() => { Settings.Value = next; SettingsChanged?.Invoke(); });
     }
 
@@ -141,6 +142,7 @@ public static class AppState
     /// </summary>
     private static void ApplySettings(SettingsModel next)
     {
+        NetworkProxy.Configure(next.Network);
         var appearanceChanged = IsDarkTheme(next.Theme) != IsDark;
         // The interface-motion switch also disables the reveal: keep the theme change instant.
         var frozen = appearanceChanged && next.Motion ? ThemeRevealLayer.BeforeThemeChange() : null;

@@ -556,7 +556,7 @@
 
     private void OpenFollowAll()
     {
-        if (_home.Value is not AnimeHome home || home.FollowUrl.Length == 0) return;
-        BiliAwA.UI.SystemLauncher.OpenUrl(home.FollowUrl, Root);
+        if (LiveLinks.SwallowTrailingClick()) return;
+        Ctx.Route.Navigate("/follows");
     }
 }

@@ -127,6 +127,31 @@ public sealed class AnimeFollowItem
     public string Link { get; set; } = "";
 }
 
+/// <summary>One entry of the account's followed seasons page (space.bilibili.com/.../bangumi).</summary>
+public sealed class PgcFollowItem
+{
+    public long SeasonId { get; set; }
+    public long SeasonType { get; set; }
+    public int FollowStatus { get; set; }
+    public string Title { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string Cover { get; set; } = "";
+    public string SeasonTypeName { get; set; } = "";
+    public string Area { get; set; } = "";
+    public string NewEpShow { get; set; } = "";
+    public string Progress { get; set; } = "";
+    public string BadgeText { get; set; } = "";
+    public string BadgeImage { get; set; } = "";
+    public string BadgeColor { get; set; } = "";
+    public bool BothFollow { get; set; }
+}
+
+public sealed class PgcFollowPage
+{
+    public int Total { get; set; }
+    public List<PgcFollowItem> Items { get; set; } = new();
+}
+
 /// <summary>The logged-in anime home page (bilibili.com/anime): banners, index shortcuts, charts and feed.</summary>
 public sealed class AnimeHome
 {

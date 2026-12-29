@@ -582,6 +582,27 @@
   color: var(--text-2);
 }
 
+/* network proxy settings */
+.network-proxy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.network-proxy-row .text-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.network-proxy-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent);
+}
+
+
 
 /* 众包跳过 multi-select: one segmented capsule (reference bold/italic bar style). */
 .sponsor-cats {

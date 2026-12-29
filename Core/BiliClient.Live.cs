@@ -996,6 +996,7 @@ public partial class BiliClient
         var info = await LiveDanmuInfoAsync(roomId, ct).ConfigureAwait(false);
 
         using var ws = new ClientWebSocket();
+        ws.Options.Proxy = NetworkProxy.Shared;
         ws.Options.SetRequestHeader("User-Agent", UserAgent);
         ws.Options.SetRequestHeader("Referer", RefererLive);
         ws.Options.SetRequestHeader("Origin", "https://live.bilibili.com");

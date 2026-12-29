@@ -308,15 +308,6 @@ else
     // a failure must leave the player's own error overlay and retry button usable instead
     // of covering them with a native one.
     private bool _refreshRequested;
-    // Raw timeline danmaku of the loaded stream, kept so a change of the simplified-text
-    // switch can re-send the list without re-fetching it.
-    private List<Danmaku>? _danmakuRows;
-    // Third-party (弹弹play) danmaku for the current part; merged with the native list when
-    // either side arrives or the source switch changes.
-    private List<Danmaku>? _thirdDanmaku;
-    /// <summary>Third-party danmaku were added manually from the danmaku list popup for this
-    /// part; keep reloading them after a quality switch/refresh until the part changes.</summary>
-    private bool _manualThirdParty;
     // Header toggle for advancing at the end of this video: "" (off), "collection" or "parts".
     // Cleared whenever the video (or its part) changes, so it only ever applies to one video.
     private readonly State<string> _autoNextScope = new("");
@@ -368,6 +359,7 @@ else
         _windowCtx = Ctx;
         Ctx.Route.Changed += OnRoute;
         AppState.MainScrolled += OnMainScrolled;
+        DanmakuSources.Changed += OnDanmakuSourcesChanged;
         Start();
         Root?.RequestAfterLayout(DisableRailScrollAnchoring);
     }
@@ -376,6 +368,7 @@ else
     {
         Ctx.Route.Changed -= OnRoute;
         AppState.MainScrolled -= OnMainScrolled;
+        DanmakuSources.Changed -= OnDanmakuSourcesChanged;
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
@@ -450,7 +443,6 @@ else
         _beat = 0;
         _loadedKey = "";
         _loadedStrategy = "";
-        _manualThirdParty = false;
         _autoNextScope.Value = "";
         // Never let a freshly mounted player pick up the previous page's payload from the
         // window-scoped player queue while this page is still resolving its stream.
@@ -802,6 +794,12 @@ else
 
             if (!Current()) return;
             var detail = _detail.Value;
+            // Native danmaku belongs to this part's shared source list: later offsets,
+            // manual addresses and 弹弹play lists are all merged into that list.
+            if (danmaku is not null) DanmakuSources.SetNative(cid, danmaku);
+            var payloadDanmaku = DanmakuSources.HasSources(cid)
+                ? DanmakuSources.Merged(cid)
+                : danmaku;
             var pageNo = 1;
             if (detail is { Pages.Count: > 0 })
             {
@@ -812,9 +810,9 @@ else
                     break;
                 }
             }
-            var payload = PlayerPayload.Build(play, danmaku, heat, marks, storyboard, subtitles,
+            var payload = PlayerPayload.Build(play, payloadDanmaku, heat, marks, storyboard, subtitles,
                 detail?.Title ?? "", detail, seekTo, qn, Settings, detail?.Bvid ?? bvid, pageNo, sponsors,
-                RememberedSpeed());
+                RememberedSpeed(), RememberedVolume());
 
             // _loadedKey is the mark that this exact stream reached the player. Publish it only
             // after a successful resolve: committing it before an await let a cancelled request
@@ -824,9 +822,8 @@ else
             _loadedStrategy = Settings.Player.PlayStrategy;
             _refreshRequested = false;
             Ctx.Player.SetLoad(payload);
-            _danmakuRows = danmaku;
-            _thirdDanmaku = null;
-            if ((Settings.Danmaku.ThirdParty || _manualThirdParty) && detail is not null)
+            if (Settings.Danmaku.ThirdParty && detail is not null &&
+                !DanmakuSources.HasSource(cid, DanmakuSources.DandanplayId))
                 _ = LoadThirdPartyDanmakuAsync(request, view, detail, pageNo, ct);
             // A quality switch reloads the same part: restore the already-polled figure
             // right after the new load, rather than waiting for the next refresh tick.
@@ -896,11 +893,7 @@ else
             if (danmaku is null)
             {
                 danmaku = await Full(danmakuTask).ConfigureAwait(false);
-                if (danmaku is { Count: > 0 } && Current())
-                {
-                    _danmakuRows = danmaku;
-                    PushMergedDanmaku();
-                }
+                if (danmaku is not null && Current()) DanmakuSources.SetNative(_cid, danmaku);
             }
 
             if (storyboard is null)
@@ -944,7 +937,6 @@ else
     {
         if (cid == _cid) return;
         AppState.RequestFloatingPanelsDismiss();
-        _manualThirdParty = false;
         _autoNextScope.Value = "";
         _seekTo = 0;
         _time = 0;
@@ -1053,7 +1045,7 @@ else
                     // A third-party danmaku lookup can resolve earlier (the cache answers
                     // instantly), and those pushes were dropped while the host was not ready,
                     // so replay the merged list now that the page can receive it.
-                    if (_thirdDanmaku is { Count: > 0 } || _danmakuRows is { Count: > 0 }) PushMergedDanmaku();
+                    if (_play.Value is not null) PushMergedDanmaku();
                     break;
                 case "progress":
                     // While a new stream resolves the previous video is still inside the player;
@@ -1076,6 +1068,10 @@ else
                 case "rate-changed":
                     if (root.TryGetProperty("rate", out var rtEl) && rtEl.TryGetDouble(out var rt))
                         RememberRate(rt);
+                    break;
+                case "volume-changed":
+                    if (root.TryGetProperty("volume", out var volEl) && volEl.TryGetDouble(out var vol))
+                        RememberVolume(vol);
                     break;
                 case "ended":
                     _playing.Value = false;
@@ -1148,7 +1144,7 @@ else
                     Ctx.Route.Navigate("/settings?tab=danmaku");
                     break;
                 case "open-cdn-settings":
-                    Ctx.Route.Navigate("/settings?tab=cdn");
+                    Ctx.Route.Navigate("/settings?tab=network&nt=cdn");
                     break;
                 case "cdn-test":
                     if (root.TryGetProperty("region", out var regionEl) && regionEl.ValueKind == JsonValueKind.String)
@@ -1192,6 +1188,28 @@ else
         if (p.SpeedMemory != "all" || Math.Abs(p.Speed - rate) < 0.001) return;
         _ = AppState.UpdateSettingsJsonAsync("{\"player\":{\"speed\":" +
             rate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "}}");
+    }
+
+    /// <summary>音量记忆「窗口记忆」：同一窗口内下一次解析播放流时使用的音量（-1 表示不覆盖）。</summary>
+    private double RememberedVolume()
+        => Settings.Player.VolumeMemory == "window" && Ctx.VolumeMemory is { } volume ? volume : -1;
+
+    /// <summary>Applies 音量记忆 to a volume the user just chose in the player.</summary>
+    private void RememberVolume(double volume)
+    {
+        if (!double.IsFinite(volume)) return;
+        volume = Math.Clamp(volume, 0, 1);
+        var p = Settings.Player;
+        if (p.VolumeMemory == "window")
+        {
+            Ctx.VolumeMemory = volume;
+            return;
+        }
+        if (p.VolumeMemory != "all") return;
+        var pct = (int)Math.Round(volume * 100, MidpointRounding.AwayFromZero);
+        if (p.Volume == pct) return;
+        _ = AppState.UpdateSettingsJsonAsync("{\"player\":{\"volume\":" +
+            pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}");
     }
 
     private async Task SendVideoDanmakuAsync(string text, long progressMs, int mode, int fontSize, int color, string requestId)
@@ -1276,13 +1294,10 @@ else
         catch { return; }
         if (autoSimplify is null && thirdParty is null) return;
         if (_cts is { IsCancellationRequested: true }) return;
-        if (thirdParty == false) { _thirdDanmaku = null; _manualThirdParty = false; }
-        if (thirdParty == true && _thirdDanmaku is null && _detail.Value is { } detail)
+        if (thirdParty == true && _detail.Value is { } detail &&
+            !DanmakuSources.HasSource(_cid, DanmakuSources.DandanplayId))
             _ = LoadThirdPartyDanmakuAsync(_playGeneration, _viewGeneration, detail, CurrentPageNo(), _cts.Token);
-        if (_danmakuRows is { Count: > 0 } || _thirdDanmaku is { Count: > 0 })
-            PushMergedDanmaku();
-        else if (thirdParty == false)
-            Ctx.Player.PushDanmakuReplace("[]");
+        if (_play.Value is not null && DanmakuSources.HasSources(_cid)) PushMergedDanmaku();
     }
 
     /// <summary>1-based number of the part currently loaded, derived from its cid.</summary>
@@ -1314,9 +1329,6 @@ else
     private void OnThirdPartyMatched(DandanplayMatch match)
     {
         if (match.Comments.Count == 0) return;
-        _manualThirdParty = true;
-        _thirdDanmaku = match.Comments;
-        PushMergedDanmaku();
         var name = match.EpisodeTitle.Length > 0
             ? $"{match.AnimeTitle} · {match.EpisodeTitle}"
             : match.AnimeTitle;
@@ -1329,11 +1341,25 @@ else
     /// </summary>
     private void PushMergedDanmaku()
     {
-        var rows = _thirdDanmaku is { Count: > 0 }
-            ? Dandanplay.Merge(_danmakuRows, _thirdDanmaku)
-            : _danmakuRows;
-        if (rows is not { Count: > 0 }) return;
+        if (_play.Value is null || _cid <= 0) return;
+        var rows = DanmakuSources.Merged(_cid);
         Ctx.Player.PushDanmakuReplace(PlayerPayload.DanmakuJson(rows));
+    }
+
+    /// <summary>A source was added, removed, shifted or refreshed (also from the engagement
+    /// popup or another thread): re-send the merged list to the current player.</summary>
+    private void OnDanmakuSourcesChanged(long cid)
+    {
+        if (!IsMounted || cid != _cid) return;
+        if (UiThread.Defer(() => OnDanmakuSourcesChangedUi(cid))) return;
+        OnDanmakuSourcesChangedUi(cid);
+    }
+
+    private void OnDanmakuSourcesChangedUi(long cid)
+    {
+        if (!IsMounted || cid != _cid) return;
+        if (_cts is { IsCancellationRequested: true }) return;
+        PushMergedDanmaku();
     }
 
     /// <summary>
@@ -1352,8 +1378,7 @@ else
             var part = pageNo >= 1 && pageNo <= pages.Count ? pages[pageNo - 1].Part : "";
             var match = await Dandanplay.FetchAsync(detail.Title, part, pageNo, pages.Count, ct);
             if (match is not { Comments.Count: > 0 } || !Current()) return;
-            _thirdDanmaku = match.Comments;
-            PushMergedDanmaku();
+            DanmakuSources.SetDandanplay(_cid, match.EpisodeId, match.AnimeTitle, match.EpisodeTitle, match.Comments);
             if (Settings.Danmaku.ThirdParty)
             {
                 var name = match.EpisodeTitle.Length > 0
@@ -1722,7 +1747,6 @@ else
         if (_season.Value is not { } season || ep.EpId == _epId) return;
         if (_cts is null || _cts.IsCancellationRequested) return;
         AppState.RequestFloatingPanelsDismiss();
-        _manualThirdParty = false;
         _autoNextScope.Value = "";
         _seekTo = 0;
         _time = 0;
@@ -1730,8 +1754,6 @@ else
         _playing.Value = false;
         _loadedKey = "";
         _loadedStrategy = "";
-        _danmakuRows = null;
-        _thirdDanmaku = null;
         _ = ApplyPgcEpisodeAsync(_viewGeneration, season, ep, _cts.Token);
     }
 

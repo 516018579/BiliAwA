@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.Http;
 using AwAUI.UI;
+using BiliAwA.Core;
 
 namespace BiliAwA.UI;
 
@@ -11,10 +12,13 @@ namespace BiliAwA.UI;
 /// </summary>
 public static class RemoteImages
 {
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Http = CreateHttp();
+
+    private static HttpClient CreateHttp()
     {
-        Timeout = TimeSpan.FromSeconds(12),
-    };
+        var handler = new HttpClientHandler { UseProxy = true, Proxy = NetworkProxy.Shared };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+    }
 
     // Encoded cover images are small (most are well under 100 KB), so the old 160-entry policy
     // filled up during a normal home visit and then cleared every entry at once. Covers for pages

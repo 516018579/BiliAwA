@@ -143,7 +143,7 @@
     {
         get
         {
-            var total = Episodes.Count + Sections.Sum(s => s.Episodes.Count);
+            var total = Episodes.Count;
             var current = CurrentIndex();
             if (current < 0) return $"共 {total} 集";
             var mainCount = Episodes.Count;

@@ -103,7 +103,7 @@
 
     private bool Active(string key) => key switch
     {
-        "home" => Ctx.Route.Current.Value.Name is "home" or "video" or "search" or "anime",
+        "home" => Ctx.Route.Current.Value.Name is "home" or "video" or "search" or "anime" or "follows",
         "live" => Ctx.Route.Current.Value.Name == "live",
         _ => Ctx.Route.Current.Value.Name == key,
     };

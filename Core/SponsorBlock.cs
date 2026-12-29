@@ -50,7 +50,8 @@ public static class SponsorBlock
 
     private static HttpClient CreateHttp()
     {
-        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var handler = new HttpClientHandler { UseProxy = true, Proxy = NetworkProxy.Shared };
+        var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "BiliAwA/1.0");
         client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
         return client;

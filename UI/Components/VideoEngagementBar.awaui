@@ -131,19 +131,29 @@
     <AwAUI.UI.Portal>
       <div class="@("ve-dm-layer " + AppState.AccentClass)" role="presentation">
         <div class="ve-dm-backdrop" @onclick="ClosePanel"></div>
-        <div class="ve-dm-panel" role="dialog" aria-modal="true" aria-label="弹幕列表">
+        <div class="@("ve-dm-panel" + (_dmSourcesOpen.Value ? " sources" : ""))" role="dialog" aria-modal="true" aria-label="弹幕列表">
           <div class="ve-dm-head">
             <div class="ve-dm-head-copy">
-              <text class="ve-dm-title">弹幕列表</text>
-              <text class="ve-dm-sub">@DmSubText</text>
+              <text class="ve-dm-title">@DmPanelTitle</text>
+              <text class="ve-dm-sub">@DmPanelSub</text>
             </div>
-            <AwAUI.UI.Button class="btn-el ve-dm-close" title="关闭弹幕列表" aria-label="关闭弹幕列表" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+            <div class="ve-dm-head-actions">
+              @if (_dmSourcesOpen.Value || _dmSearch.Value)
+              {
+                <AwAUI.UI.Button class="btn-el ve-dm-srcbtn" title="返回弹幕列表" aria-label="返回弹幕列表" @onclick="BackToDmList"><Icon Document="@Icons.Get("ArrowLeft")" Size="12px" /><text>弹幕列表</text></AwAUI.UI.Button>
+              }
+              else
+              {
+                <AwAUI.UI.Button class="btn-el ve-dm-srcbtn" title="管理弹幕来源和独立时间轴" aria-label="弹幕来源" @onclick="OpenDmSources"><Icon Document="@Icons.Get("Settings2")" Size="12px" /><text>弹幕来源</text></AwAUI.UI.Button>
+              }
+              <AwAUI.UI.Button class="btn-el ve-dm-close" title="关闭弹幕列表" aria-label="关闭弹幕列表" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+            </div>
           </div>
           @if (_dmSearch.Value)
           {
             <!-- Manual 弹弹play search: find an anime by name, pick one episode, load its danmaku. -->
             <div class="ve-dm-shead">
-              <AwAUI.UI.Button class="btn-el ve-dm-back" title="返回弹幕列表" aria-label="返回弹幕列表" @onclick="CloseDmSearch"><Icon Document="@Icons.Get("ArrowLeft")" Size="14px" /></AwAUI.UI.Button>
+              <AwAUI.UI.Button class="btn-el ve-dm-back" title="返回弹幕来源" aria-label="返回弹幕来源" @onclick="CloseDmSearch"><Icon Document="@Icons.Get("ArrowLeft")" Size="14px" /></AwAUI.UI.Button>
               <div class="ve-dm-qbox">
                 <Icon Document="@Icons.Get("Search")" Size="12px" />
                 <input class="ve-dm-q" value="@_dmQuery.Value" placeholder="搜索番剧名" aria-label="搜索番剧名" @oninput="@(e => OnDmQuery(e))" @onkeydown="@(e => OnDmQueryKey(e))" />
@@ -231,39 +241,87 @@
               <div class="ve-dm-state"><text>搜索弹弹play 弹幕库，选一部番剧和对应集数</text></div>
             }
           }
-          else
+          else if (_dmSourcesOpen.Value)
           {
             <div class="ve-dm-src">
-              @if (_dmThirdNote.Value.Length > 0)
-              {
-                <span class="ve-dm-src-tag" aria-hidden="true"><Icon Document="@Icons.Get("Sparkles")" Size="11px" /><text>弹弹play</text></span>
-                <span class="ve-dm-src-name" title="@("弹弹play · " + _dmThirdNote.Value)">@_dmThirdNote.Value</span>
-              }
-              else if (_dmThirdFailed.Value)
-              {
-                <span class="ve-dm-src-fail">未找到相关的第三方弹幕</span>
-                <AwAUI.UI.Button class="btn-el btn small ve-dm-add" title="重新匹配弹弹play 弹幕" @onclick="@(() => _ = AddThirdPartyDanmakuAsync())"><text>重试</text></AwAUI.UI.Button>
-              }
-              else
-              {
-                <AwAUI.UI.Button class="btn-el btn small ve-dm-add" Disabled="@_dmThirdBusy.Value" title="从弹弹play 匹配并添加相关的第三方弹幕" @onclick="@(() => _ = AddThirdPartyDanmakuAsync())">
-                  @if (_dmThirdBusy.Value)
-                  {
-                    <span class="ve-spin" aria-hidden="true"></span>
-                    <text>正在匹配第三方弹幕…</text>
-                  }
-                  else
-                  {
-                    <Icon Document="@Icons.Get("Plus")" Size="12px" />
-                    <text>添加第三方弹幕</text>
-                  }
-                </AwAUI.UI.Button>
-              }
+              <AwAUI.UI.Button class="btn-el btn small ve-dm-add" Disabled="@_dmThirdBusy.Value" title="从弹弹play 匹配相关的第三方弹幕（可重复点击刷新）" @onclick="@(() => _ = AddThirdPartyDanmakuAsync())">
+                @if (_dmThirdBusy.Value)
+                {
+                  <span class="ve-spin" aria-hidden="true"></span>
+                  <text>正在匹配…</text>
+                }
+                else
+                {
+                  <Icon Document="@Icons.Get("Sparkles")" Size="12px" />
+                  <text>@(_dmSourceList.Any(s => s.Kind == "dandanplay") ? "刷新弹弹play" : "添加第三方弹幕")</text>
+                }
+              </AwAUI.UI.Button>
               <AwAUI.UI.Button class="btn-el btn small ve-dm-add" title="手动搜索弹弹play 番剧和集数" @onclick="OpenDmSearch">
                 <Icon Document="@Icons.Get("Search")" Size="12px" />
                 <text>搜索</text>
               </AwAUI.UI.Button>
             </div>
+            @if (_dmThirdFailed.Value)
+            {
+              <div class="ve-dm-src-fail ve-dm-src-fail-line" role="status"><text>未找到相关的第三方弹幕，可搜索番剧名选择对应集数</text></div>
+            }
+            <div class="ve-dm-url">
+              <div class="ve-dm-urlbox">
+                <input class="ve-dm-url-input" type="text" value="@_dmUrl.Value" placeholder="输入视频网址或弹幕地址" aria-label="视频或弹幕地址" title="@(_dmUrl.Value.Length > 0 ? _dmUrl.Value : "粘贴 B站视频/番剧播放页、b23 短链、巴哈姆特动画疯播放页，或 XML / JSON 弹幕地址")" @oninput="@(e => OnDmUrlInput(e))" @onkeydown="@(e => OnDmUrlKey(e))" />
+                @if (_dmUrl.Value.Length > 0)
+                {
+                  <AwAUI.UI.Button class="btn-el ve-dm-urlclear" title="清空地址" aria-label="清空弹幕地址" @onclick="ClearDmUrl"><Icon Document="@Icons.Get("X")" Size="11px" /></AwAUI.UI.Button>
+                }
+              </div>
+              <AwAUI.UI.Button class="btn-el btn small ve-dm-go" Disabled="@_dmUrlBusy.Value" title="从该地址加载弹幕源" @onclick="@(() => _ = AddDmUrlAsync())">
+                @if (_dmUrlBusy.Value)
+                {
+                  <span class="ve-spin" aria-hidden="true"></span>
+                }
+                else
+                {
+                  <text>添加</text>
+                }
+              </AwAUI.UI.Button>
+            </div>
+            @if (_dmUrlError.Value.Length > 0)
+            {
+              <div class="ve-dm-err" role="alert"><text>@_dmUrlError.Value</text></div>
+            }
+            @if (_dmSourceList.Count > 0)
+            {
+              <div class="ve-dm-sources" style="@DmSourcesStyle">
+                @foreach (var src in _dmSourceList)
+                {
+                  var offsetText = DmOffsetDisplay(src);
+                  <div class="ve-dm-source" @key="src.Id">
+                    <div class="ve-dm-source-head">
+                      <span class="@DmKindClass(src.Kind)" title="@DmKindLong(src.Kind)"><text>@DmKindLabel(src.Kind)</text></span>
+                      <span class="ve-dm-src-name" title="@DmSourceTitle(src)">@DmSourceTitle(src)</span>
+                      <span class="ve-dm-src-count">@Fmt.Count(src.Comments.Count) 条</span>
+                      @if (src.Kind != "native")
+                      {
+                        <AwAUI.UI.Button class="btn-el ve-dm-src-del" title="@("移除" + DmKindLong(src.Kind) + "弹幕源")" aria-label="@("移除" + DmKindLong(src.Kind) + "弹幕源")" @onclick="@(() => RemoveDmSource(src))"><Icon Document="@Icons.Get("X")" Size="11px" /></AwAUI.UI.Button>
+                      }
+                    </div>
+                    <div class="ve-dm-timeline">
+                      <span class="ve-dm-tl-label" title="该来源的弹幕时间轴偏移：正数延后，负数提前"><Icon Document="@Icons.Get("Clock")" Size="11px" /><text>时间轴</text></span>
+                      <AwAUI.UI.Button class="btn-el ve-dm-tl-btn" title="该来源时间轴提前 0.5 秒" aria-label="时间轴提前 0.5 秒" @onclick="@(() => NudgeDmOffset(src, -0.5))"><text>−</text></AwAUI.UI.Button>
+                      <input class="ve-dm-tl-input" style="flex:0 0 54px;width:54px;max-width:54px;min-width:0;" type="text" inputmode="decimal" value="@offsetText" title="@("当前偏移 " + offsetText + " 秒，正数延后、负数提前")" aria-label="弹幕时间轴偏移（秒）" @oninput="@(e => OnDmOffsetInput(src.Id, e))" @onblur="@(_ => CommitDmOffset(src.Id))" @onkeydown="@(e => OnDmOffsetKey(e, src.Id))" />
+                      <text class="ve-dm-tl-unit">秒</text>
+                      <AwAUI.UI.Button class="btn-el ve-dm-tl-btn" title="该来源时间轴延后 0.5 秒" aria-label="时间轴延后 0.5 秒" @onclick="@(() => NudgeDmOffset(src, 0.5))"><text>+</text></AwAUI.UI.Button>
+                      @if (Math.Abs(src.OffsetSeconds) > 0.0001)
+                      {
+                        <AwAUI.UI.Button class="btn-el ve-dm-tl-reset" title="重置该来源的时间轴偏移" aria-label="重置时间轴偏移" @onclick="@(() => ResetDmOffset(src))"><Icon Document="@Icons.Get("RotateCcw")" Size="11px" /></AwAUI.UI.Button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          }
+          else
+          {
             @if (_dmLoading.Value)
             {
               <div class="ve-dm-state" role="status"><span class="ve-spin" aria-hidden="true"></span><text>正在加载弹幕…</text></div>
@@ -334,7 +392,11 @@
     private readonly State<int> _dmShown = new(0);
     private readonly State<bool> _dmThirdBusy = new(false);
     private readonly State<bool> _dmThirdFailed = new(false);
-    private readonly State<string> _dmThirdNote = new("");
+    private readonly State<int> _dmRev = new(0);
+    private readonly State<string> _dmUrl = new("");
+    private readonly State<bool> _dmUrlBusy = new(false);
+    private readonly State<string> _dmUrlError = new("");
+    private readonly State<bool> _dmSourcesOpen = new(false);
     private readonly State<bool> _dmSearch = new(false);
     private readonly State<string> _dmQuery = new("");
     private readonly State<bool> _dmSearching = new(false);
@@ -346,8 +408,8 @@
     private readonly State<long> _dmEpisodeLoadingId = new(0);
     private readonly State<string> _dmSearchError = new("");
     private List<BiliAwA.Core.Danmaku> _dm = new();
-    private List<BiliAwA.Core.Danmaku> _dmNative = new();
-    private List<BiliAwA.Core.Danmaku> _dmThird = new();
+    private List<DanmakuSource> _dmSourceList = new();
+    private readonly Dictionary<string, string> _dmDrafts = new();
     private readonly State<List<BiliAwA.Core.Dandanplay.DandanplayAnime>> _dmAnime = new(new());
     private readonly State<List<BiliAwA.Core.Dandanplay.DandanplayEpisode>> _dmEpisodes = new(new());
     private readonly State<string> _dmAnimeId = new("");
@@ -390,16 +452,22 @@
     private string FavClass => _favorited.Value ? "btn-el ve-btn on fav" : "btn-el ve-btn fav";
     private string DmClass => _panel.Value == "danmaku" ? "btn-el ve-btn ve-dm-btn on" : "btn-el ve-btn ve-dm-btn";
     private int DmVisibleCount => Math.Min(_dm.Count, _dmShown.Value);
+    private string DmPanelTitle => _dmSearch.Value ? "搜索弹弹play" : _dmSourcesOpen.Value ? "弹幕来源" : "弹幕列表";
+    private string DmPanelSub => _dmSearch.Value ? "按番剧名搜索并选择集数" : _dmSourcesOpen.Value ? _dmSourceList.Count + " 个来源 · 独立时间轴" : DmSubText;
     private int DmAnimeShown => Math.Min(_dmAnime.Value.Count, _dmAnimeShown.Value);
     private int DmEpisodeShown => Math.Min(_dmEpisodes.Value.Count, _dmEpisodeShown.Value);
     private string DmSubText
     {
         get
         {
-            if (_dmThird.Count > 0) return "共 " + Fmt.Count(_dm.Count) + " 条弹幕（含弹弹play）";
+            if (_dmSourceList.Count > 1)
+                return "共 " + Fmt.Count(_dm.Count) + " 条弹幕 · " + _dmSourceList.Count + " 个来源";
+            if (_dmSourceList.Count == 1 && _dmSourceList[0].Kind != "native")
+                return "共 " + Fmt.Count(_dm.Count) + " 条弹幕 · 1 个来源";
             return Stat.Danmaku > 0 ? "共 " + Fmt.Count(Stat.Danmaku) + " 条弹幕" : "当前视频的弹幕";
         }
     }
+    private string DmSourcesStyle => $"--dm-rev:{_dmRev.Value};";
     private bool IsTripleDone => _liked.Value && _coined.Value > 0 && _favorited.Value;
     private string LikeTitle => _liked.Value ? "取消点赞" : "点赞这个视频";
     private string CoinTitle => IsTripleDone ? "已一键三连：点赞、投币并收藏" : _coined.Value >= 2 ? "已投满 2 枚 · 长按投币一键三连补齐" : "投币（长按一键三连）";
@@ -413,6 +481,8 @@
         AppState.AuthChanged += OnAuthChanged;
         AppState.SettingsChanged += OnSettingsChanged;
         AppState.FloatingPanelsDismissRequested += OnFloatingPanelsDismissRequested;
+        DanmakuSources.Changed += OnDmSourcesChanged;
+        SyncDmSources();
         _ = RefreshAsync();
     }
 
@@ -422,6 +492,7 @@
         AppState.AuthChanged -= OnAuthChanged;
         AppState.SettingsChanged -= OnSettingsChanged;
         AppState.FloatingPanelsDismissRequested -= OnFloatingPanelsDismissRequested;
+        DanmakuSources.Changed -= OnDmSourcesChanged;
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
@@ -776,9 +847,19 @@
     {
         if (_panel.Value == "danmaku") { _panel.Value = ""; return; }
         if (Cid <= 0) { AppState.Toast("弹幕尚未加载完成，请稍后再试"); return; }
+        SyncDmSources();
         _panel.Value = "danmaku";
+        _dmSourcesOpen.Value = false;
         ResetDmSearch();
         if (DmNeedsLoad) _ = LoadDanmakuAsync();
+    }
+
+    private void OpenDmSources() => _dmSourcesOpen.Value = true;
+
+    private void BackToDmList()
+    {
+        ResetDmSearch();
+        _dmSourcesOpen.Value = false;
     }
 
     /// <summary>Leaves the manual search view and ignores any request that is still in flight.</summary>
@@ -792,7 +873,7 @@
         _dmSearchError.Value = "";
     }
 
-    private bool DmNeedsLoad => _dmCid != Cid || (_dm.Count == 0 && !_dmLoading.Value);
+    private bool DmNeedsLoad => _dmCid != Cid || (_dm.Count == 0 && !_dmLoading.Value && !DanmakuSources.HasSources(Cid));
 
     private static string DmText(string text) =>
         AppState.Settings.Value.Danmaku.AutoSimplify
@@ -808,26 +889,27 @@
         if (_dmCid != cid)
         {
             // A different part (or video) invalidates any third-party list added for the last one.
-            _dmThird = new();
-            _dmThirdNote.Value = "";
+            _dmDrafts.Clear();
+            _dmShown.Value = DmPageSize;
             _dmThirdFailed.Value = false;
             _dmThirdBusy.Value = false;
+            _dmUrlError.Value = "";
             ResetDmSearch();
         }
         _dmCid = cid;
         _dmLoading.Value = true;
         _dmFailed.Value = false;
+        SyncDmSources();
         try
         {
             var rows = await BiliAwA.Core.AppServices.Bili.Danmaku(cid, token);
             if (!IsMounted || token.IsCancellationRequested || cid != Cid) return;
-            _dmNative = rows;
-            _dm = _dmThird.Count > 0 ? BiliAwA.Core.Dandanplay.Merge(rows, _dmThird) : rows;
-            _dmShown.Value = Math.Min(_dm.Count, DmPageSize);
+            DanmakuSources.SetNative(cid, rows);
+            SyncDmSources();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-        catch (BiliAwA.Core.BiliException) { if (IsMounted && cid == Cid) _dmFailed.Value = true; }
-        catch { if (IsMounted && cid == Cid) _dmFailed.Value = true; }
+        catch (BiliAwA.Core.BiliException) { if (IsMounted && cid == Cid && !DanmakuSources.HasSources(cid)) _dmFailed.Value = true; }
+        catch { if (IsMounted && cid == Cid && !DanmakuSources.HasSources(cid)) _dmFailed.Value = true; }
         finally
         {
             if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmLoading.Value = false;
@@ -864,12 +946,10 @@
     // from the search view or by the automatic title match.
     private void ApplyThirdParty(List<BiliAwA.Core.Danmaku> comments, string animeTitle, string episodeTitle, long episodeId = 0)
     {
-        _dmThird = comments;
-        var name = episodeTitle.Length > 0 ? animeTitle + " · " + episodeTitle : animeTitle;
-        _dmThirdNote.Value = name + " · " + Fmt.Count(comments.Count) + " 条";
+        if (Cid <= 0) return;
+        DanmakuSources.SetDandanplay(Cid, episodeId, animeTitle, episodeTitle, comments);
         _dmThirdFailed.Value = false;
-        _dm = BiliAwA.Core.Dandanplay.Merge(_dmNative, _dmThird);
-        _dmShown.Value = Math.Min(_dm.Count, DmPageSize);
+        SyncDmSources();
         OnThirdPartyMatched?.Invoke(new BiliAwA.Core.DandanplayMatch
         {
             EpisodeId = episodeId,
@@ -877,6 +957,178 @@
             EpisodeTitle = episodeTitle,
             Comments = comments,
         });
+    }
+
+    private static string DmKindLabel(string kind) =>
+        kind == "native" ? "B站" : kind == "dandanplay" ? "弹弹play" : kind == "bahamut" ? "动画疯" : "手动";
+
+    private static string DmKindLong(string kind) =>
+        kind == "native" ? "哔哩哔哩" : kind == "dandanplay" ? "弹弹play" : kind == "bahamut" ? "巴哈姆特动画疯" : "手动添加";
+
+    private static string DmKindClass(string kind) =>
+        kind == "native" ? "ve-dm-src-tag native" : kind is "url" or "bahamut" ? "ve-dm-src-tag url" : "ve-dm-src-tag";
+
+    private string DmSourceTitle(DanmakuSource src)
+    {
+        if (src.Kind == "native") return "哔哩哔哩原生弹幕（" + Fmt.Count(src.Comments.Count) + " 条）";
+        if (src.Kind is "url" or "bahamut" && src.Url.Length > 0) return src.Url;
+        return src.Name;
+    }
+
+    private static string FormatDmOffset(double seconds) =>
+        Math.Abs(seconds) < 0.005 ? "0" : seconds.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private string DmOffsetDisplay(DanmakuSource src) =>
+        _dmDrafts.TryGetValue(src.Id, out var draft) ? draft : FormatDmOffset(src.OffsetSeconds);
+
+    private void OnDmOffsetInput(string id, InputEvent e)
+    {
+        _dmDrafts[id] = e.Value ?? "";
+        _dmRev.Value++;
+    }
+
+    private void OnDmOffsetKey(KeyEvent e, string id)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitDmOffset(id);
+    }
+
+    private void CommitDmOffset(string id)
+    {
+        if (!_dmDrafts.TryGetValue(id, out var raw)) return;
+        _dmDrafts.Remove(id);
+        var text = (raw ?? "").Trim().Replace('，', '.').Replace('－', '-');
+        if (text.Length == 0)
+        {
+            _dmRev.Value++;
+            return;
+        }
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ||
+            !double.IsFinite(seconds))
+        {
+            AppState.Toast("请输入有效的秒数，例如 1.5 或 -2");
+            _dmRev.Value++;
+            return;
+        }
+        DanmakuSources.SetOffset(Cid, id, seconds);
+        _dmRev.Value++;
+    }
+
+    private double CurrentDmOffset(string id, double fallback)
+    {
+        foreach (var item in DanmakuSources.Snapshot(Cid))
+        {
+            if (item.Id == id) return item.OffsetSeconds;
+        }
+        return fallback;
+    }
+
+    private void NudgeDmOffset(DanmakuSource src, double delta)
+    {
+        _dmDrafts.Remove(src.Id);
+        var current = CurrentDmOffset(src.Id, src.OffsetSeconds);
+        DanmakuSources.SetOffset(Cid, src.Id, current + delta);
+    }
+
+    private void ResetDmOffset(DanmakuSource src)
+    {
+        _dmDrafts.Remove(src.Id);
+        DanmakuSources.SetOffset(Cid, src.Id, 0);
+    }
+
+    private void RemoveDmSource(DanmakuSource src)
+    {
+        if (src.Kind == "native") return;
+        _dmDrafts.Remove(src.Id);
+        if (src.Kind == "dandanplay") _dmThirdFailed.Value = false;
+        DanmakuSources.Remove(Cid, src.Id);
+        SyncDmSources();
+        AppState.Toast("已移除" + DmKindLong(src.Kind) + "弹幕源");
+    }
+
+    private void SyncDmSources()
+    {
+        var cid = Cid;
+        if (cid <= 0)
+        {
+            _dmSourceList = new();
+            _dm = new();
+            _dmShown.Value = 0;
+            _dmRev.Value++;
+            return;
+        }
+        _dmSourceList = DanmakuSources.Snapshot(cid);
+        _dm = DanmakuSources.Merged(cid);
+        _dmShown.Value = Math.Min(_dm.Count, Math.Max(DmPageSize, _dmShown.Value));
+        _dmRev.Value++;
+    }
+
+    private void OnDmSourcesChanged(long cid)
+    {
+        if (!IsMounted || cid != Cid) return;
+        if (UiThread.Defer(() => OnDmSourcesChangedUi(cid))) return;
+        OnDmSourcesChangedUi(cid);
+    }
+
+    private void OnDmSourcesChangedUi(long cid)
+    {
+        if (!IsMounted || cid != Cid) return;
+        SyncDmSources();
+    }
+
+    private void OnDmUrlInput(InputEvent e)
+    {
+        _dmUrl.Value = e.Value ?? "";
+        if (_dmUrlError.Value.Length > 0) _dmUrlError.Value = "";
+    }
+
+    private void OnDmUrlKey(KeyEvent e)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) _ = AddDmUrlAsync();
+    }
+
+    private void ClearDmUrl()
+    {
+        _dmUrl.Value = "";
+        _dmUrlError.Value = "";
+    }
+
+    private async Task AddDmUrlAsync()
+    {
+        if (_dmUrlBusy.Value) return;
+        var cid = Cid;
+        var token = _cts?.Token ?? CancellationToken.None;
+        if (cid <= 0 || token.IsCancellationRequested) return;
+        var raw = _dmUrl.Value.Trim();
+        if (raw.Length == 0)
+        {
+            _dmUrlError.Value = "请输入视频网址或弹幕地址";
+            return;
+        }
+        _dmUrlBusy.Value = true;
+        _dmUrlError.Value = "";
+        try
+        {
+            var fetched = await BiliAwA.Core.AppServices.Bili.DanmakuFromUrl(raw, token);
+            var comments = fetched.Comments;
+            if (!IsMounted || token.IsCancellationRequested || cid != Cid) return;
+            DanmakuSources.SetUrl(cid, fetched.SourceUrl.Length > 0 ? fetched.SourceUrl : raw, comments, fetched.Kind);
+            SyncDmSources();
+            _dmUrl.Value = "";
+            AppState.Toast("已添加弹幕源：" + Fmt.Count(comments.Count) + " 条");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (BiliException ex)
+        {
+            if (IsMounted && cid == Cid) _dmUrlError.Value = ex.Message;
+        }
+        catch
+        {
+            if (IsMounted && cid == Cid) _dmUrlError.Value = "加载弹幕地址失败，请检查链接后重试";
+        }
+        finally
+        {
+            if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmUrlBusy.Value = false;
+        }
     }
 
     private void OpenDmSearch()

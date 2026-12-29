@@ -755,6 +755,44 @@
             + "\"scrollDurationMultiplier\":1.3,\"scrollDampingRatio\":1.3}");
 
     private async Task LogoutAsync() => await AppState.LogoutAsync();
+
+    // ---------- network proxy ----------
+
+    private readonly State<string> _proxyError = new("");
+
+    private string ProxyUrlValue => _draft.Value.TryGetValue("network.proxyUrl", out var typed)
+        ? typed : Settings.Network.ProxyUrl;
+
+    private void OnProxyInput(string? value)
+    {
+        _draft.Value = With(_draft.Value, "network.proxyUrl", value ?? "");
+        if (_proxyError.Value.Length > 0) _proxyError.Value = "";
+    }
+
+    private void CommitProxy()
+    {
+        var raw = ProxyUrlValue;
+        if (!NetworkProxy.TryNormalizeProxyUrl(raw, out var normalized, out var error))
+        {
+            _proxyError.Value = error;
+            return;
+        }
+        _proxyError.Value = "";
+        _draft.Value = Without(_draft.Value, "network.proxyUrl");
+        if (!string.Equals(normalized, Settings.Network.ProxyUrl, StringComparison.Ordinal))
+            Save(StrJson("network", "proxyUrl", normalized));
+    }
+
+    private void ProxyKey(KeyEvent e)
+    {
+        if (string.Equals(e.Key, "Enter", StringComparison.Ordinal)) CommitProxy();
+    }
+
+    private void SetProxyMode(string mode)
+    {
+        _proxyError.Value = "";
+        Save(StrJson("network", "proxyMode", mode));
+    }
 }
 
 @if (Section == "appearance")
@@ -1492,12 +1530,12 @@
     <div class="field">
       <div class="label">
         <text class="t-b">音量记忆</text>
-        <span>关闭：进入直播间时使用默认音量；统一记忆：所有直播间共用上一次调节的音量；按直播间记忆：每个直播间分别记住自己的音量</span>
+        <span>关闭：进入直播间时使用默认音量；记忆：所有直播间共用上一次调节的音量；按直播间记忆：每个直播间分别记住自己的音量</span>
       </div>
       <div class="control">
         <div class="seg">
             <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "off")))">关闭</AwAUI.UI.Button>
-            <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "all")))">统一记忆</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "all")))">记忆</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Settings.Live.VolumeMemory == "room" ? " on" : ""))" @onclick="@(() => Save(StrJson("live", "volumeMemory", "room")))">按直播间记忆</AwAUI.UI.Button>
         <TabGlide />
         </div>
@@ -1589,6 +1627,20 @@
     </div>
     <div class="field">
       <div class="label">
+        <text class="t-b">音量记忆</text>
+        <span>关闭：每次打开视频使用默认音量；记忆：所有视频共用上一次在播放器里调节的音量；窗口记忆：只在当前窗口内记住音量，关闭窗口后重置</span>
+      </div>
+      <div class="control">
+        <div class="seg">
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeMemory == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeMemory", "off")))">关闭</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeMemory", "all")))">记忆</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.VolumeMemory == "window" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "volumeMemory", "window")))">窗口记忆</AwAUI.UI.Button>
+        <TabGlide />
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">
         <text class="t-b">默认倍速</text>
       </div>
       <div class="control">
@@ -1605,12 +1657,12 @@
     <div class="field">
       <div class="label">
         <text class="t-b">倍速记忆</text>
-        <span>关闭：每次打开视频使用默认倍速；统一记忆：所有视频共用上一次在播放器里调节的倍速；窗口记忆：只在当前窗口内记住倍速，关闭窗口后重置</span>
+        <span>关闭：每次打开视频使用默认倍速；记忆：所有视频共用上一次在播放器里调节的倍速；窗口记忆：只在当前窗口内记住倍速，关闭窗口后重置</span>
       </div>
       <div class="control">
         <div class="seg">
             <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "off" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "off")))">关闭</AwAUI.UI.Button>
-            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "all")))">统一记忆</AwAUI.UI.Button>
+            <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "all" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "all")))">记忆</AwAUI.UI.Button>
             <AwAUI.UI.Button class="@("btn-el" + (Settings.Player.SpeedMemory == "window" ? " on" : ""))" @onclick="@(() => Save(StrJson("player", "speedMemory", "window")))">窗口记忆</AwAUI.UI.Button>
         <TabGlide />
         </div>
@@ -1864,6 +1916,50 @@
         <AwAUI.UI.Button class="@("btn-el switch" + (Settings.Assist.ShowButton ? " on" : ""))" @onclick="@(() => Save(Bool("assist", "showButton", !Settings.Assist.ShowButton)))"></AwAUI.UI.Button>
       </div>
     </div>
+  </div>
+}
+
+
+@if (Section == "network")
+{
+  <div class="panel">
+    <div class="section-head">
+      <div class="t-h2">网络代理</div>
+      <div class="hint">为巴哈姆特动画疯或全部网络请求设置代理</div>
+    </div>
+
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">代理地址</text>
+        <span>支持 http、https、socks5，可带用户名密码；留空使用系统代理，例如 http://127.0.0.1:7890</span>
+      </div>
+      <div class="control">
+        <div class="network-proxy-row">
+          <input class="text-input" value="@ProxyUrlValue" placeholder="http://127.0.0.1:7890" aria-label="代理地址" title="@ProxyUrlValue" @oninput="@(e => OnProxyInput(e.Value))" @onblur="@(_ => CommitProxy())" @onkeydown="@(e => ProxyKey(e))" />
+        </div>
+        @if (_proxyError.Value.Length > 0)
+        {
+          <span class="network-proxy-error" role="alert">@_proxyError.Value</span>
+        }
+      </div>
+    </div>
+
+    <div class="field field-stack">
+      <div class="label">
+        <text class="t-b">代理范围</text>
+        <span>默认仅巴哈姆特动画疯走代理；选择全部网络后，视频、直播、弹幕与图片请求也会经过代理</span>
+      </div>
+      <div class="control">
+        <div class="seg" role="group" aria-label="代理范围">
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Network.ProxyMode == NetworkProxy.ModeOff ? " on" : ""))" aria-pressed="@(Settings.Network.ProxyMode == NetworkProxy.ModeOff ? "true" : "false")" @onclick="@(() => SetProxyMode(NetworkProxy.ModeOff))">不使用</AwAUI.UI.Button>
+           <AwAUI.UI.Button class="@("btn-el" + (Settings.Network.ProxyMode == NetworkProxy.ModeBahamut ? " on" : ""))" aria-pressed="@(Settings.Network.ProxyMode == NetworkProxy.ModeBahamut ? "true" : "false")" @onclick="@(() => SetProxyMode(NetworkProxy.ModeBahamut))">巴哈姆特弹幕</AwAUI.UI.Button>
+          <AwAUI.UI.Button class="@("btn-el" + (Settings.Network.ProxyMode == NetworkProxy.ModeAll ? " on" : ""))" aria-pressed="@(Settings.Network.ProxyMode == NetworkProxy.ModeAll ? "true" : "false")" @onclick="@(() => SetProxyMode(NetworkProxy.ModeAll))">全部网络</AwAUI.UI.Button>
+          <TabGlide />
+        </div>
+      </div>
+    </div>
+
+    <div class="hint">修改保存后立即生效，无需重启。本地媒体代理服务始终保持直连，不会把本地播放请求发往代理。</div>
   </div>
 }
 
