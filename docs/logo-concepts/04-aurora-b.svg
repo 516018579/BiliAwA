@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#0B1626"/>
+      <stop offset="0.55" stop-color="#0E1322"/>
+      <stop offset="1" stop-color="#090B14"/>
+    </linearGradient>
+    <linearGradient id="aur1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF6FA5"/>
+      <stop offset="0.5" stop-color="#A487FF"/>
+      <stop offset="1" stop-color="#5ED6FF"/>
+    </linearGradient>
+    <linearGradient id="aur2" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#5ED6FF"/>
+      <stop offset="0.5" stop-color="#7A8BFF"/>
+      <stop offset="1" stop-color="#FF7EAC"/>
+    </linearGradient>
+    <linearGradient id="bAurora" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#D6F5FF"/>
+      <stop offset="0.32" stop-color="#91C8FF"/>
+      <stop offset="0.64" stop-color="#B49CFF"/>
+      <stop offset="1" stop-color="#FF8FB5"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.45"/>
+    </linearGradient>
+    <filter id="blurAurora" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <filter id="bGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="20" stdDeviation="26" flood-color="#5E7BFF" flood-opacity="0.42"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="tileClip"><rect x="96" y="96" width="832" height="832" rx="186"/></clipPath>
+    <mask id="bMask">
+      <path d="M 356 238 H 520 C 634 238 706 290 706 374 C 706 434 674 480 618 504 C 690 522 742 576 742 666 C 742 750 668 798 554 798 H 356 C 334 798 320 784 320 762 V 274 C 320 252 334 238 356 238 Z" fill="#FFFFFF"/>
+      <rect x="448" y="308" width="150" height="126" rx="60" fill="#000000"/>
+      <rect x="448" y="544" width="184" height="180" rx="82" fill="#000000"/>
+    </mask>
+    <mask id="sheenMask">
+      <path d="M 356 238 H 520 C 634 238 706 290 706 374 C 706 434 674 480 618 504 C 690 522 742 576 742 666 C 742 750 668 798 554 798 H 356 C 334 798 320 784 320 762 V 274 C 320 252 334 238 356 238 Z" fill="#FFFFFF"/>
+      <rect x="448" y="308" width="150" height="126" rx="60" fill="#000000"/>
+      <rect x="448" y="544" width="184" height="180" rx="82" fill="#000000"/>
+    </mask>
+    <radialGradient id="glowA" cx="0.2" cy="0.18" r="0.8">
+      <stop offset="0" stop-color="#FB7299" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FB7299" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.86" cy="0.85" r="0.8">
+      <stop offset="0" stop-color="#5ED6FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5ED6FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.3"/>
+      <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#glowA)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#glowB)"/>
+  <g clip-path="url(#tileClip)">
+    <g filter="url(#blurAurora)" fill="none" stroke-linecap="round">
+      <path d="M -70 780 C 160 560 330 820 560 610 C 720 460 860 540 1110 290" stroke="url(#aur1)" stroke-width="150" opacity="0.62"/>
+      <path d="M 70 910 C 250 730 420 770 600 590 C 760 430 900 470 1100 190" stroke="url(#aur2)" stroke-width="86" opacity="0.42"/>
+    </g>
+    <circle cx="512" cy="512" r="318" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="3" stroke-dasharray="2 20" stroke-linecap="round"/>
+  </g>
+  <g filter="url(#bGlow)">
+    <rect x="310" y="228" width="450" height="584" fill="url(#bAurora)" mask="url(#bMask)"/>
+  </g>
+  <g mask="url(#sheenMask)">
+    <path d="M 320 238 L 742 238 L 742 470 C 650 420 480 370 320 380 Z" fill="#FFFFFF" fill-opacity="0.28"/>
+  </g>
+  <path d="M 356 238 H 520 C 634 238 706 290 706 374 C 706 434 674 480 618 504 C 690 522 742 576 742 666 C 742 750 668 798 554 798 H 356 C 334 798 320 784 320 762 V 274 C 320 252 334 238 356 238 Z" fill="none" stroke="url(#edge)" stroke-width="4"/>
+  <g transform="translate(790 260)">
+    <path d="M 0 -38 C 6 -13 13 -6 38 0 C 13 6 6 13 0 38 C -6 13 -13 6 -38 0 C -13 -6 -6 -13 0 -38 Z" fill="#DDF6FF"/>
+  </g>
+  <g transform="translate(838 330)">
+    <path d="M 0 -15 C 3 -5 5 -3 15 0 C 5 3 3 5 0 15 C -3 5 -5 3 -15 0 C -5 -3 -3 -5 0 -15 Z" fill="#FFD0E1"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

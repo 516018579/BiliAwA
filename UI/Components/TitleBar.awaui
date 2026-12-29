@@ -9,7 +9,7 @@
   }
 
   <div class="brand">
-    <span class="brand-mark">B</span>
+    <span class="brand-mark"><Icon Document="@Icons.Get("AppLogo")" Size="26px" /></span>
     <span>BiliAwA</span>
   </div>
 

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0.05" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#FFFDF9"/>
+      <stop offset="0.55" stop-color="#F6F1E9"/>
+      <stop offset="1" stop-color="#EDE5DA"/>
+    </linearGradient>
+    <radialGradient id="pinkWash" cx="0.1" cy="0.08" r="0.8">
+      <stop offset="0" stop-color="#FFB3CB" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#FFB3CB" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueWash" cx="0.92" cy="0.92" r="0.8">
+      <stop offset="0" stop-color="#A8C1FF" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#A8C1FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="split" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF97B7"/>
+      <stop offset="0.46" stop-color="#FB7299"/>
+      <stop offset="0.5" stop-color="#FB6A95"/>
+      <stop offset="0.5" stop-color="#7AA2FF"/>
+      <stop offset="1" stop-color="#5F87FF"/>
+    </linearGradient>
+    <filter id="bShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#3C2454" flood-opacity="0.17"/>
+    </filter>
+    <mask id="bMask">
+      <path d="M 356 238 H 520 C 634 238 706 290 706 374 C 706 434 674 480 618 504 C 690 522 742 576 742 666 C 742 750 668 798 554 798 H 356 C 334 798 320 784 320 762 V 274 C 320 252 334 238 356 238 Z" fill="#FFFFFF"/>
+      <rect x="448" y="310" width="150" height="124" rx="60" fill="#000000"/>
+      <path d="M 456 550 L 620 626 L 456 702 Z" fill="#000000" stroke="#000000" stroke-width="34" stroke-linejoin="round"/>
+    </mask>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#5F4B75" stop-opacity="0.14"/>
+    </linearGradient>
+  </defs>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#pinkWash)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#blueWash)"/>
+  <g filter="url(#bShadow)">
+    <rect x="310" y="228" width="450" height="584" fill="url(#split)" mask="url(#bMask)"/>
+  </g>
+  <g transform="translate(778 256)">
+    <path d="M 0 -34 C 6 -12 12 -6 34 0 C 12 6 6 12 0 34 C -6 12 -12 6 -34 0 C -12 -6 -6 -12 0 -34 Z" fill="#2B1D3A"/>
+  </g>
+  <circle cx="834" cy="322" r="10" fill="#FB7299"/>
+  <circle cx="792" cy="334" r="6" fill="#7AA2FF"/>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

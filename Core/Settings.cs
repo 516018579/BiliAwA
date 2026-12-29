@@ -258,6 +258,8 @@ public sealed class SettingsModel
     public bool CompactSidebar { get; set; }
     public string WindowMode { get; set; } = "single";
     public string VideoLayout { get; set; } = "web";
+    /// <summary>播放页右侧面板宽度（CSS 像素）；0 表示使用当前布局的默认宽度。</summary>
+    public double SidePanelWidth { get; set; }
     public RecommendSettings Recommend { get; set; } = new();
     public DynamicSettings Dynamic { get; set; } = new();
     public DanmakuSettings Danmaku { get; set; } = new();
@@ -288,6 +290,8 @@ public sealed class SettingsModel
         if (s.Accent.Length == 0) s.Accent = d.Accent;
         if (s.WindowMode is not ("single" or "multi")) s.WindowMode = d.WindowMode;
         if (s.VideoLayout is not ("web" or "client")) s.VideoLayout = d.VideoLayout;
+        if (!double.IsFinite(s.SidePanelWidth) || s.SidePanelWidth < 240 || s.SidePanelWidth > 4096)
+            s.SidePanelWidth = 0;
         if (s.Glass <= 0) s.Glass = d.Glass;
         if (s.ScrollAnimation is not ("spring" or "chromium" or "multiplatform" or "off"))
             s.ScrollAnimation = d.ScrollAnimation;

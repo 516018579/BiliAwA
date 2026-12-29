@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0.05" y1="0.02" x2="0.95" y2="0.98">
+      <stop offset="0" stop-color="#171327"/>
+      <stop offset="0.5" stop-color="#1C1633"/>
+      <stop offset="1" stop-color="#2A1730"/>
+    </linearGradient>
+    <radialGradient id="pinkGlow" gradientUnits="userSpaceOnUse" cx="190" cy="170" r="470">
+      <stop offset="0" stop-color="#FB7299" stop-opacity="0.48"/>
+      <stop offset="0.55" stop-color="#FB7299" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FB7299" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueGlow" gradientUnits="userSpaceOnUse" cx="830" cy="850" r="490">
+      <stop offset="0" stop-color="#5E8FFF" stop-opacity="0.48"/>
+      <stop offset="0.55" stop-color="#5E8FFF" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#5E8FFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violetGlow" gradientUnits="userSpaceOnUse" cx="512" cy="500" r="450">
+      <stop offset="0" stop-color="#9C79FF" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#9C79FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gloss" cx="0.2" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>    <radialGradient id="shade" cx="0.85" cy="1" r="0.7">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.2"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="96" y="96" width="832" height="832" rx="186"/></clipPath>
+    <filter id="tileShadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#000000" flood-opacity="0.3"/>
+    </filter>
+    <linearGradient id="blueGrad" gradientUnits="userSpaceOnUse" x1="190" y1="360" x2="380" y2="630">
+      <stop offset="0" stop-color="#8CBDFF"/>
+      <stop offset="1" stop-color="#4D7CF4"/>
+    </linearGradient>
+    <linearGradient id="pinkGrad" gradientUnits="userSpaceOnUse" x1="644" y1="360" x2="834" y2="630">
+      <stop offset="0" stop-color="#FFA6C4"/>
+      <stop offset="1" stop-color="#F25386"/>
+    </linearGradient>
+    <linearGradient id="wGrad" gradientUnits="userSpaceOnUse" x1="434" y1="460" x2="590" y2="630">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE6EF"/>
+    </linearGradient>
+    <filter id="wGlow" x="-15%" y="-25%" width="130%" height="155%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.5 0" result="soft"/>
+      <feMerge><feMergeNode in="soft"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#tileShadow)"><rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/></g>
+  <g clip-path="url(#tileClip)">
+    <rect x="96" y="96" width="832" height="832" fill="url(#pinkGlow)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#blueGlow)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#violetGlow)"/>
+    <g opacity="0.6">
+      <circle cx="512" cy="512" r="360" fill="none" stroke="#FFFFFF" stroke-opacity="0.055" stroke-width="2"/>
+      <circle cx="512" cy="512" r="445" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="2"/>
+    </g>
+    <g transform="rotate(-28 512 512)">
+      <rect x="-240" y="286" width="1500" height="126" fill="#FFFFFF" opacity="0.04"/>
+    </g>
+    <rect x="96" y="96" width="832" height="832" fill="url(#gloss)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#shade)"/>
+    <g transform="translate(268 246) rotate(0) scale(0.5)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#FFC2D6"/></g>
+    <g transform="translate(768 770) rotate(0) scale(0.42)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#AFC9FF"/></g>
+  </g>
+  <g transform="translate(0 -10)" fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#wGlow)">
+    <path d="M 198 624 L 284 372 L 370 624" stroke="url(#blueGrad)" stroke-width="46"/>
+    <path d="M 223 532 L 345 532" stroke="url(#blueGrad)" stroke-width="40"/>
+    <path d="M 654 624 L 740 372 L 826 624" stroke="url(#pinkGrad)" stroke-width="46"/>
+    <path d="M 679 532 L 801 532" stroke="url(#pinkGrad)" stroke-width="40"/>
+    <path d="M 434 470 C 438 562 452 626 478 626 C 498 626 508 590 512 538 C 516 590 526 626 546 626 C 572 626 586 562 590 470" stroke="url(#wGrad)" stroke-width="46"/>
+  </g>
+  <g transform="translate(0 -8)" fill="none" stroke-linecap="round">
+    <path d="M 420 716 L 508 716" stroke="#6F98FF" stroke-width="14"/>
+    <path d="M 536 716 L 624 716" stroke="#FB7299" stroke-width="14"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

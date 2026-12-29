@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0.05" y1="0.02" x2="0.95" y2="0.98">
+      <stop offset="0" stop-color="#FFA6C6"/>
+      <stop offset="0.45" stop-color="#FB769E"/>
+      <stop offset="1" stop-color="#E94B7D"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" gradientUnits="userSpaceOnUse" cx="245" cy="170" r="430">
+      <stop offset="0" stop-color="#FFF3DA" stop-opacity="0.55"/>
+      <stop offset="0.6" stop-color="#FFF3DA" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FFF3DA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueGlow" gradientUnits="userSpaceOnUse" cx="820" cy="850" r="440">
+      <stop offset="0" stop-color="#7097FF" stop-opacity="0.36"/>
+      <stop offset="0.6" stop-color="#7097FF" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#7097FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gloss" cx="0.2" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" cx="0.85" cy="1" r="0.72">
+      <stop offset="0" stop-color="#8E1C42" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#8E1C42" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#7A1637" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="tvBody" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#FFF6F9"/>
+      <stop offset="1" stop-color="#FFDDE9"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="96" y="96" width="832" height="832" rx="186"/></clipPath>
+    <clipPath id="mouthLeftClip" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="512" height="1024"/></clipPath>
+    <filter id="tileShadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="tvShadow" x="-35%" y="-35%" width="170%" height="170%">
+      <feDropShadow dx="0" dy="20" stdDeviation="20" flood-color="#7F1E45" flood-opacity="0.36"/>
+    </filter>
+  </defs>
+  <g filter="url(#tileShadow)"><rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/></g>
+  <g clip-path="url(#tileClip)">
+    <rect x="96" y="96" width="832" height="832" fill="url(#warmGlow)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#blueGlow)"/>
+    <g transform="rotate(-10 512 512)">
+      <rect x="-220" y="286" width="1480" height="72" fill="#FFFFFF" opacity="0.07"/>
+      <rect x="-220" y="682" width="1480" height="44" fill="#FFFFFF" opacity="0.055"/>
+    </g>
+    <rect x="96" y="96" width="832" height="832" fill="url(#gloss)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#shade)"/>
+    <rect x="148" y="158" width="202" height="56" rx="28" fill="#FFFFFF" fill-opacity="0.27"/>
+    <rect x="760" y="296" width="98" height="24" rx="12" fill="#FFFFFF" fill-opacity="0.25"/>
+    <circle cx="806" cy="236" r="13" fill="#FFFFFF" fill-opacity="0.55"/>
+    <rect x="148" y="758" width="136" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.22"/>
+    <g transform="translate(770 252) scale(0.46)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#FFFFFF" fill-opacity="0.82"/></g>
+    <g transform="translate(250 774) scale(0.36)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#FFF4E4" fill-opacity="0.8"/></g>
+    <g transform="translate(512 520) scale(1.08) translate(-512 -520)">
+    <g fill="none" stroke-linecap="round">
+      <path d="M 458 350 L 390 276" stroke="#6F98FF" stroke-width="32"/>
+      <path d="M 566 350 L 634 276" stroke="#FFF1DE" stroke-width="32"/>
+      <path d="M 382 680 L 358 732" stroke="#6F98FF" stroke-width="36"/>
+      <path d="M 642 680 L 666 732" stroke="#FFF1DE" stroke-width="36"/>
+    </g>
+    <g filter="url(#tvShadow)">
+      <rect x="282" y="350" width="460" height="336" rx="92" fill="url(#tvBody)"/>
+    </g>
+    <rect x="286" y="354" width="452" height="328" rx="88" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="4"/>
+  <g transform="translate(512 524) scale(0.94) translate(-512 -532)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 368 510 L 418 472 Q 430 463 442 472 L 492 510" stroke="#4F88FF" stroke-width="26"/>
+      <path d="M 532 510 L 582 472 Q 594 463 606 472 L 656 510" stroke="#2C2148" stroke-width="26"/>
+      <path d="M 456 582 C 458 596 472 602 488 602 C 501 602 510 594 512 584 C 514 594 523 602 536 602 C 552 602 566 596 568 582" stroke="#2C2148" stroke-width="22"/>
+      <path d="M 456 582 C 458 596 472 602 488 602 C 501 602 510 594 512 584 C 514 594 523 602 536 602 C 552 602 566 596 568 582" stroke="#4F88FF" stroke-width="22" clip-path="url(#mouthLeftClip)"/>
+    </g>
+  </g>
+    <circle cx="512" cy="662" r="6.5" fill="#FB7299" fill-opacity="0.8"/>
+    </g>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0.04" y1="0.02" x2="0.96" y2="0.98">
+      <stop offset="0" stop-color="#5880FF"/>
+      <stop offset="0.48" stop-color="#746CFF"/>
+      <stop offset="1" stop-color="#AC6AF0"/>
+    </linearGradient>
+    <radialGradient id="pinkGlow" gradientUnits="userSpaceOnUse" cx="260" cy="820" r="470">
+      <stop offset="0" stop-color="#FF96B8" stop-opacity="0.5"/>
+      <stop offset="0.55" stop-color="#FF96B8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FF96B8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyanGlow" gradientUnits="userSpaceOnUse" cx="790" cy="180" r="420">
+      <stop offset="0" stop-color="#7FE3FF" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#7FE3FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gloss" cx="0.2" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>    <radialGradient id="shade" cx="0.85" cy="1" r="0.7">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.5"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.2"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="96" y="96" width="832" height="832" rx="186"/></clipPath>
+    <clipPath id="mouthLeftClip" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="512" height="1024"/></clipPath>
+    <filter id="tileShadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#000000" flood-opacity="0.3"/>
+    </filter>
+    <linearGradient id="bubbleFill" gradientUnits="userSpaceOnUse" x1="0" y1="196" x2="0" y2="804">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.62" stop-color="#FFFDFE"/>
+      <stop offset="1" stop-color="#F1EAFF"/>
+    </linearGradient>
+    <filter id="bubbleShadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#2A1C68" flood-opacity="0.38"/>
+    </filter>
+    <filter id="bubbleSoft" x="-25%" y="-25%" width="150%" height="160%">
+      <feGaussianBlur stdDeviation="26" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.35 0"/>
+    </filter>
+  </defs>
+  <g filter="url(#tileShadow)"><rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/></g>
+  <g clip-path="url(#tileClip)">
+    <rect x="96" y="96" width="832" height="832" fill="url(#pinkGlow)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#cyanGlow)"/>
+    <g transform="rotate(-12 512 512)">
+      <rect x="-220" y="274" width="1480" height="96" fill="#FFFFFF" opacity="0.055"/>
+      <rect x="-220" y="680" width="1480" height="54" fill="#FFFFFF" opacity="0.045"/>
+    </g>
+    <rect x="96" y="96" width="832" height="832" fill="url(#gloss)"/>
+    <rect x="96" y="96" width="832" height="832" fill="url(#shade)"/>
+    <g filter="url(#bubbleSoft)" opacity="0.55">
+      <rect x="212" y="196" width="600" height="464" rx="146" fill="#3A2B9B"/>
+    </g>
+    <g transform="rotate(-4 512 490)" filter="url(#bubbleShadow)">
+      <path d="M 298 628 C 286 690 260 744 222 790 C 302 782 380 744 434 664 Z" fill="url(#bubbleFill)"/>
+      <rect x="212" y="196" width="600" height="464" rx="146" fill="url(#bubbleFill)"/>
+    </g>
+    <g transform="rotate(-4 512 490)">
+      <rect x="230" y="214" width="564" height="428" rx="128" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="3"/>
+  <g transform="translate(512 445) scale(1.22) translate(-512 -532)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 368 510 L 418 472 Q 430 463 442 472 L 492 510" stroke="#4D88FF" stroke-width="26"/>
+      <path d="M 532 510 L 582 472 Q 594 463 606 472 L 656 510" stroke="#2B2148" stroke-width="26"/>
+      <path d="M 456 582 C 458 596 472 602 488 602 C 501 602 510 594 512 584 C 514 594 523 602 536 602 C 552 602 566 596 568 582" stroke="#2B2148" stroke-width="22"/>
+      <path d="M 456 582 C 458 596 472 602 488 602 C 501 602 510 594 512 584 C 514 594 523 602 536 602 C 552 602 566 596 568 582" stroke="#4D88FF" stroke-width="22" clip-path="url(#mouthLeftClip)"/>
+    </g>
+  </g>
+    </g>
+    <g opacity="0.85">
+      <rect x="132" y="196" width="138" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.22"/>
+      <rect x="752" y="742" width="120" height="38" rx="19" fill="#FFFFFF" fill-opacity="0.2"/>
+    </g>
+    <g transform="translate(258 772) rotate(-8) scale(0.7)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#FFD0DF"/></g>
+    <g transform="translate(804 250) rotate(8) scale(0.6)"><path d="M 0 -24 Q 4 -4 24 0 Q 4 4 0 24 Q -4 4 -24 0 Q -4 -4 0 -24 Z" fill="#D6E4FF"/></g>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

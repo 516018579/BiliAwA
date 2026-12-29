@@ -1,10 +1,11 @@
 @using System.Diagnostics
 @using System.Text.Json
+@using AwAUI.Platform
 
 @if (_client)
 {
     <div class="page vw-page">
-        <div class="@("vw" + (_sideCollapsed.Value ? " collapsed" : ""))">
+        <div class="@("vw" + (_sideCollapsed.Value ? " collapsed" : ""))" style="@PageStyle" @ref="_pageRef">
             <div class="vw-main" @onscroll="OnVideoMainScroll">
                 <div class="vw-stage">
                     @* The host is mounted immediately so WebKit's process and the surface exist before
@@ -29,6 +30,10 @@
                         }
                     </div>
                 </div>
+            </div>
+            <div class="vw-split" @ref="_splitRef" role="separator" aria-orientation="vertical" aria-label="调整左右面板宽度" title="拖动调整左右面板宽度"
+                 @onpointerdown="OnSplitPointerDown" @onpointermove="OnSplitPointerMove" @onpointerup="OnSplitPointerUp" @onpointercancel="OnSplitPointerCancel">
+                <div class="vw-split-line"></div>
             </div>
             <div class="vw-side">
                 <div class="vw-tabs">
@@ -140,7 +145,7 @@
 }
 else
 {
-    <div class="page video-page">
+    <div class="page video-page" style="@PageStyle" @ref="_pageRef">
         <div class="video-main">
             <div class="@(Rounded ? "player" : "player flat-corners")">
                 @if (_detail.Value is { IsUpowerExclusive: true, IsUpowerPlay: false })
@@ -202,6 +207,10 @@ else
             {
                 <CommentList Aid="@CommentOid" Items="@_comments.Value" Total="@(_pgc ? _commentTotal.Value : c2.Stat.Reply)" More="@_commentMore.Value" Loading="@_commentLoading.Value" OnMore="@MoreComments" Sort="@_commentSort.Value" OnSort="@SortComments" OnSent="@ReloadComments" />
             }
+        </div>
+        <div class="vw-split" @ref="_splitRef" role="separator" aria-orientation="vertical" aria-label="调整左右面板宽度" title="拖动调整左右面板宽度"
+             @onpointerdown="OnSplitPointerDown" @onpointermove="OnSplitPointerMove" @onpointerup="OnSplitPointerUp" @onpointercancel="OnSplitPointerCancel">
+            <div class="vw-split-line"></div>
         </div>
         <div class="video-side">
           <div class="video-side-scroll" @ref="_railScrollRef" @onscroll="OnRelatedScroll" @onwheel="OnRelatedWheel">
@@ -294,6 +303,21 @@ else
     private double _beat;
     private readonly State<bool> _playing = new(false);
     private readonly State<bool> _sideCollapsed = new(false);
+    private const double MinMainWidth = 460;
+    private const double MinSideWidth = 240;
+    private const double MaxSideRatio = 0.6;
+    private readonly State<double> _sideWidth = new(0);
+    private readonly Ref<Element> _pageRef = new();
+    private readonly Ref<Element> _splitRef = new();
+    // Mouse pointers report id 0, so -1 (not 0) is the "no active drag" sentinel.
+    private long _splitPointerId = -1;
+    private double _splitStartX;
+    private double _splitStartCursorX;
+    private bool _splitUseNativeCursor;
+    private System.Threading.Timer? _splitPoll;
+    private int _splitPollGeneration;
+    private double _splitStartSide;
+    private double _splitSide;
     private string _loadedKey = "";
     private string _loadedStrategy = "";
     private CancellationTokenSource? _cts;
@@ -352,20 +376,157 @@ else
     private SettingsModel Settings => AppState.Settings.Value;
     private bool Rounded => Settings.Player.RoundedCorners;
     private float PlayerRadius => Rounded ? (_client ? 16f : 24f) : 0f;
+    private double DefaultSideWidth => _client ? 330 : 320;
+    private double SideWidth => _sideWidth.Value > 0 ? _sideWidth.Value : DefaultSideWidth;
+    private string PageStyle => "--vw-side-width:" + Px(SideWidth) + ";";
+
+    private static string Px(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "px";
+
+    private double MaxSideWidth(double pageWidth)
+    {
+        var gap = _client ? 10d : 26d;
+        var maxSide = Math.Min(pageWidth * MaxSideRatio, pageWidth - MinMainWidth - gap);
+        return Math.Max(MinSideWidth, maxSide);
+    }
+
+    private void OnSplitPointerDown(PointerEvent e)
+    {
+        if (!e.IsPrimary) return;
+        if (e.PointerType == PointerType.Mouse && e.Button != PointerButtons.Left) return;
+        if (_pageRef.Current is not { } page || _splitRef.Current is not { } handle) return;
+        _splitPointerId = e.PointerId;
+        _splitStartX = e.Position.X;
+        _splitStartSide = SideWidth;
+        _splitSide = _splitStartSide;
+        _splitUseNativeCursor = e.PointerType == PointerType.Mouse
+            && MouseProbe.TryGetCursorX(out _splitStartCursorX)
+            && MouseProbe.LeftButtonDown();
+        handle.SetPointerCapture(e.PointerId);
+        page.SetStyleOverride("cursor", "col-resize");
+        page.SetStyleOverride("user-select", "none");
+        if (_splitUseNativeCursor) StartSplitPolling();
+        e.PreventDefault();
+        e.StopPropagation();
+    }
+
+    private void OnSplitPointerMove(PointerEvent e)
+    {
+        if (_splitPointerId < 0 || e.PointerId != _splitPointerId) return;
+        if (_splitUseNativeCursor) return;
+        UpdateSplitDrag(_splitStartSide - (e.Position.X - _splitStartX));
+    }
+
+    private void StartSplitPolling()
+    {
+        StopSplitPolling();
+        var generation = ++_splitPollGeneration;
+        _splitPoll = new System.Threading.Timer(_ =>
+        {
+            if (_splitPointerId < 0 || generation != _splitPollGeneration) return;
+            if (UiThread.Defer(() => PollSplitPointer(generation))) return;
+            PollSplitPointer(generation);
+        }, null, 0, 16);
+    }
+
+    private void StopSplitPolling()
+    {
+        _splitPollGeneration++;
+        _splitPoll?.Dispose();
+        _splitPoll = null;
+    }
+
+    private void PollSplitPointer(int generation)
+    {
+        if (_splitPointerId < 0 || generation != _splitPollGeneration || !IsMounted) return;
+        if (!_splitUseNativeCursor) return;
+        // The native player sits above the shell and swallows DOM pointer events. Follow the
+        // OS cursor while the drag crosses it; the web view keeps painting live video.
+        if (!MouseProbe.LeftButtonDown())
+        {
+            FinishSplitDrag(_splitPointerId);
+            return;
+        }
+        if (!MouseProbe.TryGetCursorX(out var cursorX)) return;
+        UpdateSplitDrag(_splitStartSide - (cursorX - _splitStartCursorX));
+    }
+
+    private void UpdateSplitDrag(double next)
+    {
+        if (_pageRef.Current is not { } page) return;
+        var width = page.GetBoundingClientRect().Width;
+        if (width <= 0) return;
+        var maxSide = MaxSideWidth(width);
+        next = Math.Clamp(next, MinSideWidth, maxSide);
+        if (Math.Abs(next - _splitSide) < 0.01) return;
+        _splitSide = next;
+        page.SetStyleOverride("--vw-side-width", Px(next));
+    }
+
+    private void OnSplitPointerUp(PointerEvent e) => FinishSplitDrag(e.PointerId);
+
+    private void OnSplitPointerCancel(PointerEvent e) => FinishSplitDrag(e.PointerId);
+
+    private void FinishSplitDrag(long pointerId)
+    {
+        if (_splitPointerId < 0 || pointerId != _splitPointerId) return;
+        StopSplitPolling();
+        _splitUseNativeCursor = false;
+        var handle = _splitRef.Current;
+        if (handle is not null && handle.HasPointerCapture(_splitPointerId))
+            handle.ReleasePointerCapture(_splitPointerId);
+        _splitPointerId = -1;
+        if (_pageRef.Current is { } page)
+        {
+            page.SetStyleOverride("cursor", null);
+            page.SetStyleOverride("user-select", null);
+        }
+        if (_splitSide > 0)
+        {
+            var width = _splitSide;
+            var changed = Math.Abs(width - _splitStartSide) > 0.01;
+            _splitSide = 0;
+            _sideWidth.Value = width;
+            if (_windowCtx is not null) _windowCtx.SidePanelWidth = width;
+            if (changed)
+            {
+                var value = width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                _ = AppState.UpdateSettingsJsonAsync("{\"sidePanelWidth\":" + value + "}");
+            }
+        }
+    }
 
     protected override void OnMount()
     {
         base.OnMount();
         _windowCtx = Ctx;
+        if (Ctx.SidePanelWidth is > 0 and var sideWidth) _sideWidth.Value = sideWidth;
+        else if (Settings.SidePanelWidth >= MinSideWidth) _sideWidth.Value = Settings.SidePanelWidth;
         Ctx.Route.Changed += OnRoute;
         AppState.MainScrolled += OnMainScrolled;
         DanmakuSources.Changed += OnDanmakuSourcesChanged;
         Start();
         Root?.RequestAfterLayout(DisableRailScrollAnchoring);
+        Root?.RequestAfterLayout(ClampSideWidthToPage);
+    }
+
+    private void ClampSideWidthToPage()
+    {
+        if (_splitPointerId >= 0 || _pageRef.Current is not { } page) return;
+        var pageWidth = page.GetBoundingClientRect().Width;
+        if (pageWidth <= 0) return;
+        var maxSide = MaxSideWidth(pageWidth);
+        if (SideWidth > maxSide + 0.01) _sideWidth.Value = maxSide;
+        else if (SideWidth < MinSideWidth - 0.01) _sideWidth.Value = MinSideWidth;
     }
 
     protected override void OnUnmount()
     {
+        StopSplitPolling();
+        _splitUseNativeCursor = false;
+        if (_splitPointerId >= 0 && _splitRef.Current is { } split
+            && split.HasPointerCapture(_splitPointerId))
+            split.ReleasePointerCapture(_splitPointerId);
+        _splitPointerId = -1;
         Ctx.Route.Changed -= OnRoute;
         AppState.MainScrolled -= OnMainScrolled;
         DanmakuSources.Changed -= OnDanmakuSourcesChanged;

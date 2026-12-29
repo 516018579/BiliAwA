@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0.05" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#FF9CBC"/>
+      <stop offset="0.42" stop-color="#FB7299"/>
+      <stop offset="1" stop-color="#E84673"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx="0.2" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" cx="0.85" cy="1" r="0.7">
+      <stop offset="0" stop-color="#A81E4A" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#A81E4A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="playFill" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE9F0"/>
+    </linearGradient>
+    <filter id="playShadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="24" stdDeviation="26" flood-color="#8E1E42" flood-opacity="0.4"/>
+    </filter>
+    <filter id="pillShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#9B2047" flood-opacity="0.26"/>
+    </filter>
+    <clipPath id="tileClip"><rect x="96" y="96" width="832" height="832" rx="186"/></clipPath>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#7A1637" stop-opacity="0.22"/>
+    </linearGradient>
+  </defs>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#tile)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#gloss)"/>
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#shade)"/>
+  <g clip-path="url(#tileClip)">
+    <g transform="rotate(-8 512 512)">
+      <rect x="20" y="300" width="980" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.13"/>
+      <rect x="10" y="650" width="990" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.11"/>
+    </g>
+  </g>
+  <g filter="url(#pillShadow)">
+    <rect x="152" y="176" width="236" height="68" rx="34" fill="#FFFFFF" fill-opacity="0.96"/>
+    <circle cx="190" cy="210" r="19" fill="#6F98FF"/>
+    <rect x="220" y="198" width="112" height="11" rx="5.5" fill="#FB7299"/>
+    <rect x="220" y="219" width="72" height="9" rx="4.5" fill="#F7B5C9"/>
+  </g>
+  <rect x="702" y="292" width="164" height="50" rx="25" fill="#FFFFFF" fill-opacity="0.34"/>
+  <rect x="752" y="356" width="140" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.22"/>
+  <rect x="128" y="684" width="204" height="62" rx="31" fill="#FFFFFF" fill-opacity="0.34"/>
+  <g filter="url(#pillShadow)">
+    <rect x="654" y="722" width="218" height="68" rx="34" fill="#678FFF"/>
+    <circle cx="692" cy="756" r="18" fill="#FFFFFF" fill-opacity="0.95"/>
+    <rect x="722" y="744" width="104" height="11" rx="5.5" fill="#FFFFFF" fill-opacity="0.95"/>
+    <rect x="722" y="765" width="66" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.62"/>
+  </g>
+  <g filter="url(#playShadow)">
+    <path d="M 408 306 L 408 718 L 710 512 Z" fill="url(#playFill)" stroke="url(#playFill)" stroke-width="64" stroke-linejoin="round"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="182" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>

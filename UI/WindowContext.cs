@@ -31,6 +31,12 @@ public sealed class WindowContext
     /// </summary>
     public double? VolumeMemory { get; set; }
 
+    /// <summary>
+    /// 播放页左右分割面板的当前宽度（像素）：同一窗口中切换视频时立即沿用；
+    /// 持久化由设置中的 <see cref="BiliAwA.Core.SettingsModel.SidePanelWidth"/> 负责。
+    /// </summary>
+    public double? SidePanelWidth { get; set; }
+
     public State<bool> PlayerFullscreen { get; } = new(false);
 
     public event Action<bool>? PlayerFullscreenChanged;
