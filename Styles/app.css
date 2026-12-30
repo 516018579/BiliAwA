@@ -1186,72 +1186,71 @@ img {
   margin-top: 8px;
 }
 
-/* Virtual home grids compute the cover height from the column width instead of
-   relying on aspect-ratio. The placeholder mirrors both the cover and the full
-   title/owner chrome so replacing it with a real card changes no bounds. */
-.virtual-grid-skeleton .virtual-sk-card {
-  position: absolute;
-  display: block;
+/* Shared skeleton tile: feed-grid placeholders, the hero side rail and the
+   per-cover loading overlay inside VideoTile all render the same structure via
+   CardSkeleton, so their geometry, text bars and shimmer stay identical. */
+.sk-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-
-.virtual-sk-card .sk.thumb {
+.sk-tile .sk.thumb,
+.sk-tile .sk.poster {
   width: 100%;
   flex: none;
   border-radius: var(--radius-md);
 }
-
-.virtual-sk-card .sk.line {
+.sk-tile .sk.line {
   height: 14px;
   margin: 12px 2px 0;
   border-radius: 6px;
 }
-
-.virtual-sk-card .sk.line.short {
+.sk-tile .sk.line.short {
   width: 62%;
   margin-top: 7px;
 }
-
-.virtual-sk-card .sk.subrow {
+.sk-tile-sub {
   display: flex;
   align-items: center;
   gap: 6px;
   height: 18px;
   margin: 13px 2px 0;
 }
-
-.virtual-sk-card .sk.face {
+.sk-tile-sub .sk.face {
   width: 16px;
   height: 16px;
   flex: none;
   border-radius: 50%;
 }
-
-.virtual-sk-card .sk.meta {
+.sk-tile-sub .sk.meta {
   width: 82px;
   height: 10px;
   border-radius: 5px;
 }
 
-/* Bangumi/cinema CF cards: same 2:3 poster and title/desc chrome as .cf-card. */
-.virtual-sk-card.cf-sk .sk.thumb {
-  border-radius: 10px;
+/* Virtual grids place their cards absolutely; geometry comes from GridSkeleton. */
+.virtual-grid-skeleton .virtual-sk-card {
+  position: absolute;
 }
 
-.virtual-sk-card.cf-sk .sk.line.title {
+/* Bangumi/cinema CF cards keep their 2:3 poster and larger two-line chrome. */
+.sk-tile.cf-sk .sk.thumb {
+  border-radius: 10px;
+}
+.sk-tile.cf-sk .sk.line.lead {
   height: 20px;
   margin: 10px 0 0;
   border-radius: 6px;
 }
-
-.virtual-sk-card.cf-sk .sk.line.short {
+.sk-tile.cf-sk .sk.line.short {
   width: 58%;
   height: 16px;
   margin: 4px 0 0;
   border-radius: 6px;
 }
 
-/* Home card cover gate: a loading card keeps the skeleton card look until its
-   own cover image reports Ready/Failed, then swaps to the real tile in place. */
+/* Home card cover gate: a loading card keeps the same skeleton until its own
+   cover image reports Ready/Failed, then swaps to the real tile in place. */
 .card.cover-pending > :not(.tile-skeleton) {
   visibility: hidden;
 }
@@ -1263,48 +1262,7 @@ img {
   bottom: 0;
   left: 0;
   z-index: 3;
-  display: flex;
-  flex-direction: column;
   pointer-events: none;
-}
-
-.tile-skeleton .sk.thumb,
-.tile-skeleton .sk.poster {
-  width: 100%;
-  flex: none;
-  border-radius: var(--radius-md);
-}
-
-.tile-skeleton .sk.line {
-  height: 12px;
-  margin-top: 11px;
-  border-radius: 6px;
-}
-
-.tile-skeleton .sk.line.short {
-  width: 45%;
-  margin-top: 8px;
-}
-
-.tile-skeleton-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 18px;
-  margin: 13px 2px 0;
-}
-
-.tile-skeleton-sub .sk.face {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-}
-
-.tile-skeleton-sub .sk.meta {
-  width: 82px;
-  height: 10px;
-  border-radius: 5px;
 }
 
 /* ---------- empty / error ---------- */
@@ -8957,48 +8915,6 @@ div.fav-folder-dialog .fav-picker-actions {
   align-items: start;
   column-gap: 16px;
   row-gap: 20px;
-}
-
-.home-skel-card {
-  position: relative;
-  min-width: 0;
-}
-
-.home-skel-card .home-skel-thumb {
-  width: 100%;
-  border-radius: var(--radius-md);
-}
-
-.home-skel-card .sk.line {
-  height: 14px;
-  margin: 12px 2px 0;
-  border-radius: 6px;
-}
-
-.home-skel-card .sk.line.short {
-  width: 62%;
-  margin-top: 7px;
-}
-
-.home-skel-card .sk.subrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 18px;
-  margin: 13px 2px 0;
-}
-
-.home-skel-card .sk.face {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-}
-
-.home-skel-card .sk.meta {
-  width: 82px;
-  height: 10px;
-  border-radius: 5px;
 }
 
 /* The dynamic page owns the scroll area: fill whatever height the shell gives. */

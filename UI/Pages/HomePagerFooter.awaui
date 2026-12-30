@@ -17,13 +17,14 @@
     public Pager<VideoCard> Pager { get; set; } = null!;
     public Action? OnMore { get; set; }
 
-    // Matches PagedList.tsx: the tail is the sentinel. After a page lands, keep topping up
-    // while it is still within 300px of the viewport bottom; scrolling arms loading when it
-    // comes within the 900px root margin. Hidden home tabs are mounted too, so never measure
-    // one that is not rendered.
-    private const double TopUpMargin = 300;
-    private const double ScrollMargin = 900;
-    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(160);
+    // The tail is the sentinel. Keep a generous lookahead of feed below the viewport:
+    // the App source only returns 10 cards per page (about two rows on desktop), so a
+    // one-page lookahead used to run out between scrolls. Topping up after every landed
+    // page fills the same buffer again instead of waiting for another scroll gesture.
+    // Hidden home tabs are mounted too, so never measure one that is not rendered.
+    private const double TopUpMargin = 1600;
+    private const double ScrollMargin = 1600;
+    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(80);
 
     private readonly Ref<Element> _tail = new();
     private UIRoot? _layoutRoot;
@@ -67,7 +68,7 @@
     private void OnScrolled(ScrollEvent e)
     {
         if (!IsMounted || _topUp != null) return;
-        // Offset can be echoed when content grows; only a real scroll can arm the 900px margin.
+        // Offset can be echoed when content grows; only a real scroll can arm prefetching.
         if (!double.IsNaN(_lastScrollY) && Math.Abs(e.Offset.Y - _lastScrollY) < 0.5) return;
         _lastScrollY = e.Offset.Y;
         if (DistanceToTail() is { } gap && gap <= ScrollMargin) ScheduleTopUp();

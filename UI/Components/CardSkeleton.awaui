@@ -1,8 +1,26 @@
-<div class="sk-card">
-  <div class="sk thumb"></div>
-  <div class="sk line"></div>
+@* Shared loading placeholder for every video-card surface: feed-grid cards, the
+   hero side rail and the per-cover overlay inside VideoTile. Geometry and look
+   come from the single .sk-tile rule set so the initial and cover phases match. *@
+<div class="@RootClass" style="@RootStyle" aria-hidden="true">
+  <div class="@ThumbClass" style="@ThumbStyle"></div>
+  <div class="sk line lead"></div>
   <div class="sk line short"></div>
+  @if (!Cf)
+  {
+    <div class="sk-tile-sub">
+      <div class="sk face"></div>
+      <div class="sk meta"></div>
+    </div>
+  }
 </div>
 
 @code {
+    public bool Poster { get; set; }
+    public bool Cf { get; set; }
+    public string ExtraClass { get; set; } = "";
+    public string RootStyle { get; set; } = "";
+    public string ThumbStyle { get; set; } = "";
+
+    private string RootClass => "sk-tile" + (Cf ? " cf-sk" : "") + (ExtraClass.Length > 0 ? " " + ExtraClass : "");
+    private string ThumbClass => Poster ? "sk poster" : "sk thumb";
 }

@@ -11,15 +11,7 @@
       <div class="home-skel-side" style="@SideStyle">
         @for (var i = 0; i < SideCount; i++)
         {
-          <div class="sk-card home-skel-card">
-            <div class="sk home-skel-thumb" style="@ThumbStyle"></div>
-            <div class="sk line title"></div>
-            <div class="sk line short"></div>
-            <div class="sk subrow">
-              <div class="sk face"></div>
-              <div class="sk meta"></div>
-            </div>
-          </div>
+          <CardSkeleton ThumbStyle="@ThumbStyle" />
         }
       </div>
     }

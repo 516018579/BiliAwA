@@ -959,7 +959,6 @@
 
     <div class="section-head" style="margin-top:22px">
       <div class="t-h2">滚动动画</div>
-      <div class="hint">参考 BiliSail 的平滑滚动</div>
     </div>
 
     <div class="field">
@@ -1084,7 +1083,6 @@
     <div class="field">
       <div class="label">
         <text class="t-b">视频界面布局</text>
-        <span>客户端布局参考 BiliSail：大画面 + 可收起侧栏</span>
       </div>
       <div class="control">
         <div class="seg">
@@ -1120,7 +1118,6 @@
   <div class="panel">
     <div class="section-head">
       <div class="t-h2">推荐流</div>
-      <div class="hint">参考 BiliSail 的推荐流选项</div>
     </div>
     <div class="field">
       <div class="label">

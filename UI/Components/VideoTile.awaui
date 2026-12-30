@@ -3,15 +3,7 @@
        @onpointerdown="PressMotion" @onpointerup="ReleaseMotion" @onpointercancel="LeaveMotion">
     @if (ShowTileSkeleton)
     {
-      <div class="tile-skeleton" aria-hidden="true">
-        <div class="@SkeletonThumbClass" style="@ThumbHeightStyle"></div>
-        <div class="sk line"></div>
-        <div class="sk line short"></div>
-        <div class="tile-skeleton-sub">
-          <div class="sk face"></div>
-          <div class="sk meta"></div>
-        </div>
-      </div>
+      <CardSkeleton ExtraClass="tile-skeleton" Poster="@Poster" ThumbStyle="@ThumbHeightStyle" />
     }
     @if (Related)
     {
@@ -314,7 +306,6 @@
     // by infinite scroll from carrying a multi-second animation-delay (index * 26ms).
     private int EntranceIndex => Index < 12 ? Index : Index % 12;
     private bool ShowTileSkeleton => !Related && !Compact && !History && CoverActive && !_coverLoaded.Value;
-    private string SkeletonThumbClass => Poster ? "sk poster" : "sk thumb";
     private bool MotionRequested => Motion == "lift" && !Compact && !Related && !History;
     private bool MotionActive => MotionRequested && AppState.Settings.Value.Motion;
     private string ThumbHeightStyle => ThumbHeight > 1 ? $"height:{ThumbHeight.ToString("0.###", Inv)}px;" : string.Empty;

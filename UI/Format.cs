@@ -131,9 +131,8 @@ public static class Fmt
         return BiliAwA.Core.AppServices.Media.Image(stripped + $"@{Math.Max(64, width)}w_{Math.Max(64, (int)(width * 0.6))}h_1c.webp");
     }
 
-    /// <summary>Portrait poster thumbnail: a width-only resize keeps the source 3:4 framing;
-    /// the landscape crop used by <see cref="Img"/> cuts off most of a poster cover.</summary>
-    public static string PosterImg(string? src, int width = 480)
+    /// <summary>Width-only resize preserves the source proportions; the layout or CSS supplies any later crop.</summary>
+    public static string WidthImg(string? src, int width = 640)
     {
         if (string.IsNullOrWhiteSpace(src)) return "";
         var url = src.StartsWith("//", StringComparison.Ordinal) ? "https:" + src : src;
@@ -141,6 +140,10 @@ public static class Fmt
         var stripped = Regex.Replace(url, @"@[^/]*$", "");
         return BiliAwA.Core.AppServices.Media.Image(stripped + $"@{Math.Max(64, width)}w.webp");
     }
+
+    /// <summary>Portrait poster thumbnail: a width-only resize keeps the source 3:4 framing;
+    /// the landscape crop used by <see cref="Img"/> cuts off most of a poster cover.</summary>
+    public static string PosterImg(string? src, int width = 480) => WidthImg(src, width);
 
     /// <summary>Loads the original picture (without the thumbnail crop suffix) for the comment viewer.</summary>
     public static string OriginalImg(string? src)

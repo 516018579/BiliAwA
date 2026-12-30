@@ -131,8 +131,9 @@
    start the custom content 16px from the window edge. */
 .titlebar { padding: 0 16px 0 16px; }
 .titlebar-mac { padding-left: 92px; }
-/* Windows reserves the trailing 138px for its three caption buttons. */
-.titlebar-win { padding-right: 138px; }
+/* Windows reserves the trailing 138px for its three caption buttons plus an
+   8px breathing gap before the idle search pill and the right titlebar slot. */
+.titlebar-win { padding-right: 146px; }
 
 /* dynamic video row: absolute placement inside a fixed 112px body keeps the
    cover, title and play count aligned the way the reference lays them out. */

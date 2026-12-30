@@ -246,6 +246,9 @@
     // macOS keeps AppKit's traffic lights above the extended client area.
     private static bool UseWindowsChrome => OperatingSystem.IsWindows();
     private const double WindowsCaptionWidth = 138;
+    // Keep the idle search pill's rounded background clear of the minimize button's
+    // hover fill instead of letting the two backgrounds touch at the same x.
+    private const double SearchCaptionGap = 8;
     private readonly State<bool> _maximized = new(false);
     // Detached player/live windows in multi-window mode can be pinned above other windows.
     private readonly State<bool> _pinned = new(false);
@@ -506,7 +509,8 @@
         var expanded = _searchExpanded.Value;
         var idleWidth = 230.0;
         var expandedWidth = Math.Min(620.0, clientW * 0.68);
-        var idleLeft = clientW - (UseWindowsChrome ? WindowsCaptionWidth : 16.0) - idleWidth;
+        var rightReserve = UseWindowsChrome ? WindowsCaptionWidth + SearchCaptionGap : 16.0;
+        var idleLeft = clientW - rightReserve - idleWidth;
         var width = expanded ? expandedWidth : idleWidth;
         var left = expanded ? (clientW - expandedWidth) / 2.0 : idleLeft;
         var motion = MotionEnabled && !_resizingWindow ? $"transition:left {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1),width {SearchMoveMs}ms cubic-bezier(0.4,0,0.6,1);" : "transition:none;";

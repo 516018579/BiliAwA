@@ -8,26 +8,7 @@
   <div class="vgrid virtual-grid-skeleton" @ref="_grid" style="@VirtualRootStyle" aria-hidden="true">
     @for (var i = 0; i < VirtualCellCount; i++)
     {
-      if (Cf)
-      {
-        <div class="sk-card virtual-sk-card cf-sk" style="@VirtualCellStyle(i)">
-          <div class="sk thumb" style="@VirtualThumbStyle"></div>
-          <div class="sk line title"></div>
-          <div class="sk line short"></div>
-        </div>
-      }
-      else
-      {
-        <div class="sk-card virtual-sk-card" style="@VirtualCellStyle(i)">
-          <div class="sk thumb" style="@VirtualThumbStyle"></div>
-          <div class="sk line title"></div>
-          <div class="sk line short"></div>
-          <div class="sk subrow">
-            <div class="sk face"></div>
-            <div class="sk meta"></div>
-          </div>
-        </div>
-      }
+      <CardSkeleton ExtraClass="virtual-sk-card" Cf="@Cf" RootStyle="@VirtualCellStyle(i)" ThumbStyle="@VirtualThumbStyle" />
     }
   </div>
 }

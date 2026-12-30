@@ -63,7 +63,7 @@
         var idx = i;
         var pic = ShownImages[idx];
         <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" style="@ImageBoxStyle(ShownImages, false)" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
-          <img src="@Fmt.Img(pic.Url, 640)" alt="" loading="lazy" />
+          <img src="@(ShownImages.Count == 1 ? Fmt.WidthImg(pic.Url, 640) : Fmt.Img(pic.Url, 640))" alt="" loading="lazy" />
           @if (idx == ShownImages.Count - 1 && Item.Images.Count > 9)
           {
             <span class="dyn-img-more">+@(Item.Images.Count - 9)</span>
@@ -164,7 +164,7 @@
             var idx = i;
             var pic = OrigImages[idx];
             <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" style="@ImageBoxStyle(OrigImages, true)" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
-              <img src="@Fmt.Img(pic.Url, 480)" alt="" loading="lazy" />
+              <img src="@(OrigImages.Count == 1 ? Fmt.WidthImg(pic.Url, 480) : Fmt.Img(pic.Url, 480))" alt="" loading="lazy" />
               @if (idx == OrigImages.Count - 1 && o.Images.Count > 9)
               {
                 <span class="dyn-img-more">+@(o.Images.Count - 9)</span>
