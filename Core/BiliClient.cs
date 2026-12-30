@@ -335,17 +335,20 @@ public partial class BiliClient : IDisposable
 
     private async Task<byte[]> SendAsync(HttpMethod method, string url, string? body, string? contentType,
         string referer, CancellationToken ct, int limit, IReadOnlyDictionary<string, string>? headers = null,
-        bool ensureBuvid = true)
+        bool ensureBuvid = true, bool includeCookies = true, string? userAgent = null)
     {
         if (ensureBuvid) await EnsureBuvidAsync(ct).ConfigureAwait(false);
 
         using var req = new HttpRequestMessage(method, url);
-        req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+        req.Headers.TryAddWithoutValidation("User-Agent", userAgent ?? UserAgent);
         req.Headers.TryAddWithoutValidation("Referer", referer);
         req.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
         req.Headers.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9");
-        var ck = CookieHeader();
-        if (ck.Length > 0) req.Headers.TryAddWithoutValidation("Cookie", ck);
+        if (includeCookies)
+        {
+            var ck = CookieHeader();
+            if (ck.Length > 0) req.Headers.TryAddWithoutValidation("Cookie", ck);
+        }
         if (headers is not null)
             foreach (var kv in headers)
                 req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);

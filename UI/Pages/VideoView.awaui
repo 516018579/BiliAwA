@@ -332,9 +332,12 @@ else
     // a failure must leave the player's own error overlay and retry button usable instead
     // of covering them with a native one.
     private bool _refreshRequested;
-    // Header toggle for advancing at the end of this video: "" (off), "collection" or "parts".
-    // Cleared whenever the video (or its part) changes, so it only ever applies to one video.
+    // Header toggle for advancing at the end of each video: "" (off), "collection", "parts" or "pgc".
+    // It stays active for the whole list until it is turned off or the list ends. The snapshot
+    // keeps the list stable even when an individual episode response omits its season data.
     private readonly State<string> _autoNextScope = new("");
+    private VideoCollection? _autoNextCollection;
+    private PgcSeason? _autoNextSeason;
 
     private readonly State<VideoDetail?> _detail = new((VideoDetail?)null);
     private readonly State<string> _error = new("");
@@ -522,6 +525,7 @@ else
     protected override void OnUnmount()
     {
         StopSplitPolling();
+        ClearAutoNext();
         _splitUseNativeCursor = false;
         if (_splitPointerId >= 0 && _splitRef.Current is { } split
             && split.HasPointerCapture(_splitPointerId))
@@ -542,7 +546,11 @@ else
         if (_syncingRoute) return;
         if (Ctx.Route.Current.Value.Name != "video") return;
         var currentKey = _pgc && _epId > 0 ? "ep" + _epId : _bvid;
-        if (Ctx.Route.Current.Value.Part(1) == currentKey) return;
+        var nextKey = Ctx.Route.Current.Value.Part(1);
+        if (nextKey == currentKey) return;
+        // Keep the temporary toggle while moving inside the same collection/season, but end
+        // it when the user opens an unrelated video.
+        if (nextKey is null || !AutoNextScopeAppliesTo(nextKey)) ClearAutoNext();
         if (Ctx.PlayerFullscreen.Value) Ctx.SetPlayerFullscreen(false);
         StopViewers();
         _cts?.Cancel();
@@ -604,7 +612,6 @@ else
         _beat = 0;
         _loadedKey = "";
         _loadedStrategy = "";
-        _autoNextScope.Value = "";
         // Never let a freshly mounted player pick up the previous page's payload from the
         // window-scoped player queue while this page is still resolving its stream.
         Ctx.Player.ClearPendingLoad();
@@ -1098,7 +1105,6 @@ else
     {
         if (cid == _cid) return;
         AppState.RequestFloatingPanelsDismiss();
-        _autoNextScope.Value = "";
         _seekTo = 0;
         _time = 0;
         _loadedKey = "";
@@ -1577,7 +1583,60 @@ else
 
     /// <summary>Flips the temporary auto-next for one list; clicking the active list again turns it off.</summary>
     private void ToggleAutoNext(string scope)
-        => _autoNextScope.Value = _autoNextScope.Value == scope ? "" : scope;
+    {
+        if (_autoNextScope.Value == scope)
+        {
+            ClearAutoNext();
+            return;
+        }
+        _autoNextScope.Value = scope;
+        _autoNextCollection = scope == "collection" ? _detail.Value?.Collection : null;
+        _autoNextSeason = scope == "pgc" ? _season.Value : null;
+    }
+
+    private void ClearAutoNext()
+    {
+        if (_autoNextScope.Value.Length > 0) _autoNextScope.Value = "";
+        _autoNextCollection = null;
+        _autoNextSeason = null;
+    }
+
+    /// <summary>Whether the chosen auto-next list still contains the route being opened.</summary>
+    private bool AutoNextScopeAppliesTo(string routeKey)
+    {
+        switch (_autoNextScope.Value)
+        {
+            case "parts":
+                return string.Equals(routeKey, _bvid, StringComparison.OrdinalIgnoreCase);
+            case "collection":
+                var collection = _autoNextCollection ?? _detail.Value?.Collection;
+                if (collection is not { Episodes.Count: > 0 }) return false;
+                foreach (var ep in collection.Episodes)
+                    if (RouteMatchesEpisode(routeKey, ep)) return true;
+                return false;
+            case "pgc":
+                var season = _autoNextSeason ?? _season.Value;
+                if (season is null) return false;
+                long routeEp = 0;
+                if (routeKey.StartsWith("ep", StringComparison.OrdinalIgnoreCase))
+                    long.TryParse(routeKey.AsSpan(2), out routeEp);
+                foreach (var ep in season.AllEpisodes())
+                {
+                    if (routeEp > 0 && ep.EpId == routeEp) return true;
+                    if (ep.Bvid.Length > 0 && string.Equals(ep.Bvid, routeKey, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                return false;
+        }
+        return false;
+    }
+
+    private static bool RouteMatchesEpisode(string routeKey, VideoCollectionEpisode ep)
+    {
+        if (ep.Bvid.Length > 0 && string.Equals(ep.Bvid, routeKey, StringComparison.OrdinalIgnoreCase)) return true;
+        if (ep.Aid > 0 && routeKey.StartsWith("av", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(routeKey.AsSpan(2), out var aid) && aid == ep.Aid) return true;
+        return false;
+    }
 
     /// <summary>Applies the temporary auto-next, then 单集循环 / 列表循环 / 播放方式 when the player reports the end of a stream.</summary>
     private void HandleEnded()
@@ -1590,12 +1649,13 @@ else
         }
         var p = Settings.Player;
         var detail = _detail.Value;
-        // The header's temporary auto-next is one-shot: Start / SwitchPart clear the scope, so the
-        // next video does not keep advancing unless its header button is clicked again.
+        // Header auto-next keeps advancing through the whole list until its toggle is turned off
+        // or the final item ends. The snapshot lets the chain survive an episode payload that
+        // omits collection metadata.
         switch (_autoNextScope.Value)
         {
             case "collection":
-                if (detail?.Collection is { Episodes.Count: > 0 } tempCollection)
+                if ((_autoNextCollection ?? detail?.Collection) is { Episodes.Count: > 0 } tempCollection)
                 {
                     var index = tempCollection.Episodes.FindIndex(ep => IsCurrentEpisode(ep));
                     if (index >= 0 && index + 1 < tempCollection.Episodes.Count)
@@ -1604,7 +1664,7 @@ else
                         return;
                     }
                 }
-                _autoNextScope.Value = "";
+                ClearAutoNext();
                 break;
             case "parts":
                 if (detail is { Pages.Count: > 1 })
@@ -1616,7 +1676,7 @@ else
                         return;
                     }
                 }
-                _autoNextScope.Value = "";
+                ClearAutoNext();
                 break;
         }
         if (p.LoopSingle)
@@ -1908,7 +1968,6 @@ else
         if (_season.Value is not { } season || ep.EpId == _epId) return;
         if (_cts is null || _cts.IsCancellationRequested) return;
         AppState.RequestFloatingPanelsDismiss();
-        _autoNextScope.Value = "";
         _seekTo = 0;
         _time = 0;
         _beat = 0;
@@ -1931,21 +1990,23 @@ else
     {
         if (_season.Value is not { } season) return;
         var p = Settings.Player;
+        if (_autoNextScope.Value == "pgc")
+        {
+            var autoList = (_autoNextSeason ?? season).AllEpisodes();
+            var autoIndex = autoList.FindIndex(ep => ep.EpId == _epId);
+            if (autoIndex >= 0 && autoIndex + 1 < autoList.Count)
+            {
+                SwitchPgcEpisode(autoList[autoIndex + 1]);
+                return;
+            }
+            ClearAutoNext();
+        }
         var list = season.Episodes;
         if (list.Count == 0) return;
         var index = -1;
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i].EpId == _epId) { index = i; break; }
-        }
-        if (_autoNextScope.Value == "pgc")
-        {
-            if (index >= 0 && index + 1 < list.Count)
-            {
-                SwitchPgcEpisode(list[index + 1]);
-                return;
-            }
-            _autoNextScope.Value = "";
         }
         if (p.LoopSingle)
         {

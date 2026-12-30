@@ -357,8 +357,9 @@ else
                 @for (var i = 0; i < Math.Min(images.Count, 9); i++)
                 {
                   var idx = i;
-                  <div class="dyn-img" @key="@($"{d.Id}-img-{idx}")">
-                    <img src="@Fmt.Img(images[idx], 640)" alt="" loading="lazy" />
+                  var pic = images[idx];
+                  <div class="dyn-img" @key="@($"{d.Id}-img-{idx}")" style="@(images.Count == 1 ? DynamicImageLayout.SingleStyle(pic, false) : "")">
+                    <img src="@Fmt.Img(pic.Url, 640)" alt="" loading="lazy" />
                     @if (idx == 8 && images.Count > 9)
                     {
                       <span class="dyn-img-more">+@(images.Count - 9)</span>
@@ -453,8 +454,9 @@ else
                     @for (var i = 0; i < Math.Min(origImages.Count, 9); i++)
                     {
                       var idx = i;
-                      <div class="dyn-img" @key="@($"{d.Id}-orig-img-{idx}")">
-                        <img src="@Fmt.Img(origImages[idx], 480)" alt="" loading="lazy" />
+                      var pic = origImages[idx];
+                      <div class="dyn-img" @key="@($"{d.Id}-orig-img-{idx}")" style="@(origImages.Count == 1 ? DynamicImageLayout.SingleStyle(pic, true) : "")">
+                        <img src="@Fmt.Img(pic.Url, 480)" alt="" loading="lazy" />
                         @if (idx == 8 && origImages.Count > 9)
                         {
                           <span class="dyn-img-more">+@(origImages.Count - 9)</span>

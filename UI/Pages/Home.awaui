@@ -1,4 +1,4 @@
-<div class="page home-page">
+<div class="page home-page" @ref="_page">
   <div class="tab-stage">
     @if (_visited.Contains("recommend"))
     {
@@ -39,6 +39,7 @@
     private readonly State<string> _tab = new("recommend");
     private readonly HashSet<string> _visited = new() { "recommend" };
     private readonly Dictionary<string, IDisposable> _idleTimers = new();
+    private readonly Ref<Element> _page = new();
     private int _mark;
 
     protected override void OnMount()
@@ -112,5 +113,20 @@
         }
     }
 
-    private void Refresh() => HomeRefresh.Bump();
+    private void Refresh()
+    {
+        ScrollToTop();
+        HomeRefresh.Bump();
+    }
+
+    private void ScrollToTop()
+    {
+        for (var el = _page.Current; el is not null; el = el.Parent)
+        {
+            if (el.ScrollController is not { } ctl) continue;
+            ScrollMotion.Cancel();
+            if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
+            return;
+        }
+    }
 }

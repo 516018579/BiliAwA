@@ -1,3 +1,17 @@
+<div class="rec-source-bar" @ref="_bar">
+  <div class="rec-source-label">
+    <text class="t-b">推荐来源</text>
+    <span>切换后自动刷新</span>
+  </div>
+  <div class="seg" role="group" aria-label="推荐来源">
+    @foreach (var source in Sources)
+    {
+      <AwAUI.UI.Button @key="source.Key" class="@("btn-el" + (Settings.Recommend.Source == source.Key ? " on" : ""))" aria-pressed="@(Settings.Recommend.Source == source.Key ? "true" : "false")" @onclick="@(() => SetSource(source.Key))"><text>@source.Label</text></AwAUI.UI.Button>
+    }
+    <TabGlide />
+  </div>
+</div>
+
 @if (Feed.Initial)
 {
   <HomeSkeleton Hero="@(!Settings.Recommend.HideHero)" Count="@_skeletonCount.Value" OnGridReady="OnSkeletonReady" />
@@ -66,12 +80,18 @@ else
     // when the width only fits fewer than 4 cards, the height shrinks with the
     // column count (3 cols -> 1.5 rows, 2 cols -> 1 row, 1 col -> clamped at the
     // minimum of 1 card row).
+    private static readonly (string Key, string Label)[] Sources =
+    {
+        ("web", "Web 推荐"), ("app", "App 推荐"), ("desktop", "桌面端"),
+    };
+
     private const int HeroColumns = 3;
     private const int HeroRows = 2;
     private const double GridGap = 16;
     private const double RowGap = 20;
     // Updated to the first requested batch so the placeholder ends where the real feed does.
     private readonly State<int> _skeletonCount = new(CardsPerPage * 2);
+    private readonly Ref<Element> _bar = new();
     private readonly Ref<Element> _topRow = new();
     private readonly Ref<Element> _sideRow = new();
     private double _topWidth;
@@ -91,6 +111,7 @@ else
     private Element? _skeletonGrid;
     private int _lastPages = 1;
     private bool _initialRequested;
+    private string _loadedSource = "";
 
     private SettingsModel Settings => AppState.Settings.Value;
     private int LeadingCards => Settings.Recommend.HideHero ? 0 : 5;
@@ -98,13 +119,16 @@ else
     protected override void OnMount()
     {
         base.OnMount();
+        _loadedSource = Settings.Recommend.Source;
         HomeRefresh.Bumped += OnRefresh;
+        AppState.SettingsChanged += OnSettingsChanged;
         if (Root is { } root) root.LayoutCompleted += OnLayout;
     }
 
     protected override void OnUnmount()
     {
         if (Root is { } root) root.LayoutCompleted -= OnLayout;
+        AppState.SettingsChanged -= OnSettingsChanged;
         HomeRefresh.Bumped -= OnRefresh;
         base.OnUnmount();
     }
@@ -199,6 +223,37 @@ else
     private void OnRefresh()
     {
         if (Active) Load();
+    }
+
+    private void OnSettingsChanged()
+    {
+        if (!IsMounted) return;
+        var source = Settings.Recommend.Source;
+        if (source != _loadedSource)
+        {
+            _loadedSource = source;
+            Load();
+            ScrollToTop();
+        }
+        Invalidate();
+    }
+
+    private void SetSource(string source)
+    {
+        if (source == Settings.Recommend.Source) return;
+        var key = source is "app" or "desktop" ? source : "web";
+        _ = AppState.UpdateSettingsJsonAsync("{\"recommend\":{\"source\":\"" + key + "\"}}");
+    }
+
+    private void ScrollToTop()
+    {
+        for (var el = _bar.Current; el is not null; el = el.Parent)
+        {
+            if (el.ScrollController is not { } ctl) continue;
+            ScrollMotion.Cancel();
+            if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
+            return;
+        }
     }
 
     private void OnSkeletonReady(Element grid)

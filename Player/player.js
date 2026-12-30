@@ -3564,7 +3564,7 @@
     if (!el.rateBtn) return;
     var label = rateLabel(state.rate) + 'x';
     el.rateBtn.textContent = label;
-    el.rateBtn.setAttribute('data-tip', '播放倍速 · ' + label);
+    el.rateBtn.setAttribute('data-tip', '播放倍速 · ' + label + '（- / + 调节）');
     el.rateBtn.setAttribute('aria-label', '播放倍速 ' + label);
   }
 
@@ -6084,7 +6084,7 @@
       if (e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
-      if (state.isLive && (e.key === '[' || e.key === ']')) return;
+      if (state.isLive && (e.key === '[' || e.key === ']' || e.key === '-' || e.key === '+' || e.key === '=' || e.key === '_' || e.key === 'Subtract' || e.key === 'Add')) return;
 
       if (e.key === 'ArrowRight' && !state.isLive) {
         e.preventDefault();
@@ -6111,8 +6111,8 @@
         case 'f': case 'F': toggleFullscreen(); break;
         case 't': case 'T': setTheater(); break;
         case 'd': case 'D': setDanmakuEnabled(!state.settings.danmaku.enabled); break;
-        case '[': stepRate(1); break;   /* SPEEDS is descending: +1 = slower */
-        case ']': stepRate(-1); break;  /* faster */
+        case '[': case '-': case '_': case 'Subtract': stepRate(1); break;   /* SPEEDS is descending: +1 = slower */
+        case ']': case '+': case '=': case 'Add': stepRate(-1); break;        /* faster */
         case 'Escape':
           if (!$('ctx-menu').hidden) hideCtxMenu();
           else if (anyPopoverOpen()) closePops();

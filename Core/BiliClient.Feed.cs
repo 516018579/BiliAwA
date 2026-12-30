@@ -1,9 +1,23 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace BiliAwA.Core;
 
 public partial class BiliClient
 {
+    private const string AppUserAgent =
+        "Mozilla/5.0 BiliDroid/9.21.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/9210300 channel/master innerVer/9210300 osVer/15 network/2";
+    private const string AppKey = "1d8b6e7d45233436";
+    private const string AppSecret = "560c52ccd288fed045859ed18bffd973";
+    private const string BvTable = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+    private const long BvMask = 2275242641476827L;
+
+    private readonly object _feedStateMu = new();
+    private bool _appFeedCold = true;
+    private bool _desktopFeedCold = true;
+
     // -----------------------------------------------------------------------
     // Raw feed item -> VideoCard
     // -----------------------------------------------------------------------
@@ -97,7 +111,15 @@ public partial class BiliClient
     // Feeds
     // -----------------------------------------------------------------------
 
-    public async Task<FeedPage> RecommendAsync(string cursor, bool fresh, CancellationToken ct = default)
+    public Task<FeedPage> RecommendAsync(string cursor, bool fresh, string source, CancellationToken ct = default)
+        => source switch
+        {
+            "app" => AppRecommendAsync(cursor, fresh, ct),
+            "desktop" => DesktopRecommendAsync(cursor, fresh, ct),
+            _ => WebRecommendAsync(cursor, fresh, ct),
+        };
+
+    private async Task<FeedPage> WebRecommendAsync(string cursor, bool fresh, CancellationToken ct)
     {
         var freshIdx = 1;
         if (cursor.Length > 0 && int.TryParse(cursor, out var n) && n > 0) freshIdx = n;
@@ -132,6 +154,237 @@ public partial class BiliClient
         }
         page.HasMore = page.Items.Count > 0;
         return page;
+    }
+
+    private async Task<FeedPage> DesktopRecommendAsync(string cursor, bool fresh, CancellationToken ct)
+    {
+        var index = 1;
+        if (cursor.Length > 0 && int.TryParse(cursor, out var n) && n > 0) index = n;
+
+        var firstFresh = false;
+        if (fresh)
+        {
+            lock (_feedStateMu)
+            {
+                if (_desktopFeedCold)
+                {
+                    _desktopFeedCold = false;
+                    firstFresh = true;
+                }
+            }
+        }
+
+        var p = new Dictionary<string, string>
+        {
+            ["plat"] = "1",
+            ["feed_version"] = "V1",
+            ["ps"] = "30",
+            ["x_num"] = "3",
+            ["y_num"] = "4",
+            ["fresh_type"] = fresh ? (firstFresh ? "0" : "3") : "4",
+            ["fresh_idx"] = index.ToString(CultureInfo.InvariantCulture),
+        };
+
+        var data = await GetWbiAsync("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd", p,
+            RefererMain, ct).ConfigureAwait(false);
+
+        var page = new FeedPage { Cursor = (index + 1).ToString(CultureInfo.InvariantCulture) };
+        foreach (var it in data.Arr("item"))
+        {
+            if (IsAd(it)) continue;
+            var card = Card(it);
+            if (card.Title.Length == 0 || card.Cover.Length == 0) continue;
+            page.Items.Add(card);
+        }
+        page.HasMore = page.Items.Count > 0;
+        return page;
+    }
+
+    private async Task<FeedPage> AppRecommendAsync(string cursor, bool fresh, CancellationToken ct)
+    {
+        var index = 0;
+        if (cursor.Length > 0 && int.TryParse(cursor, out var n) && n > 1) index = n - 1;
+
+        var cold = false;
+        if (fresh)
+        {
+            lock (_feedStateMu)
+            {
+                if (_appFeedCold)
+                {
+                    _appFeedCold = false;
+                    cold = true;
+                }
+            }
+        }
+
+        var p = new Dictionary<string, string>
+        {
+            ["build"] = "9210300",
+            ["mobi_app"] = "android",
+            ["platform"] = "android",
+            ["c_locale"] = "zh_CN",
+            ["s_locale"] = "zh_CN",
+            ["splash_id"] = "",
+            ["channel"] = "master",
+            ["column"] = "2",
+            ["device"] = "phone",
+            ["device_name"] = "android",
+            ["device_type"] = "0",
+            ["disable_rcmd"] = "0",
+            ["flush"] = cold || (!fresh && index == 0) ? "0" : fresh ? "7" : "8",
+            ["idx"] = index.ToString(CultureInfo.InvariantCulture),
+            ["pull"] = fresh ? "true" : "false",
+            ["fnval"] = "976",
+            ["fnver"] = "0",
+            ["force_host"] = "2",
+            ["fourk"] = "1",
+            ["guidance"] = "0",
+            ["https_url_req"] = "1",
+            ["network"] = "wifi",
+            ["player_net"] = "1",
+            ["qn"] = "32",
+            ["recsys_mode"] = "0",
+            ["voice_balance"] = "0",
+            ["statistics"] = "{\"appId\":1,\"platform\":3,\"version\":\"14.0.0\",\"abtest\":\"\"}",
+        };
+        if (cold) p["open_event"] = "cold";
+
+        var data = await AppGetAsync("https://app.bilibili.com/x/v2/feed/index", p, ct).ConfigureAwait(false);
+        var page = new FeedPage { Cursor = (index + 2).ToString(CultureInfo.InvariantCulture) };
+        foreach (var it in data.Arr("items"))
+        {
+            var card = AppCard(it);
+            if (card is not null) page.Items.Add(card);
+        }
+        page.HasMore = page.Items.Count > 0;
+        return page;
+    }
+
+    private async Task<JsonElement> AppGetAsync(string url, Dictionary<string, string> query, CancellationToken ct)
+    {
+        var p = new Dictionary<string, string>(query)
+        {
+            ["appkey"] = AppKey,
+            ["ts"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
+        };
+        var queryBuilder = new StringBuilder();
+        foreach (var pair in p.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (queryBuilder.Length > 0) queryBuilder.Append('&');
+            queryBuilder.Append(Uri.EscapeDataString(pair.Key)).Append('=').Append(Uri.EscapeDataString(pair.Value));
+        }
+        var canonical = queryBuilder.ToString();
+        var sign = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(canonical + AppSecret))).ToLowerInvariant();
+        var full = url + "?" + canonical + "&sign=" + sign;
+
+        await EnsureBuvidAsync(ct).ConfigureAwait(false);
+        var buvid = CookieValue("buvid3");
+        if (buvid.Length == 0)
+        {
+            var dev = DeviceId();
+            var a = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(dev)));
+            var b = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(dev + "|buvid")));
+            buvid = "XY" + a + b;
+        }
+        var headers = new Dictionary<string, string>
+        {
+            ["buvid"] = buvid,
+            ["app-key"] = "android64",
+        };
+        var bytes = await SendAsync(HttpMethod.Get, full, null, null, RefererMain, ct, 32 << 20, headers,
+            includeCookies: false, userAgent: AppUserAgent).ConfigureAwait(false);
+        return ParseEnvelope(bytes);
+    }
+
+    private static VideoCard? AppCard(JsonElement it)
+    {
+        var e = (JsonElement?)it;
+        var cardGoto = e.Str("card_goto").ToLowerInvariant();
+        if (cardGoto is not ("av" or "av_inline_av_v2" or "inline_av_v2" or "vertical_av")) return null;
+        if (e.Int("can_play") != 1 || e.Prop("ad_info") is not null) return null;
+
+        var player = e.Prop("player_args");
+        var args = e.Prop("args");
+        var aid = player.Long("aid");
+        if (aid <= 0) aid = args.Long("aid");
+        if (aid <= 0) aid = e.Long("param");
+        if (aid <= 0) return null;
+
+        var title = e.Str("title");
+        var cover = J.AbsUrl(e.Str("cover"));
+        if (title.Length == 0 || cover.Length == 0) return null;
+
+        var bvid = e.Str("bvid");
+        if (bvid.Length == 0) bvid = BvFromAid(aid);
+        var upName = args.Str("up_name");
+        if (upName.Length == 0) upName = e.Prop("desc_button").Str("text");
+        var reason = ReasonText(e);
+        if (reason.Length == 0) reason = e.Prop("rcmd_reason_style").Str("text");
+
+        var stat = new Stat();
+        var t1 = CompactCount(e.Str("cover_left_text_1"));
+        var t2 = CompactCount(e.Str("cover_left_text_2"));
+        if (e.Int("cover_left_icon_1") == 3) stat.Danmaku = t1;
+        else if (t1 > 0) stat.View = t1;
+        if (e.Int("cover_left_icon_2") == 3) stat.Danmaku = t2;
+        else if (t2 > 0) stat.View = t2;
+
+        var duration = player.Long("duration");
+        if (duration <= 0) duration = e.Long("duration");
+        var cid = player.Long("cid");
+        if (cid <= 0) cid = e.Long("cid");
+        return new VideoCard
+        {
+            Kind = "video",
+            Bvid = bvid,
+            Aid = aid,
+            Cid = cid,
+            Title = title,
+            Cover = cover,
+            Duration = duration,
+            Pubdate = e.Long("pubdate"),
+            Owner = new Owner { Mid = args.Long("up_id"), Name = upName },
+            Stat = stat,
+            Reason = reason,
+            Rid = args.Long("rid"),
+            Rname = args.Str("rname"),
+        };
+    }
+
+    private static long CompactCount(string raw)
+    {
+        var text = raw.Trim();
+        if (text.Length == 0 || text == "-") return 0;
+        var mult = 1d;
+        if (text.EndsWith("万", StringComparison.Ordinal))
+        {
+            mult = 10000d;
+            text = text[..^1];
+        }
+        else if (text.EndsWith("亿", StringComparison.Ordinal))
+        {
+            mult = 100000000d;
+            text = text[..^1];
+        }
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? (long)Math.Round(value * mult)
+            : 0;
+    }
+
+    private static string BvFromAid(long aid)
+    {
+        var n = aid ^ BvMask;
+        Span<char> digits = stackalloc char[9];
+        for (var i = 0; i < digits.Length; i++)
+        {
+            digits[i] = BvTable[(int)(n % 58)];
+            n /= 58;
+        }
+        (digits[2], digits[8]) = (digits[8], digits[2]);
+        (digits[4], digits[7]) = (digits[7], digits[4]);
+        digits.Reverse();
+        return "BV1" + new string(digits);
     }
 
     public async Task<FeedPage> PopularAsync(int page, CancellationToken ct = default)

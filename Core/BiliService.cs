@@ -200,7 +200,10 @@ public sealed class BiliService
     // -----------------------------------------------------------------------
 
     public async Task<FeedPage> Recommend(string cursor, bool fresh, CancellationToken ct = default)
-        => FilterFeed(await _bili.RecommendAsync(cursor, fresh, ct).ConfigureAwait(false));
+    {
+        var source = _settings.Get().Recommend.Source;
+        return FilterFeed(await _bili.RecommendAsync(cursor, fresh, source, ct).ConfigureAwait(false));
+    }
 
     public async Task<FeedPage> Popular(int page, CancellationToken ct = default)
         => FilterFeed(await _bili.PopularAsync(page, ct).ConfigureAwait(false));

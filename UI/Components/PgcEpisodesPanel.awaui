@@ -134,8 +134,8 @@
     private string FoldTitle => _collapsed.Value ? "展开剧集选集" : "折叠剧集选集";
     private string AutoNextClass => AutoNext ? "btn-el vc-auto on" : "btn-el vc-auto";
     private string AutoNextTitle => AutoNext
-        ? "已开启临时自动切换：本集播完自动播放下一集（切换后自动关闭）"
-        : "临时自动切换：本集播完自动播放下一集";
+        ? "已开启临时自动切换：本集播完自动播放下一集，直到列表末尾"
+        : "临时自动切换：本集播完自动播放下一集，直到列表末尾";
 
     private bool HasExtras => Sections.Count > 0;
 

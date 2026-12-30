@@ -88,7 +88,7 @@
     public long CurrentAid { get; set; }
     /// <summary>Whether the current episode is actually playing; pauses the equalizer animation.</summary>
     public bool Playing { get; set; } = true;
-    /// <summary>Temporary one-shot auto-next chosen in the collection header.</summary>
+    /// <summary>Temporary auto-next chosen in the collection header; stays on through the list.</summary>
     public bool AutoNext { get; set; }
     public Action? OnToggleAutoNext { get; set; }
 
@@ -130,8 +130,8 @@
     private string FoldTitle => _collapsed.Value ? "展开合集选集" : "折叠合集选集";
     private string AutoNextClass => AutoNext ? "btn-el vc-auto on" : "btn-el vc-auto";
     private string AutoNextTitle => AutoNext
-        ? "已开启临时自动切换：本视频播放完自动切换下一集（切换后自动关闭）"
-        : "临时自动切换：本视频播放完自动切换下一集";
+        ? "已开启临时自动切换：本视频播完自动播放下一集，直到合集末尾"
+        : "临时自动切换：本视频播完自动播放下一集，直到合集末尾";
     private static System.Globalization.CultureInfo Inv => System.Globalization.CultureInfo.InvariantCulture;
     private string TipText => _tipKind.Value switch
     {

@@ -499,6 +499,13 @@ public sealed class DynamicBlocked
     public bool Charging { get; set; }
 }
 
+public sealed class DynamicImage
+{
+    public string Url { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+}
+
 public sealed class DynamicItem
 {
     public string Id { get; set; } = "";
@@ -506,7 +513,7 @@ public sealed class DynamicItem
     public long Time { get; set; }
     public Owner Owner { get; set; } = new();
     public string Text { get; set; } = "";
-    public List<string> Images { get; set; } = new();
+    public List<DynamicImage> Images { get; set; } = new();
     /// <summary>Inline emoji tokens from rich_text_nodes, keyed by their bracketed text.</summary>
     public Dictionary<string, MessageEmote> Emotes { get; set; } = new(StringComparer.Ordinal);
     public VideoCard? Video { get; set; }

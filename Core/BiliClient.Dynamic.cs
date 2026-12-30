@@ -343,8 +343,17 @@ public partial class BiliClient
             {
                 foreach (var im in draw.Arr("items"))
                 {
-                    var src = J.AbsUrl(((JsonElement?)im).Str("src"));
-                    if (src.Length > 0) item.Images.Add(src);
+                    var raw = (JsonElement?)im;
+                    var src = J.AbsUrl(raw.Str("src"));
+                    if (src.Length > 0)
+                    {
+                        item.Images.Add(new DynamicImage
+                        {
+                            Url = src,
+                            Width = raw.Int("width"),
+                            Height = raw.Int("height"),
+                        });
+                    }
                 }
             }
 
@@ -352,8 +361,17 @@ public partial class BiliClient
             {
                 foreach (var im in opus.Arr("pics"))
                 {
-                    var src = J.AbsUrl(((JsonElement?)im).Str("url"));
-                    if (src.Length > 0) item.Images.Add(src);
+                    var raw = (JsonElement?)im;
+                    var src = J.AbsUrl(raw.Str("url"));
+                    if (src.Length > 0)
+                    {
+                        item.Images.Add(new DynamicImage
+                        {
+                            Url = src,
+                            Width = raw.Int("width"),
+                            Height = raw.Int("height"),
+                        });
+                    }
                 }
                 if (item.Text.Length == 0) item.Text = DynamicText(opus.Prop("summary"));
                 CollectDynamicEmotes(opus.Prop("summary"), item.Emotes);

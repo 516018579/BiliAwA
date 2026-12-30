@@ -30,6 +30,7 @@ public sealed class DanmakuSettings
 
 public sealed class RecommendSettings
 {
+    public string Source { get; set; } = "web";
     public bool FilterAds { get; set; } = true;
     public bool ShowLive { get; set; } = true;
     public bool ShowBangumi { get; set; } = true;
@@ -307,6 +308,7 @@ public sealed class SettingsModel
             ? Math.Clamp(s.ScrollDampingRatio, 0.5, 2)
             : d.ScrollDampingRatio;
         s.Recommend ??= new RecommendSettings();
+        if (s.Recommend.Source is not ("web" or "app" or "desktop")) s.Recommend.Source = "web";
         s.Recommend.BlockedKeywords ??= new List<string>();
         s.Recommend.BlockedUps ??= new List<string>();
         s.Dynamic ??= new DynamicSettings();

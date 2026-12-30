@@ -15,6 +15,8 @@
 /* VOD players keep the 16:9 height from the width-driven aspect ratio in app.css.
    Live rooms still stretch to their flex viewport in pages-live.css. */
 .dyn-img { height: 168px; }
+.dyn-images.one .dyn-img { height: 236px; }
+.dyn-images.small.one .dyn-img { height: 108px; }
 .dyn-repost-video img { height: 47px; }
 .cine-cover { height: 176px; }
 .srch-media .sm-cover { height: 240px; }

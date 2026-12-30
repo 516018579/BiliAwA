@@ -61,9 +61,9 @@
       @for (var i = 0; i < ShownImages.Count; i++)
       {
         var idx = i;
-        var src = ShownImages[idx];
-        <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
-          <img src="@Fmt.Img(src, 640)" alt="" loading="lazy" />
+        var pic = ShownImages[idx];
+        <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" style="@ImageBoxStyle(ShownImages, false)" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
+          <img src="@Fmt.Img(pic.Url, 640)" alt="" loading="lazy" />
           @if (idx == ShownImages.Count - 1 && Item.Images.Count > 9)
           {
             <span class="dyn-img-more">+@(Item.Images.Count - 9)</span>
@@ -162,9 +162,9 @@
           @for (var i = 0; i < OrigImages.Count; i++)
           {
             var idx = i;
-            var src = OrigImages[idx];
-            <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
-              <img src="@Fmt.Img(src, 480)" alt="" loading="lazy" />
+            var pic = OrigImages[idx];
+            <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" style="@ImageBoxStyle(OrigImages, true)" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
+              <img src="@Fmt.Img(pic.Url, 480)" alt="" loading="lazy" />
               @if (idx == OrigImages.Count - 1 && o.Images.Count > 9)
               {
                 <span class="dyn-img-more">+@(o.Images.Count - 9)</span>
@@ -337,9 +337,12 @@
 
     private bool OrigExpanded => _expandedOrigId.Value == Item.Id && Item.Id.Length > 0;
 
-    private List<string> ShownImages => Item.Images.Take(9).ToList();
+    private List<DynamicImage> ShownImages => Item.Images.Take(9).ToList();
 
-    private List<string> OrigImages => Item.Orig?.Images.Take(9).ToList() ?? new List<string>();
+    private List<DynamicImage> OrigImages => Item.Orig?.Images.Take(9).ToList() ?? new List<DynamicImage>();
+
+    private static string ImageBoxStyle(List<DynamicImage> pictures, bool small)
+        => pictures.Count == 1 ? DynamicImageLayout.SingleStyle(pictures[0], small) : "";
 
     private string OrigImageGridClass
     {
@@ -540,9 +543,9 @@
     }
 
     // Browse the clicked image set (the post's pictures or the forwarded post's).
-    private void OpenPicture(List<string> pictures, int index)
+    private void OpenPicture(List<DynamicImage> pictures, int index)
     {
-        var list = pictures.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        var list = pictures.Where(p => !string.IsNullOrWhiteSpace(p.Url)).Select(p => p.Url).ToList();
         if (list.Count == 0) return;
         _viewerImages = list;
         _viewerIndex.Value = Math.Clamp(index, 0, list.Count - 1);
