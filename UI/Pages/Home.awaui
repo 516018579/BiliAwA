@@ -121,12 +121,11 @@
 
     private void ScrollToTop()
     {
-        for (var el = _page.Current; el is not null; el = el.Parent)
-        {
-            if (el.ScrollController is not { } ctl) continue;
-            ScrollMotion.Cancel();
-            if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
-            return;
-        }
+        // Element.ScrollController lazily creates a controller on the element
+        // itself, so every non-scrolling ancestor looks like a scroller. Ask for
+        // the actual enclosing scroll container (.main-scroll) instead.
+        if (_page.Current?.GetScrollContainer() is not { } ctl) return;
+        ScrollMotion.Cancel();
+        if (Math.Abs(ctl.OffsetY) > 0.5) ctl.JumpTo(0, 0);
     }
 }

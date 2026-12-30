@@ -11745,32 +11745,6 @@ div.confirm-delete .btn.danger:hover {
   .ve-btn, .ve-choice, .ve-folder { transition: none; }
 }
 
-.rec-source-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-
-.rec-source-label {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.rec-source-label span {
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-.rec-source-bar .seg {
-  flex: 0 0 auto;
-}
-
 /* Recommend tab top block: the "为你推荐" hero card is capped at a 3-column x
    2-row block of small cards, so it does not turn into an ultra-wide banner.
    On wider windows the next recommendation cards fill the remaining columns x
