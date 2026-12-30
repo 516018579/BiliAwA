@@ -999,7 +999,7 @@ else
             _play.Value = play;
 
             if (danmaku is null || storyboard is null || heat is null || marks is null || subtitles is null || sponsors is null)
-                _ = PushLateAsync(request, view, danmaku, heat, marks, storyboard, subtitles, sponsors,
+                _ = PushLateAsync(request, view, cid, danmaku, heat, marks, storyboard, subtitles, sponsors,
                     danmakuTask, heatTask, marksTask, storyboardTask, subtitleTask, sponsorTask, ct);
         }
         catch (OperationCanceledException) { }
@@ -1039,6 +1039,7 @@ else
     private async Task PushLateAsync(
         int request,
         int view,
+        long cid,
         List<Danmaku>? danmaku,
         HighEnergy? heat,
         List<ViewPoint>? marks,
@@ -1061,7 +1062,15 @@ else
             if (danmaku is null)
             {
                 danmaku = await Full(danmakuTask).ConfigureAwait(false);
-                if (danmaku is not null && Current()) DanmakuSources.SetNative(_cid, danmaku);
+                if (danmaku is not null && Current())
+                {
+                    // Send the late list explicitly for this request. Waiting for the registry's
+                    // Changed event to come back through the UI dispatcher can miss the current
+                    // part after a switch, leaving the newly loaded player without any danmaku.
+                    DanmakuSources.SetNative(cid, danmaku, notify: false);
+                    var merged = DanmakuSources.Merged(cid);
+                    Ctx.Player.PushDanmakuReplace(PlayerPayload.DanmakuJson(merged));
+                }
             }
 
             if (storyboard is null)

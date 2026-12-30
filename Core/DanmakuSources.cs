@@ -38,11 +38,11 @@ public static class DanmakuSources
     /// <summary>Raised after a part's source list, timeline or merged comments changed.</summary>
     public static event Action<long>? Changed;
 
-    public static void SetNative(long cid, List<Danmaku>? comments)
+    public static void SetNative(long cid, List<Danmaku>? comments, bool notify = true)
     {
         if (cid <= 0) return;
         var list = comments is null ? new List<Danmaku>() : new List<Danmaku>(comments);
-        Raise(cid, parts =>
+        Raise(cid, notify, parts =>
         {
             var existing = parts.FirstOrDefault(s => s.Id == NativeId);
             if (existing is null)
@@ -257,7 +257,9 @@ public static class DanmakuSources
         return result;
     }
 
-    private static void Raise(long cid, Action<List<DanmakuSource>> mutate)
+    private static void Raise(long cid, Action<List<DanmakuSource>> mutate) => Raise(cid, true, mutate);
+
+    private static void Raise(long cid, bool notify, Action<List<DanmakuSource>> mutate)
     {
         lock (Gate)
         {
@@ -265,6 +267,6 @@ public static class DanmakuSources
             mutate(parts);
             if (parts.Count == 0) Parts.Remove(cid);
         }
-        Changed?.Invoke(cid);
+        if (notify) Changed?.Invoke(cid);
     }
 }
