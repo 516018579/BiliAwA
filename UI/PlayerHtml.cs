@@ -6,7 +6,7 @@ namespace BiliAwA.UI;
 
 /// <summary>
 /// Builds the single-file HTML document fed to the WKWebView player. The page ships as
-/// embedded resources (html/css/js + enhance.js + the dash.js and flv.js bundles); the native host
+/// embedded resources (html/css/js + enhance.js + the dash.js, flv.js and hls.js bundles); the native host
 /// inlines them so the page works from a loadHTMLString source without file access.
 /// </summary>
 public static class PlayerHtml
@@ -38,6 +38,7 @@ public static class PlayerHtml
         var anime4k = Read("anime4k-webgpu.js");
         var dash = Read("dash.all.min.js");
         var flv = Read("flv.min.js");
+        var hls = Read("hls.min.js");
         var html = Read("player.html");
 
         html = html.Replace(
@@ -47,6 +48,7 @@ public static class PlayerHtml
         var scripts =
             "<script>\n" + dash + "\n</script>\n" +
             "<script>\n" + flv + "\n</script>\n" +
+            "<script>\n" + hls + "\n</script>\n" +
             "<script>\n" + anime4k + "\n</script>\n" +
             "<script>\n" + enhance + "\n</script>\n" +
             "<script>\n" + js + "\n</script>";

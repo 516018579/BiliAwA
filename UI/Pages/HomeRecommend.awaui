@@ -220,6 +220,12 @@ else
     private void OnSkeletonReady(Element grid)
     {
         _skeletonGrid = grid;
+        // The loaded feed must start with the same top geometry the placeholder already
+        // measured. Without this first pass has no side columns, mounts real cards under
+        // the hero, and only the following layout moves them into the grid: every card
+        // in the first screenful appears to jump on entry.
+        var measuredWidth = grid.BoundingRect.Width;
+        if (measuredWidth > 1) RefreshTopGeometry(measuredWidth);
         _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch, ExtraSideCards());
         var expected = _lastPages * CardsPerPage;
         if (_skeletonCount.Value != expected) _skeletonCount.Value = expected;

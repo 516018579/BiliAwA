@@ -13,6 +13,7 @@ public sealed class PlayerChannel
 {
     internal PlayerHost? Host;
     internal string PendingLoad = "";
+    internal string PendingStoryboard = "";
     internal string PendingSettings = "";
     internal bool? PendingFullscreen;
     internal string ViewerMessage = "";
@@ -25,6 +26,9 @@ public sealed class PlayerChannel
     {
         if (string.IsNullOrEmpty(json)) return;
         PendingLoad = json;
+        // A load starts a new playback episode; the previous video's storyboard must not
+        // leak into it. Its own storyboard arrives later through PushStoryboard.
+        PendingStoryboard = "";
         Host?.Pump();
     }
 
@@ -35,6 +39,7 @@ public sealed class PlayerChannel
     public void ClearPendingLoad()
     {
         PendingLoad = "";
+        PendingStoryboard = "";
         LiveLottery = "";
     }
 
@@ -143,7 +148,12 @@ public sealed class PlayerChannel
     public void PushStoryboard(string storyboardJson)
     {
         if (storyboardJson is null or "null") return;
-        Host?.Send($"{{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":{storyboardJson}}}");
+        // Remember the latest envelope instead of sending it straight to the page: the
+        // storyboard usually resolves while the page is still booting (not "ready" yet),
+        // where an immediate command would be dropped. Pump delivers it once ready and
+        // again after every reload of the page.
+        PendingStoryboard = storyboardJson;
+        Host?.Pump();
     }
 
     /// <summary>Supplies the energy curve when it finishes after playback already started.</summary>

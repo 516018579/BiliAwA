@@ -221,6 +221,10 @@ public sealed class MediaServer : IDisposable
     public string Image(string raw)
     {
         if (string.IsNullOrEmpty(raw)) return "";
+        // Some callers hand over an image URL that is already proxied by this server
+        // (e.g. storyboards proxied by BiliService and proxied again when serialized).
+        // Wrapping it again would make the proxy fetch itself forever.
+        if (raw.StartsWith(Base + "/i/", StringComparison.Ordinal)) return raw;
         return Base + "/i/" + Base64UrlEncode(raw);
     }
 

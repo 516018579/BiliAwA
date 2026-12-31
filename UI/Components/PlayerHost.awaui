@@ -61,6 +61,7 @@ else
     private string GateSpinnerPhase =>
         "-" + (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 850).ToString(System.Globalization.CultureInfo.InvariantCulture) + "ms";
     private string _sentLoad = "";
+    private string _sentStoryboard = "";
     private string _sentViewer = "";
     private string _sentSettings = "";
     private bool _hasSentFullscreen;
@@ -91,7 +92,8 @@ else
     public float CornerRadius { get; set; } = 16f;
 
     // The page clips its own video layer with an antialiased CSS radius. Native window
-    // regions are pixel masks, so using one here produced visibly stair-stepped corners.
+    // regions were pixel masks and produced stair-stepped corners; AwAUI 0.4's transparent
+    // composition-backed WebView lets the shell backdrop show through that CSS arc.
     private string ViewStyle => "border-radius:0;";
 
     protected override void AdoptProps(Component other)
@@ -154,7 +156,6 @@ else
 
     private static WebViewController CreateController()
     {
-        var bottom = SurfacePalette().bottom;
         return new WebViewController(new WebViewCreationOptions
         {
             AllowJavaScript = true,
@@ -166,52 +167,62 @@ else
             ProfileDirectory = OperatingSystem.IsWindows()
                 ? System.IO.Path.Combine(AppServices.DataDir, "webview")
                 : null,
-            // macOS WKWebView can be non-opaque: keep it transparent so the AwAUI shell
-            // backdrop shows through the CSS-rounded player corners. Windows WebView2
-            // is a separate windowed surface whose transparent pixels do not reveal the
-            // host shell; it is shaped with a rounded window region below instead.
-            DefaultBackgroundColor = OperatingSystem.IsMacOS()
-                ? AwAUI.Color.Transparent
-                : AwAUI.Color.FromRgb(
-                    (byte)Math.Round(bottom.r), (byte)Math.Round(bottom.g), (byte)Math.Round(bottom.b)),
+            // The page paints only inside its CSS-rounded frame. Both WKWebView and AwAUI
+            // 0.4's composition-backed Win32 WebView2 keep alpha, so transparent pixels
+            // reveal the real AwAUI shell (backdrop, glass gradients and accent) instead
+            // of an opaque colour square or a GDI-clipped child window.
+            DefaultBackgroundColor = AwAUI.Color.Transparent,
         });
     }
 
     private void OnSettingsChanged() => _channel?.Host?.Pump();
 
     /// <summary>
-    /// Colours of the AwAUI panel immediately around the video, sampled from the same layered
-    /// backdrop and glass gradients as the shell. The player page paints these behind its
-    /// antialiased corners; the native surface stays opaque so no desktop or black bleeds in.
+    /// Colours of the AwAUI backdrop immediately around the player's four rounded corners.
+    /// The page paints these outside its arcs to antialias the hardware-composited picture
+    /// against the shell. Evaluate the shell's backdrop layers at the window-relative corner
+    /// positions; the light theme also compensates for the shell's bottom vignette.
     /// </summary>
-    private static ((double r, double g, double b) tl, (double r, double g, double b) tr,
-        (double r, double g, double b) bottom) SurfacePalette()
+    private ((double r, double g, double b) tl, (double r, double g, double b) tr,
+        (double r, double g, double b) bl, (double r, double g, double b) br) SurfacePalette()
     {
         var accent = AccentRgb();
-        (double r, double g, double b) white = (255d, 255d, 255d);
         (double r, double g, double b) blue = (122d, 162d, 255d);
-        if (AppState.IsDark)
+        var dark = AppState.IsDark;
+        // Window chrome around the WebView: outer padding, title bar and (when present) the side rail.
+        var fullW = Math.Max(1d, _w + (SideRail ? 364d : 24d));
+        var fullH = Math.Max(1d, _h + 37d);
+        (double r, double g, double b) Backdrop(double nx, double ny)
         {
-            (double r, double g, double b) top = (8d, 8d, 12d);
-            var tl = Over(top, accent, 0.174);
-            tl = Over(tl, white, 0.075);
-            var tr = Over(top, accent, 0.0369);
-            tr = Over(tr, blue, 0.062);
-            tr = Over(tr, white, 0.075);
-            var bottom = Over((6.16d, 6.16d, 8.93d), white, 0.057);
-            return (tl, tr, bottom);
+            var x = nx * fullW;
+            var y = ny * fullH;
+            (double r, double g, double b) top = dark ? (8d, 8d, 12d) : (238d, 240d, 245d);
+            (double r, double g, double b) bottom = dark ? (5d, 5d, 7d) : (230d, 232d, 239d);
+            var c = Over(bottom, top, 1d - Math.Clamp(ny, 0d, 1d));
+            // Blue glow: radial-gradient(90% 80% at 100% 0%, rgba(122,162,255,.16), transparent 55%)
+            var dBlue = Math.Sqrt(Math.Pow((x - fullW) / (0.9d * fullW), 2d) + Math.Pow((y - 0d) / (0.8d * fullH), 2d));
+            c = Over(c, blue, 0.16d * Math.Max(0d, 1d - dBlue / 0.55d));
+            // Accent glow: radial-gradient(120% 90% at 12% -10%, accent-a26, transparent 62%)
+            var dAccent = Math.Sqrt(Math.Pow((x - 0.12d * fullW) / (1.2d * fullW), 2d)
+                + Math.Pow((y + 0.1d * fullH) / (0.9d * fullH), 2d));
+            c = Over(c, accent, 0.26d * Math.Max(0d, 1d - dAccent / 0.62d));
+            return c;
         }
-        else
+        // These are the four points of the shell just outside the WebView's rounded arcs.
+        var tl = Backdrop(12d / fullW, 25d / fullH);
+        var tr = Backdrop((12d + _w) / fullW, 25d / fullH);
+        var bl = Backdrop(12d / fullW, (25d + _h) / fullH);
+        var br = Backdrop((12d + _w) / fullW, (25d + _h) / fullH);
+        if (!dark)
         {
-            (double r, double g, double b) top = (238d, 240d, 245d);
-            var tl = Over(top, accent, 0.174);
-            tl = Over(tl, white, 0.796);
-            var tr = Over(top, accent, 0.0369);
-            tr = Over(tr, blue, 0.062);
-            tr = Over(tr, white, 0.796);
-            var bottom = Over((233.1d, 235.1d, 241.3d), white, 0.685);
-            return (tl, tr, bottom);
+            // Measured against the rendered light backdrop at the four corners (the CSS model
+            // paints slightly brighter than the composed shell, most noticeably at the bottom).
+            tl = (tl.r - 4d, tl.g - 3d, tl.b - 3d);
+            tr = (tr.r - 4d, tr.g - 5d, tr.b - 3d);
+            bl = (bl.r - 13d, bl.g - 13d, bl.b - 12d);
+            br = (br.r - 23d, br.g - 22d, br.b - 21d);
         }
+        return (tl, tr, bl, br);
     }
 
     private static (double r, double g, double b) AccentRgb()
@@ -241,11 +252,11 @@ else
         return "#" + Channel(c.r) + Channel(c.g) + Channel(c.b);
     }
 
-    private static string SurfaceMessage()
+    private string SurfaceMessage()
     {
         var p = SurfacePalette();
         var dark = AppState.IsDark ? "true" : "false";
-        return $"{{\"type\":\"cmd\",\"name\":\"surface-palette\",\"value\":{{\"tl\":\"{SurfaceHex(p.tl)}\",\"tr\":\"{SurfaceHex(p.tr)}\",\"bottom\":\"{SurfaceHex(p.bottom)}\",\"accent\":\"{AppState.AccentHex}\",\"dark\":{dark}}}}}";
+        return $"{{\"type\":\"cmd\",\"name\":\"surface-palette\",\"value\":{{\"tl\":\"{SurfaceHex(p.tl)}\",\"tr\":\"{SurfaceHex(p.tr)}\",\"bl\":\"{SurfaceHex(p.bl)}\",\"br\":\"{SurfaceHex(p.br)}\",\"accent\":\"{AppState.AccentHex}\",\"dark\":{dark}}}}}";
     }
 
     private void WatchClient()
@@ -254,7 +265,6 @@ else
         // APIs; touching them from the timer thread while a second window is also open can
         // wedge both windows, so marshal the whole poll (as Pump/Send already do).
         if (MarshalToUi(WatchClient)) return;
-        ApplyNativeShape();
         var size = HostWindow?.ClientSize;
         if (size is null) return;
         if (Math.Abs(size.Value.Width - _lastClientW) < 1 && Math.Abs(size.Value.Height - _lastClientH) < 1)
@@ -274,85 +284,7 @@ else
 
     private void OnLiveLayout(UIRoot root)
     {
-        if (IsMounted && _ctl is not null)
-        {
-            SyncLiveHost();
-            ApplyNativeShape();
-            _ui?.Post(ApplyNativeShape);
-        }
-    }
-
-    // WebView2's windowed surface cannot be transparent over the AwAUI shell. Clip the
-    // native child window to the same rounded rectangle as the player frame so the shell
-    // backdrop shows through all four corners instead of an opaque colour square.
-    private IntPtr _shapeHwnd;
-    private int _shapeW, _shapeH, _shapeRadius;
-
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct NativeRect { public int Left, Top, Right, Bottom; }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool GetClientRect(IntPtr hWnd, out NativeRect rect);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hWnd);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr GetParent(IntPtr hWnd);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr hObject);
-
-    private void ApplyNativeShape()
-    {
-        if (!OperatingSystem.IsWindows() || _ctl is null || !IsMounted) return;
-        // AwAUI wraps the actual WebView2 child in Static host window(s) under the
-        // top-level AwAUIWindow. _ctl.CurrentHandle is the inner view, and clipping
-        // that handle is not enough: the visible child chain still paints its own
-        // rectangular corner. Clip the direct child of the top-level window, which
-        // clips the complete nested WebView2 surface.
-        var hwnd = _ctl.CurrentHandle.Handle;
-        if (hwnd == IntPtr.Zero) return;
-        IntPtr top, parent;
-        while (true)
-        {
-            parent = GetParent(hwnd);
-            if (parent == IntPtr.Zero) return; // no host window yet
-            top = GetParent(parent);
-            if (top == IntPtr.Zero) { top = parent; break; } // parent is top-level; hwnd is its direct child
-            hwnd = parent;
-        }
-        if (!GetClientRect(hwnd, out var rect)) return;
-        var w = Math.Max(0, rect.Right - rect.Left);
-        var h = Math.Max(0, rect.Bottom - rect.Top);
-        // Region coordinates are physical pixels while the CSS radius is in DIPs.
-        // The top-level window reports the real per-monitor DPI (the message-only
-        // child handle can report 96 and would clip with a radius too small,
-        // leaving a visible crescent of the page background).
-        var dpi = GetDpiForWindow(top);
-        var scale = dpi > 0 ? dpi / 96.0 : 1;
-        var radius = CornerRadius <= 0 ? 0 : (int)Math.Round(CornerRadius * scale);
-        if (hwnd == _shapeHwnd && w == _shapeW && h == _shapeH && radius == _shapeRadius) return;
-        if (radius <= 0 || w <= 0 || h <= 0)
-        {
-            SetWindowRgn(hwnd, IntPtr.Zero, true);
-            _shapeHwnd = hwnd; _shapeW = w; _shapeH = h; _shapeRadius = 0;
-            return;
-        }
-        var rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
-        if (rgn == IntPtr.Zero) return;
-        if (SetWindowRgn(hwnd, rgn, true) == 0)
-        {
-            DeleteObject(rgn);
-            return;
-        }
-        _shapeHwnd = hwnd; _shapeW = w; _shapeH = h; _shapeRadius = radius;
+        if (IsMounted && _ctl is not null) SyncLiveHost();
     }
 
     // The native view sits above the UI, so sync it to the laid-out placeholder instead of
@@ -439,10 +371,17 @@ else
         {
             _sentLoad = channel.PendingLoad;
             _ctl.PostWebMessage(channel.PendingLoad);
+            // A load resets the page's storyboard; let this episode's storyboard follow it.
+            _sentStoryboard = "";
             // A reload resets the page's audience chip; let the latest count follow it.
             _sentViewer = "";
             // The page clears its lottery popup on load; resend the room's current state.
             _sentLottery = "";
+        }
+        if (channel.PendingStoryboard.Length > 0 && channel.PendingStoryboard != _sentStoryboard)
+        {
+            _sentStoryboard = channel.PendingStoryboard;
+            _ctl.PostWebMessage("{\"type\":\"cmd\",\"name\":\"storyboard\",\"value\":" + channel.PendingStoryboard + "}");
         }
         if (channel.LiveLottery.Length > 0 && channel.LiveLottery != _sentLottery)
         {
@@ -509,6 +448,7 @@ else
             _ready = true;
             // A reloaded page starts without a lottery popup; resend the latest state.
             _sentLottery = "";
+            _sentStoryboard = "";
             _hasSentSidebar = false;
             Pump();
         }

@@ -79,6 +79,7 @@ public sealed class CardLayoutAnimator : IDisposable
     private bool _hasBounds;
     private bool _running;
     private bool _disposed;
+    private int _settledPasses;
     private double _tx, _ty, _tw, _th;
     private double _x, _y, _w, _h;
     private double _vx, _vy, _vw, _vh;
@@ -99,6 +100,7 @@ public sealed class CardLayoutAnimator : IDisposable
             _tw = _w = bounds.Width;
             _th = _h = bounds.Height;
             _hasBounds = true;
+            _settledPasses = 1;
             return;
         }
         // A resize is direct manipulation: even a fast smooth spring trails a border that is
@@ -111,12 +113,28 @@ public sealed class CardLayoutAnimator : IDisposable
             return;
         }
         if (Math.Abs(bounds.X - _tx) < 0.01 && Math.Abs(bounds.Y - _ty) < 0.01
-            && Math.Abs(bounds.Width - _tw) < 0.01 && Math.Abs(bounds.Height - _th) < 0.01) return;
+            && Math.Abs(bounds.Width - _tw) < 0.01 && Math.Abs(bounds.Height - _th) < 0.01)
+        {
+            if (!_running) _settledPasses++;
+            return;
+        }
 
         // Scrolling translates every card's layout rect by the scroll delta (the rect is in
         // window coordinates). Springing that would make the cards drift behind the content
         // that scrolls at full speed, so a pure translation snaps instead of animating.
         if (Math.Abs(bounds.Width - _tw) < 0.01 && Math.Abs(bounds.Height - _th) < 0.01)
+        {
+            SnapTo(bounds);
+            return;
+        }
+
+        // A brand-new tile can be laid out at a provisional cell before its parent has
+        // measured the final columns (the home feed first mounts without its side block).
+        // That is its entrance position, not something the user saw it move away from;
+        // animating it makes the first screenful slide across the page on every entry.
+        // Wait until the tile has actually settled at one rectangle, then animate real
+        // changes to it (late rows still begin at their final cell without a flourish).
+        if (!_running && _settledPasses < 2)
         {
             SnapTo(bounds);
             return;
@@ -160,6 +178,7 @@ public sealed class CardLayoutAnimator : IDisposable
             _x = _tx; _y = _ty; _w = _tw; _h = _th;
             _vx = _vy = _vw = _vh = 0;
             _running = false;
+            _settledPasses = 2;
             _element.ClearVisualOverride();
             return;
         }
@@ -220,6 +239,7 @@ public sealed class CardLayoutAnimator : IDisposable
         _tw = _w = bounds.Width;
         _th = _h = bounds.Height;
         _vx = _vy = _vw = _vh = 0;
+        _settledPasses = 1;
         _frame?.Dispose();
         _frame = null;
         _running = false;
@@ -233,6 +253,7 @@ public sealed class CardLayoutAnimator : IDisposable
         _frame = null;
         _running = false;
         _hasBounds = false;
+        _settledPasses = 0;
         _vx = _vy = _vw = _vh = 0;
         _element?.ClearVisualOverride();
     }

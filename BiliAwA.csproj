@@ -39,19 +39,19 @@
     <ProjectReference Include="Core/BiliCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.3.32" />
-    <PackageReference Include="AwAUI.Desktop" Version="0.3.32" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.32" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.3.32" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
-    <PackageReference Include="AwAUI.Markup" Version="0.3.32" PrivateAssets="all" />
-    <PackageReference Include="AwAUI.Shadcn" Version="0.3.32" />
-    <PackageReference Include="AwAUI.Tailwind" Version="0.3.32" />
-    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.32" />
-    <PackageReference Include="AwAUI.WebView" Version="0.3.32" />
-    <PackageReference Include="AwAUI.Charts" Version="0.3.32" />
-    <PackageReference Include="AwAUI.DevTools" Version="0.3.32" />
-    <PackageReference Include="AwAUI.WebView.Win32" Version="0.3.32" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.3.32" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI" Version="0.4.0" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.4.0" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI.Markup" Version="0.4.0" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Shadcn" Version="0.4.0" />
+    <PackageReference Include="AwAUI.Tailwind" Version="0.4.0" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.4.0" />
+    <PackageReference Include="AwAUI.WebView" Version="0.4.0" />
+    <PackageReference Include="AwAUI.Charts" Version="0.4.0" />
+    <PackageReference Include="AwAUI.DevTools" Version="0.4.0" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
   </ItemGroup>
   <ItemGroup>
     <AwAUIGlobalStylesheet Include="Styles/app.css" />
@@ -71,6 +71,7 @@
     <EmbeddedResource Include="Player/player.css" />
     <EmbeddedResource Include="Player/dash.all.min.js" />
     <EmbeddedResource Include="Player/flv.min.js" />
+    <EmbeddedResource Include="Player/hls.min.js" />
     <EmbeddedResource Include="resources/icon.png" />
   </ItemGroup>
 </Project>

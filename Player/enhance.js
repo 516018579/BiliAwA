@@ -91,13 +91,15 @@ fn cost(center:vec2f,size:f32,d:vec2f)->f32{var s=0.;let step=size/6.;
     // u = (width, height, phase, use motion field); hdr = (enabled, saturation, lift, 0).
     present: `@group(0) @binding(0) var ua:texture_2d<f32>;@group(0) @binding(1) var ub:texture_2d<f32>;@group(0) @binding(2) var field:texture_2d<f32>;
 @group(0) @binding(3) var samp:sampler;@group(0) @binding(4) var<uniform> u:vec4f;@group(0) @binding(5) var<uniform> hdr:vec4f;
+@group(0) @binding(6) var<uniform> clip:vec4f;
+@group(0) @binding(7) var<uniform> corners:vec4f;
 fn hdrLook(c:vec3f)->vec3f{
   let s=mix(c,c*c*(3.-2.*c),.6);
   let ls=dot(s,vec3f(.2126,.7152,.0722));
   var o=mix(vec3f(ls),s,hdr.y);
   o=o+vec3f(hdr.z*smoothstep(.5,1.,ls))*(1.-o);
   return clamp(o,vec3f(0.),vec3f(1.));}
-@fragment fn fs(@location(0) uv:vec2f)->@location(0) vec4f{
+@fragment fn fs(@builtin(position) pos:vec4f,@location(0) uv:vec2f)->@location(0) vec4f{
   let t=u.z;let b=textureSampleLevel(ub,samp,uv,0.);
   var col=b.rgb;
   if(u.w>=.5&&t<.999){
@@ -112,7 +114,13 @@ fn hdrLook(c:vec3f)->vec3f{
     }
   }
   if(hdr.x>.5){col=hdrLook(col);}
-  return vec4f(col,1.);}`
+  let half=clip.xy*.5;let dx=min(pos.x,clip.x-pos.x);let dy=min(pos.y,clip.y-pos.y);
+  var r=corners.x;
+  if(pos.x>=half.x){r=corners.y;}
+  if(pos.y>=half.y){if(pos.x<half.x){r=corners.w;}else{r=corners.z;}}
+  var cov=1.;
+  if(dx<r&&dy<r){cov=clamp(r-length(vec2f(r-dx,r-dy))+.5,0.,1.);}
+  return vec4f(col*cov,cov);}`
   };
 
   // Wait for the first second of playback, and for an idle moment once the video is already
@@ -243,6 +251,21 @@ fn hdrLook(c:vec3f)->vec3f{
     s.top = y + 'px';
     s.width = w + 'px';
     s.height = h + 'px';
+    // Only corners which reach the player frame follow its radius. A letterboxed / pinned
+    // picture keeps square corners in the middle of the frame.
+    var cs = window.getComputedStyle(p);
+    var near = 2;
+    var touch = [
+      x <= near && y <= near,
+      x + w >= r.width - near && y <= near,
+      x + w >= r.width - near && y + h >= r.height - near,
+      x <= near && y + h >= r.height - near
+    ];
+    var names = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'];
+    var scale = this.canvas.width / w;
+    this.cornerPx = names.map(function (name, i) {
+      return touch[i] ? (parseFloat(cs[name]) || 0) * scale : 0;
+    });
   };
 
   Enhancer.prototype.start = async function () {
@@ -263,11 +286,15 @@ fn hdrLook(c:vec3f)->vec3f{
     this.context = this.canvas.getContext('webgpu');
     if (!this.context) throw new Error('WebGPU 画布不可用');
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.context.configure({ device: d, format: this.format, alphaMode: 'opaque' });
+    // The canvas sits above rounded player chrome. Keep its corners transparent so the page
+    // behind the WebView shows through instead of an opaque rectangular compositor layer.
+    this.context.configure({ device: d, format: this.format, alphaMode: 'premultiplied' });
     this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.uniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
     this.presentUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
     this.hdrUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+    this.clipUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+    this.cornerUniform = d.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
     d.queue.writeBuffer(this.hdrUniform, 0, new Float32Array([this.hdr ? 1 : 0, 1.22, 0.10, 0]));
 
     var render = function (code, format) {
@@ -416,7 +443,9 @@ fn hdrLook(c:vec3f)->vec3f{
           { binding: 2, resource: self.fields[k].createView() },
           { binding: 3, resource: self.sampler },
           { binding: 4, resource: { buffer: self.presentUniform } },
-          { binding: 5, resource: { buffer: self.hdrUniform } }
+          { binding: 5, resource: { buffer: self.hdrUniform } },
+          { binding: 6, resource: { buffer: self.clipUniform } },
+          { binding: 7, resource: { buffer: self.cornerUniform } }
         ]
       });
     });
@@ -627,6 +656,8 @@ fn hdrLook(c:vec3f)->vec3f{
     var d = this.device, plan = this.plan_;
     if (!plan || this.current < 0) return;
     d.queue.writeBuffer(this.presentUniform, 0, new Float32Array([plan.w, plan.h, phase, this.fi && this.history > 1 ? 1 : 0]));
+    d.queue.writeBuffer(this.clipUniform, 0, new Float32Array([this.canvas.width, this.canvas.height, 0, 0]));
+    d.queue.writeBuffer(this.cornerUniform, 0, new Float32Array(this.cornerPx || [0, 0, 0, 0]));
     var encoder = d.createCommandEncoder();
     var pass = encoder.beginRenderPass({
       colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }]

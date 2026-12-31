@@ -135,7 +135,7 @@
     loaded: false, playing: false, buffering: false, error: null, switching: false, quietLoad: false,
     viewerCount: 0, resumeSeekPending: false, retryScheduled: false, loadToken: 0,
     refreshPending: false, refreshTimer: 0, refreshResume: false,
-    teardownAt: 0, recoveries: 0, liveAutoRecovering: false, liveRefreshPending: false,
+    teardownAt: 0, recoveries: 0, liveAutoRecovering: false, liveRefreshPending: false, codecFallbackPending: false,
     liveRefreshTimer: 0, liveRetryTimer: 0,
     autoStarted: false, autoPlayPending: false, startedAt: 0,
 
@@ -145,7 +145,7 @@
     dmSkip: { seen: {}, pending: null },
   };
 
-  var media = { dash: null, flv: null, hls: false };
+  var media = { dash: null, flv: null, hls: false, hlsJs: null };
 
   /* ---- 3. dom ----------------------------------------------------------- */
 
@@ -230,9 +230,11 @@
      rates. FLV reports its own sampled KB/s; HLS falls back to Resource Timing. */
   var SpeedMeter = (function () {
     var POLL_MS = 180, WINDOW_MS = 2000, MIN_SPAN_MS = 20;
+    var HISTORY_MS = 60000, HISTORY_STEP_MS = 500, HISTORY_MAX = 240;
     var timer = 0, active = false, kind = '', dash = null;
     var seen = { video: 0, audio: 0 }, samples = [], resourceSeen = null;
     var flvBps = 0, flvAt = 0, shownBps = 0, shownAt = 0, caption = '';
+    var history = [], historyAt = 0;
     var bootValue = el.bootSpeed ? el.bootSpeed.querySelector('.net-speed-text') : null;
     var loadingValue = el.loadingSpeed ? el.loadingSpeed.querySelector('.net-speed-text') : null;
 
@@ -245,6 +247,11 @@
       while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
       var digits = unit <= 1 ? String(Math.round(value)) : (value >= 100 ? value.toFixed(0) : value.toFixed(1));
       return digits + ' ' + units[unit];
+    }
+    // Same decimal-bitrate shape Bilibili Live uses in its own stats panel
+    // ("Download Bitrate:  1.26Mbps"): two decimals, 1 Mbps = 1e6 bit/s.
+    function formatBitrate(bps) {
+      return (Math.max(0, Number(bps) || 0) * 8 / 1e6).toFixed(2) + 'Mbps';
     }
     function hide() {
       if (el.bootSpeed) el.bootSpeed.hidden = true;
@@ -268,6 +275,7 @@
       if (timer) { clearInterval(timer); timer = 0; }
       dash = null; seen = { video: 0, audio: 0 }; samples = []; resourceSeen = null;
       flvBps = 0; flvAt = 0; shownBps = 0; shownAt = 0; caption = '';
+      history = []; historyAt = 0;
       hide();
     }
     function begin(nextKind) {
@@ -277,7 +285,16 @@
       if (kind === 'hls' || kind === 'mp4') {
         resourceSeen = new Set();
         try {
+          // Chromium keeps only 250 Resource Timing entries by default, which a
+          // live stream exhausts within minutes. Raise the cap and clear the
+          // buffer periodically so completed segments keep being sampled.
+          if (window.performance && typeof performance.setResourceTimingBufferSize === 'function')
+            performance.setResourceTimingBufferSize(4096);
           var existing = performance.getEntriesByType('resource') || [];
+          if (existing.length >= 2048 && typeof performance.clearResourceTimings === 'function') {
+            performance.clearResourceTimings();
+            existing = [];
+          }
           for (var i = 0; i < existing.length; i++) resourceSeen.add(resourceKey(existing[i]));
         } catch (e) { /* Resource Timing not available */ }
       }
@@ -330,13 +347,18 @@
           resourceSeen.add(key);
           var type = entry.initiatorType;
           if (type !== 'xmlhttprequest' && type !== 'fetch' && type !== 'other' && type !== 'video') continue;
-          if (!/\.(m3u8|ts|m4s|mp4|flv|fmp4)(?:$|[?#])/i.test(entry.name)) continue;
+          // Segments proxied through the local media server carry no file extension
+          // (/m/<id>), so match that route as well as direct extension URLs.
+          if (!/\.(m3u8|ts|m4s|mp4|flv|fmp4)(?:$|[?#])/i.test(entry.name) && !/\/m\/[0-9a-f]{32}(?:$|[?#])/i.test(entry.name)) continue;
           var bytes = Number(entry.transferSize) || 0, start = Number(entry.startTime) || 0, end = Number(entry.responseEnd) || 0;
           if (bytes <= 0 || !(end > start)) continue;
           samples.push({ bytes: bytes, start: start, end: end });
           fresh = true;
         }
       } catch (e) { return false; }
+      if (resourceSeen.size > 2048 && typeof performance.clearResourceTimings === 'function') {
+        try { performance.clearResourceTimings(); resourceSeen = new Set(); } catch (e) { /* keep collecting */ }
+      }
       return fresh;
     }
     function aggregate() {
@@ -372,11 +394,29 @@
       } else if (shownAt > 0 && now - shownAt > (kind === 'flv' ? 3200 : 2400)) {
         shownBps = 0;
       }
+      if (!historyAt || now - historyAt >= HISTORY_STEP_MS) {
+        history.push({ t: now, bps: shownBps });
+        historyAt = now;
+        while (history.length > HISTORY_MAX || (history.length > 1 && now - history[0].t > HISTORY_MS + HISTORY_STEP_MS * 2)) history.shift();
+      }
       render(false);
     }
     /* Visibility follows the native overlays; sampling continues while playing so a
        later rebuffering overlay already has a current reading ready to display. */
-    return { begin: begin, stop: stop, useDash: useDash, reportFlv: reportFlv, sync: function () { render(true); } };
+    function currentText() {
+      if (!active) return '—';
+      return shownBps > 0 ? formatSpeed(shownBps) : '0 B/s';
+    }
+    function bitrateText() {
+      if (!active) return '—';
+      return formatBitrate(shownBps);
+    }
+    function historySeries() { return history.slice(); }
+    return {
+      begin: begin, stop: stop, useDash: useDash, reportFlv: reportFlv,
+      currentText: currentText, bitrateText: bitrateText, history: historySeries,
+      sync: function () { render(true); }
+    };
   })();
 
   /* ---- 3b. persistent live Super Chat dock ------------------------------ */
@@ -2158,6 +2198,11 @@
       try { f.detachMediaElement(); } catch (e) { /* noop */ }
       try { f.destroy(); } catch (e) { /* noop */ }
     }
+    var hlsJs = media.hlsJs;
+    media.hlsJs = null;
+    if (hlsJs) {
+      try { hlsJs.destroy(); } catch (e) { /* noop */ }
+    }
     media.hls = false;
     try { video.pause(); } catch (e) { /* noop */ }
     try { video.removeAttribute('src'); video.load(); } catch (e) { /* noop */ }
@@ -2287,10 +2332,82 @@
   }
 
   function setupHls() {
+    // Native HLS (WKWebView on macOS) lets the media element fetch the playlist itself.
+    // Chromium/WebView2 has no native HLS, so play it through hls.js + MSE; that is also
+    // the only path that decodes the HEVC fMP4 live tiers (4K) there.
+    var native = !!(video.canPlayType && video.canPlayType('application/vnd.apple.mpegurl'));
+    if (state.kind === 'hls' && !native && typeof window.Hls !== 'undefined' &&
+        typeof window.Hls.isSupported === 'function' && window.Hls.isSupported()) {
+      setupHlsJs();
+      return;
+    }
     media.hls = true;
     video.src = state.url;
     try { video.load(); } catch (e) { /* noop */ }
     maybeAutoStart();
+  }
+
+  function setupHlsJs() {
+    var Hls = window.Hls;
+    var live = !!state.isLive;
+    var token = state.loadToken;
+    var p = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      backBufferLength: 30,
+      maxBufferLength: live ? 30 : 60,
+      maxMaxBufferLength: live ? 60 : 120,
+      liveSyncDurationCount: 3,
+      liveMaxLatencyDurationCount: 10,
+      manifestLoadingTimeOut: 10000,
+      manifestLoadingMaxRetry: 2,
+      manifestLoadingRetryDelay: 800,
+      levelLoadingTimeOut: 10000,
+      levelLoadingMaxRetry: 4,
+      fragLoadingTimeOut: 20000,
+      fragLoadingMaxRetry: 4,
+      fragLoadingRetryDelay: 800,
+    });
+    media.hlsJs = p;
+    var ev = Hls.Events || {};
+    var errors = Hls.ErrorTypes || {};
+    function isCurrent() { return media.hlsJs === p && token === state.loadToken; }
+
+    if (ev.MEDIA_ATTACHED) p.on(ev.MEDIA_ATTACHED, function () {
+      if (!isCurrent()) return;
+      try { p.loadSource(state.url); } catch (e) { fail('HLS 播放出错：' + (e && e.message ? e.message : String(e))); }
+    });
+    if (ev.MANIFEST_PARSED) p.on(ev.MANIFEST_PARSED, function () {
+      if (!isCurrent()) return;
+      maybeAutoStart();
+    });
+    if (ev.FRAG_BUFFERED) p.on(ev.FRAG_BUFFERED, function () {
+      if (!isCurrent()) return;
+      stopLiveRecovery();
+      setBuffering(false);
+    });
+    if (ev.ERROR) p.on(ev.ERROR, function (event, data) {
+      if (!isCurrent()) return;
+      if (!(data && data.fatal)) {
+        if (data && data.details) warn('hls error (non-fatal):', data.details);
+        return;
+      }
+      var detail = String((data && (data.details || data.type)) || '');
+      var type = String((data && data.type) || '');
+      warn('hls error (fatal):', type, detail, data);
+      // HEVC can be advertised by the API but not decodable by this GPU/driver (MSE codec
+      // rejection, SourceBuffer error, media error on the first append). Hand the choice
+      // back to the room page so it falls back to the next compatible tier instead of
+      // retrying this same stream every few seconds.
+      var codecFailure = /codec/i.test(detail) || /bufferappend/i.test(detail) ||
+        type === (errors.MEDIA_ERROR || 'mediaError') || type === 'mediaError';
+      if (live && codecFailure && !state.loaded && !state.codecFallbackPending) {
+        triggerLiveCodecFallback();
+        return;
+      }
+      fail('HLS 播放出错' + (detail ? '：' + detail : ''));
+    });
+    p.attachMedia(video);
   }
 
   function maybeAutoStart() {
@@ -2850,6 +2967,7 @@
     state.loaded = false;
     state.resumeSeekPending = false;
     state.retryScheduled = false;
+    state.codecFallbackPending = false;
     state.loadToken += 1;
     if (firstFrameCallback && typeof video.cancelVideoFrameCallback === 'function') {
       video.cancelVideoFrameCallback(firstFrameCallback);
@@ -3006,7 +3124,7 @@
   function applySurface(p) {
     if (!p || typeof p !== 'object') return;
     var root = document.documentElement;
-    var vars = { tl: '--surface-tl', tr: '--surface-tr', bottom: '--surface-bottom' };
+    var vars = { tl: '--surface-tl', tr: '--surface-tr', bl: '--surface-bl', br: '--surface-br' };
     Object.keys(vars).forEach(function (k) {
       var v = p[k];
       if (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) root.style.setProperty(vars[k], v);
@@ -3405,6 +3523,19 @@
      A failure must not cover the stage with the error dialog or send a toast to the
      native page. Report it only in the unobtrusive buffering line (spinner + text)
      and keep the automatic recovery loop running. */
+  /* The server listed a live tier this runtime cannot decode (for example HEVC fMP4
+     on a machine without a HEVC decoder). Hand the choice back to the room page once
+     so it drops to the next lower tier instead of retrying the same undecodable URL. */
+  function triggerLiveCodecFallback() {
+    if (state.codecFallbackPending) return;
+    state.codecFallbackPending = true;
+    state.error = null;
+    teardownMedia();
+    state.loaded = false;
+    setBuffering(true, '正在切换兼容画质…');
+    Bridge.send('live-fallback', {});
+  }
+
   function failLive(msg) {
     state.error = msg;
     state.quietLoad = false;
@@ -5364,6 +5495,24 @@
     wake();
   }
 
+  /* Native HLS (WKWebView / WebView2) has no hls.js error events: an unsupported or
+     undecodable HEVC tier surfaces as a media element error before metadata arrives.
+     Route that through the same one-shot live codec fallback as the hls.js path. */
+  function tryNativeLiveCodecFallback(err) {
+    if (media.hlsJs || !state.isLive || state.kind !== 'hls' || state.loaded || state.codecFallbackPending) return false;
+    if (!err || (err.code !== 3 && err.code !== 4)) return false;
+    triggerLiveCodecFallback();
+    return true;
+  }
+
+  function reportVideoError() {
+    // Errors queued by the discarded source while a staged quality fallback is in flight must not trigger a live refresh.
+    if (state.codecFallbackPending) return;
+    var err = video.error;
+    if (tryNativeLiveCodecFallback(err)) return;
+    fail((err && MEDIA_ERRORS[err.code]) ? MEDIA_ERRORS[err.code] : '视频播放出错');
+  }
+
   function onVideoError() {
     if (!state.url) return;
     var since = state.teardownAt ? nowMs() - state.teardownAt : 1e9;
@@ -5372,12 +5521,11 @@
       clearTimeout(errorRecheck);
       errorRecheck = setTimeout(function () {
         var e = video.error;
-        if (e && state.url) fail(MEDIA_ERRORS[e.code] || '视频播放出错');
+        if (e && state.url) reportVideoError();
       }, 620 - since);
       return;
     }
-    var err = video.error;
-    fail((err && MEDIA_ERRORS[err.code]) ? MEDIA_ERRORS[err.code] : '视频播放出错');
+    reportVideoError();
   }
 
   function bindVideo() {
@@ -6022,10 +6170,21 @@
       }
     }, true);
 
-    el.frame.addEventListener('pointermove', function (e) {
+    /* Listen on the whole stage, not only the frame: idle overlays can own the
+       hit test, and entering the WebView from the app shell must reveal the
+       controls immediately. The cursor itself is never hidden (see player.css). */
+    el.stage.addEventListener('pointerenter', function (e) {
+      if (e.pointerType === 'touch') return;
       if (state.isLive) syncLiveChrome(e);
       else wake();
-    });
+    }, true);
+    el.stage.addEventListener('pointermove', function (e) {
+      if (state.isLive) syncLiveChrome(e);
+      else wake();
+    }, true);
+    window.addEventListener('pointermove', function (e) {
+      if (!state.isLive) wake();
+    }, true);
     el.frame.addEventListener('pointerleave', function (e) {
       if (!state.seeking) hidePreview();
       if (state.isLive) revealLiveChrome(false);
@@ -6212,6 +6371,60 @@
     });
   }
 
+  function niceRateCeiling(mbps) {
+    if (!(mbps > 1)) return 1;
+    var exp = Math.pow(10, Math.floor(Math.log(mbps) / Math.LN10));
+    var f = mbps / exp;
+    var n = f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 2.5 ? 2.5 : (f <= 5 ? 5 : 10)));
+    return n * exp;
+  }
+
+  function speedChartHtml() {
+    var series = SpeedMeter.history();
+    var now = nowMs();
+    var WIN = 60000, W = 300, H = 56, TOP = 4, BOTTOM = 52;
+    var pts = [], peak = 0, i;
+    for (i = 0; i < series.length; i++) {
+      var s = series[i];
+      if (!s || !(s.t >= now - WIN) || s.t > now + 500) continue;
+      var bps = Math.max(0, Number(s.bps) || 0);
+      if (bps > peak) peak = bps;
+      pts.push({ x: Math.max(0, Math.min(W, W - (now - s.t) / WIN * W)), bps: bps });
+    }
+    var maxMbps = niceRateCeiling(peak * 8 / 1e6);
+    function yOf(bps) { return BOTTOM - Math.min(1, (bps * 8 / 1e6) / maxMbps) * (BOTTOM - TOP); }
+    var line = '', area = '', last = null;
+    for (i = 0; i < pts.length; i++) {
+      var x = pts[i].x.toFixed(2), y = yOf(pts[i].bps).toFixed(2);
+      line += (i ? ' L' : 'M') + x + ' ' + y;
+      area += (i ? ' L' : 'M' + x + ' ' + BOTTOM + ' L') + x + ' ' + y;
+      last = { x: x, y: y };
+    }
+    if (pts.length > 1) area += ' L' + last.x + ' ' + BOTTOM + ' Z';
+    var grid = '';
+    [TOP, (TOP + BOTTOM) / 2, BOTTOM].forEach(function (gy) {
+      grid += '<line x1="0" y1="' + gy + '" x2="' + W + '" y2="' + gy + '" stroke="var(--stroke)" stroke-width="1" ' +
+        (gy === BOTTOM ? '' : 'stroke-dasharray="2 3" ') + 'vector-effect="non-scaling-stroke"/>';
+    });
+    var shapes = (area && pts.length > 1 ? '<path d="' + area + '" fill="url(#statsSpeedFill)"/>' : '');
+    if (line) shapes += '<path d="' + line + '" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+    if (last) shapes += '<circle cx="' + last.x + '" cy="' + last.y + '" r="2.4" fill="var(--accent)"/>';
+    function axis(v) { return (Math.round(v * 100) / 100) + 'Mbps'; }
+    return '<div class="stats-speed-chart">' +
+      '<div class="stats-speed-head"><span>最近 60 秒</span><span>峰值 ' + (peak * 8 / 1e6).toFixed(2) + 'Mbps</span></div>' +
+      '<div class="stats-speed-plot">' +
+        '<div class="stats-speed-y"><span>' + axis(maxMbps) + '</span><span>' + axis(maxMbps / 2) + '</span><span>0</span></div>' +
+        '<svg class="stats-speed-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' +
+          '<defs><linearGradient id="statsSpeedFill" x1="0" y1="' + TOP + '" x2="0" y2="' + BOTTOM + '" gradientUnits="userSpaceOnUse">' +
+            '<stop offset="0" stop-color="var(--accent)" stop-opacity="0.26"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>' +
+          '</linearGradient></defs>' +
+          grid + shapes +
+        '</svg>' +
+      '</div>' +
+      '<div class="stats-speed-axis"><span>-60s</span><span>-30s</span><span>现在</span></div>' +
+    '</div>';
+  }
+
   function updateStatsPanel() {
     var body = $('stats-body');
     if (!body) return;
@@ -6231,7 +6444,7 @@
     try { if (video.buffered && video.buffered.length) buffered = Math.max(0, video.buffered.end(video.buffered.length - 1) - (video.currentTime || 0)); } catch (e) { /* noop */ }
     var d = mediaDuration();
     var idText = (state.bvid || (state.aid ? 'av' + state.aid : '—')) + (state.page > 1 ? ' · P' + state.page : '');
-    var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? 'HLS (原生)' : (state.kind === 'mp4' ? 'MP4 (原生)' : state.kind)));
+    var kernel = state.kind === 'dash' ? 'dash.js' : (state.kind === 'flv' ? 'flv.js' : (state.kind === 'hls' ? (media.hlsJs ? 'hls.js' : 'HLS (原生)') : (state.kind === 'mp4' ? 'MP4 (原生)' : state.kind)));
     var cdnText = state.cdnNode || '—';
     var cdnKey = state.cdn && state.cdn.currentKey;
     if (cdnKey && cdnKey !== 'auto' && Array.isArray(state.cdn.nodes)) {
@@ -6249,25 +6462,46 @@
       else if (enhanceInfo && enhanceInfo.sr && enhanceInfo.outW > 0) srText = enhanceInfo.outW + ' × ' + enhanceInfo.outH;
       else srText = '准备中…';
     }
-    var rows = [
-      ['标题', state.title || '—'],
-      ['BV / av', idText],
-      ['播放内核', kernel],
-      ['分辨率', w && h ? w + ' × ' + h : (state.isLive ? '直播流' : '—')],
-      ['超分输出', srText],
-      ['实时帧率', statsPrev.fps > 0 ? statsPrev.fps.toFixed(1) + ' fps' : '—'],
-      ['总帧数 / 丢帧', q ? (frames + ' / ' + dropped) : '—'],
-      ['播放进度', fmtTime(video.currentTime || 0) + ' / ' + fmtTime(d)],
-      ['缓冲余量', buffered > 0 ? buffered.toFixed(1) + ' s' : '0.0 s'],
-      ['当前画质', quality],
-      ['CDN 节点', cdnText],
-      ['倍速', rateLabel(state.rate) + 'x'],
-      ['音量', Math.round((video.muted ? 0 : (video.volume || 0)) * 100) + '%' + (video.muted ? '（静音）' : '')],
-      ['音量均衡', state.isLive ? '关闭' : (state.settings.volumeBalance || 'standard')],
-      ['音效增益', Math.round(audioFx.gain) + '%']
-    ];
+    var volumeText = Math.round((video.muted ? 0 : (video.volume || 0)) * 100) + '%' + (video.muted ? '（静音）' : '');
+    var rows;
+    if (state.isLive) {
+      // 直播没有 BV 号、超分、总时长、倍速和音量均衡，只保留直播有效的统计项。
+      rows = [
+        ['标题', state.title || '—'],
+        ['播放内核', kernel],
+        ['分辨率', w && h ? w + ' × ' + h : '直播流'],
+        ['实时帧率', statsPrev.fps > 0 ? statsPrev.fps.toFixed(1) + ' fps' : '—'],
+        ['总帧数 / 丢帧', q ? (frames + ' / ' + dropped) : '—'],
+        ['缓冲余量', buffered > 0 ? buffered.toFixed(1) + ' s' : '0.0 s'],
+        ['下载速度', SpeedMeter.bitrateText()],
+        ['当前画质', quality],
+        ['CDN 节点', cdnText],
+        ['音量', volumeText],
+        ['音效增益', Math.round(audioFx.gain) + '%']
+      ];
+    } else {
+      rows = [
+        ['标题', state.title || '—'],
+        ['BV / av', idText],
+        ['播放内核', kernel],
+        ['分辨率', w && h ? w + ' × ' + h : '—'],
+        ['超分输出', srText],
+        ['实时帧率', statsPrev.fps > 0 ? statsPrev.fps.toFixed(1) + ' fps' : '—'],
+        ['总帧数 / 丢帧', q ? (frames + ' / ' + dropped) : '—'],
+        ['播放进度', fmtTime(video.currentTime || 0) + ' / ' + fmtTime(d)],
+        ['缓冲余量', buffered > 0 ? buffered.toFixed(1) + ' s' : '0.0 s'],
+        ['当前画质', quality],
+        ['CDN 节点', cdnText],
+        ['倍速', rateLabel(state.rate) + 'x'],
+        ['音量', volumeText],
+        ['音量均衡', state.settings.volumeBalance || 'standard'],
+        ['音效增益', Math.round(audioFx.gain) + '%']
+      ];
+    }
     body.innerHTML = rows.map(function (r) {
-      return '<div class="stats-line"><span class="stats-k">' + escHtml(r[0]) + '</span><span class="stats-v">' + escHtml(r[1]) + '</span></div>';
+      var row = '<div class="stats-line"><span class="stats-k">' + escHtml(r[0]) + '</span><span class="stats-v">' + escHtml(r[1]) + '</span></div>';
+      if (r[0] === '下载速度') row += speedChartHtml();
+      return row;
     }).join('');
   }
 

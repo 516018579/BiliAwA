@@ -44,13 +44,13 @@
 html,
 body { height: 100%; }
 
-/* The page itself is transparent: the AwAUI shell backdrop shows through the rounded
-   frame's corners (macOS WKWebView is non-opaque). The opaque WebView2 surface on Windows
-   paints the matching panel colour behind it as its default background. */
 html {
-  --surface-tl: #fcf7fa;
-  --surface-tr: #fafafd;
-  --surface-bottom: #f8f9fb;
+  /* Colours of the shell backdrop just outside the player's four rounded corners.
+     PlayerHost computes them from the active theme, accent and window layout. */
+  --surface-tl: #eed6e1;
+  --surface-tr: #e0e2f0;
+  --surface-bl: #d9dbe3;
+  --surface-br: #cfd2da;
   background: transparent;
 }
 
@@ -86,7 +86,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  /* Clip the video here instead of with a native window region: CSS antialiases the arc. */
+  /* Layout clip for the picture and its overlays. The arc itself is antialiased by the
+     shell-coloured corner covering on .stage::after (see below). */
   border-radius: 16px;
   background: #000;
   box-shadow: none;
@@ -94,22 +95,39 @@ body {
   contain: layout paint;
 }
 
-/* On VOD the host paints the surrounding panel on html/body, so the area outside this
-   clipped frame stays panel-coloured and the corners read as rounded. Only the inside of
-   the rounded frame is black, keeping the video letterbox black in both themes. */
-.stage:not(.is-live) .frame { background: #000; }
+/* VOD pictures paint their own letterbox. A black frame backing would antialias against
+   the shell-coloured corner covering and leave a grey edge around the arc. */
+.stage:not(.is-live) .frame { background: transparent; }
 
 .stage.is-live .frame { border-radius: 24px; }
 .stage.no-round .frame { border-radius: 0; }
 
-.frame-ring {
+.stage::after {
+  content: '';
   position: absolute;
   inset: 0;
-  z-index: 4;
-  border-radius: inherit;
+  /* Stay above the picture and its in-frame chrome, but below the player's popovers. */
+  z-index: 60;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* Win32 WebView2's hardware-composited video/canvas layers clip their rounded corners
+     without antialiasing. Ordinary CSS layers are antialiased, so cover only the outside
+     of each arc with the real AwAUI backdrop colour: the circular gradient fades from
+     transparent (picture) to opaque shell colour over a pixel, blending both the hard
+     picture edge and the outer edge into the shell without a bright outline. */
+  --corner-radius: 16px;
+  background:
+    radial-gradient(circle at 100% 100%, transparent 0 calc(var(--corner-radius) - 1px),
+      var(--surface-tl) var(--corner-radius)) top left / var(--corner-radius) var(--corner-radius) no-repeat,
+    radial-gradient(circle at 0% 100%, transparent 0 calc(var(--corner-radius) - 1px),
+      var(--surface-tr) var(--corner-radius)) top right / var(--corner-radius) var(--corner-radius) no-repeat,
+    radial-gradient(circle at 100% 0%, transparent 0 calc(var(--corner-radius) - 1px),
+      var(--surface-bl) var(--corner-radius)) bottom left / var(--corner-radius) var(--corner-radius) no-repeat,
+    radial-gradient(circle at 0% 0%, transparent 0 calc(var(--corner-radius) - 1px),
+      var(--surface-br) var(--corner-radius)) bottom right / var(--corner-radius) var(--corner-radius) no-repeat;
 }
+
+.stage.is-live::after { --corner-radius: 24px; }
+.stage.no-round::after { display: none; }
 
 .video {
   position: absolute;
@@ -868,7 +886,10 @@ body {
   cursor: pointer;
 }
 
-.stage.idle { cursor: none; }
+/* Never hide the OS cursor together with the toolbar (cursor: none). In the
+   transparent WebView2 composition the native pointer can stay invisible after
+   the idle class is removed and the mouse moves back over the video. Idle only
+   fades the controls; the system cursor stays visible and usable. */
 
 /* With the VOD toolbar out of the way, keep playback position readable as a slim
    edge-to-edge line. Only the played width is mirrored: the faint track is static
@@ -2314,8 +2335,6 @@ body.theater .stage .frame {
   box-shadow: none;
 }
 
-body.theater .frame-ring { box-shadow: none; }
-
 .stage:fullscreen .frame,
 .stage:-webkit-full-screen .frame,
 .stage.fullscreen-on .frame {
@@ -2327,8 +2346,6 @@ body.theater .frame-ring { box-shadow: none; }
 
 .stage:fullscreen { width: 100vw; }
 .stage:-webkit-full-screen { width: 100vw; }
-.stage.fullscreen-on .frame-ring { box-shadow: none; }
-
 /* ------------------------------------------------------------------ compact */
 
 @media (max-width: 760px) {
@@ -2475,6 +2492,12 @@ body.theater .frame-ring { box-shadow: none; }
 .stats-line:last-child { border-bottom: 0; }
 .stats-k { flex: none; color: var(--ink-faint); }
 .stats-v { min-width: 0; color: var(--ink); text-align: right; word-break: break-all; font-variant-numeric: tabular-nums; }
+.stats-speed-chart { margin: 7px 0 4px; padding: 7px 8px 5px; border-radius: 8px; background: var(--stroke-soft); line-height: 1.2; }
+.stats-speed-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 10px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.stats-speed-plot { display: flex; align-items: stretch; gap: 6px; height: 56px; }
+.stats-speed-y { flex: none; width: 40px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 9px; line-height: 1; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.stats-speed-svg { flex: 1 1 auto; width: 100%; min-width: 0; height: 56px; display: block; overflow: visible; }
+.stats-speed-axis { display: flex; justify-content: space-between; margin: 2px 0 0 46px; font-size: 9px; line-height: 1.2; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
   .tool-stats { left: 8px; width: min(332px, calc(100% - 16px)); }

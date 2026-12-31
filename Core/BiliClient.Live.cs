@@ -221,25 +221,43 @@ public partial class BiliClient
             }
         }
 
-        // Only WKWebView on macOS can play an HLS playlist natively. The Windows player
-        // runs in WebView2 (Chromium), where <video src="*.m3u8"> always fails with
-        // MEDIA_ERR_SRC_NOT_SUPPORTED; there flv.js AVC is the sole playable pipeline.
+        // Playback capabilities:
+        //  - macOS: WKWebView plays HLS natively (AVC/HEVC, TS/fMP4); flv.js plays AVC FLV.
+        //  - Windows: WebView2/Edge can play HLS natively on some runtimes; where it cannot
+        //    (or where the native path reports the stream unsupported), the bundled hls.js
+        //    plays HLS through MSE, including HEVC fMP4 when the platform decoder is
+        //    available (Program.cs enables it). flv.js remains AVC-only, and the HEVC FLV/TS
+        //    variants are not used there: MSE hvc1 playback only accepts the fMP4 packaging.
         var nativeHls = OperatingSystem.IsMacOS();
+        var hlsJs = OperatingSystem.IsWindows();
+
+        bool Playable((bool IsHls, string Format, string Codec, long Qn, List<long> Accept, List<string> Urls) candidate)
+        {
+            if (candidate.Codec == "hevc")
+            {
+                if (!candidate.IsHls) return false;
+                return nativeHls || (hlsJs && candidate.Format == "fmp4");
+            }
+            // AVC: FLV on every platform; HLS only where something can play it (native on
+            // macOS, hls.js on Windows).
+            return !candidate.IsHls || nativeHls || hlsJs;
+        }
 
         var acceptedUnion = new HashSet<long>();
         foreach (var candidate in candidates)
         {
-            // Do not advertise tiers that exist only on HEVC/HLS streams when they cannot
-            // be played here. Portrait mobile rooms, for example, top out at 蓝光 (400) for
-            // AVC while 原画 (10000) is HEVC-only; listing 原画 would just bounce back to a
-            // lower tier (or fail outright on builds that select the HLS stream).
-            if (!nativeHls && (candidate.IsHls || candidate.Codec == "hevc")) continue;
+            // Do not advertise tiers that exist only on streams this platform cannot play.
+            // Portrait mobile rooms, for example, top out at 蓝光 (400) for AVC while 原画
+            // (10000) is HEVC-only; on Windows HEVC fMP4 has to exist for 4K to be listed.
+            if (!Playable(candidate)) continue;
             foreach (var q in candidate.Accept) acceptedUnion.Add(q);
         }
 
-        // Pick a stream that really serves the requested tier. FLV AVC is the preferred
-        // path (the bundled flv.js has no HEVC support); a tier only HEVC offers (4K) falls
-        // back to the native HLS pipeline on macOS, preferring fMP4 over TS for HEVC.
+        // Pick a stream that really serves the requested tier. AVC FLV is the preferred
+        // path (lightweight flv.js); tiers only HEVC offers (4K/2K) use HEVC HLS: native
+        // HLS where the WebView supports it (macOS WKWebView / Edge WebView2), hls.js over
+        // MSE as the Windows fallback, preferring fMP4 over TS for HEVC.
+        // AVC HLS is the last resort when a room has no FLV candidate at all.
         int PickIndex()
         {
             int Find(Func<(bool IsHls, string Format, string Codec, long Qn, List<long> Accept, List<string> Urls), bool> pred)
@@ -248,14 +266,29 @@ public partial class BiliClient
                     if (pred(candidates[i])) return i;
                 return -1;
             }
-            if (!nativeHls)
+            if (hlsJs)
             {
                 // current_qn is the tier each codec could actually serve for this request,
                 // so when 原画 is HEVC-only the AVC FLV candidate comes back as 蓝光/400.
-                // Take that playable AVC FLV rather than an HLS stream Windows cannot open.
+                // Only an AVC FLV that really serves the requested tier beats HEVC HLS:
+                // otherwise a 4K request would silently land on the 1080p FLV stream.
                 var flv = Find(c => c.Qn == qn && !c.IsHls && c.Codec != "hevc");
-                if (flv < 0) flv = Find(c => !c.IsHls && c.Codec != "hevc");
                 if (flv >= 0) return flv;
+                // No AVC FLV at the requested tier (4K 原画·高帧率 is HEVC-only): take the
+                // HEVC fMP4 HLS candidate, which hls.js/WebView2 decodes through MSE.
+                // HEVC TS is deliberately excluded: MSE hvc1 playback only supports fMP4.
+                var hevc = Find(c => c.Qn == qn && c.IsHls && c.Format == "fmp4" && c.Codec == "hevc");
+                if (hevc >= 0) return hevc;
+                // Rooms without any FLV stream: hls.js also handles AVC HLS.
+                var hls = Find(c => c.Qn == qn && c.IsHls && c.Codec != "hevc");
+                if (hls >= 0) return hls;
+                // The requested tier is not served by any playable candidate right now:
+                // fall back to the long-standing AVC FLV path, then to HEVC fMP4 HLS.
+                flv = Find(c => !c.IsHls && c.Codec != "hevc");
+                if (flv >= 0) return flv;
+                hevc = Find(c => c.IsHls && c.Format == "fmp4" && c.Codec == "hevc");
+                if (hevc >= 0) return hevc;
+                return Find(c => c.IsHls && c.Codec != "hevc");
             }
             var idx = Find(c => c.Qn == qn && !c.IsHls && c.Codec != "hevc");
             if (idx < 0) idx = Find(c => c.Qn == qn && c.IsHls && c.Format == "fmp4");

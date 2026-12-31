@@ -26,22 +26,34 @@ public static class Program
             return 0;
         }
 
-        // WebView2 windows share one GPU process. With hardware video decoding
-        // enabled, playing two videos at once (for example a live stream and a
-        // VOD) can stall both decoders even though the pages and the media proxy
-        // remain responsive. Decode in software instead, while keeping GPU
-        // compositing and AwAUI's own renderer setting unchanged. WebView2 reads
-        // this variable when it creates the browser process, so set it here and
-        // preserve any flags an external launcher already supplied.
+        // Chromium only exposes HEVC in Media Source Extensions when platform
+        // (hardware) decoding is available. Bilibili's 4K live tiers exist only as
+        // HEVC, so the player's hls.js + MSE pipeline needs the platform decoder:
+        // keep hardware video decoding on (do not append --disable-accelerated-video-decode)
+        // and enable PlatformHEVCDecoderSupport. WebView2 reads this variable when it
+        // creates the browser process, so set it here and preserve any flags an
+        // external launcher already supplied.
         if (OperatingSystem.IsWindows())
         {
-            const string disableHardwareDecode = "--disable-accelerated-video-decode";
-            var browserArgs = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
-            if (string.IsNullOrWhiteSpace(browserArgs))
-                browserArgs = disableHardwareDecode;
-            else if (browserArgs.IndexOf(disableHardwareDecode, StringComparison.OrdinalIgnoreCase) < 0)
-                browserArgs += " " + disableHardwareDecode;
-            Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", browserArgs);
+            const string hevcFeature = "PlatformHEVCDecoderSupport";
+            var browserArgs = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") ?? "";
+            if (browserArgs.IndexOf(hevcFeature, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                // Fold the feature into an existing --enable-features list instead of
+                // appending a second switch (which would override the launcher's list).
+                var enableFeatures = System.Text.RegularExpressions.Regex.Match(browserArgs, @"--enable-features=(\S+)");
+                if (enableFeatures.Success)
+                {
+                    var insertAt = enableFeatures.Index + "--enable-features=".Length + enableFeatures.Groups[1].Length;
+                    browserArgs = browserArgs.Insert(insertAt, "," + hevcFeature);
+                }
+                else
+                {
+                    var trimmed = browserArgs.TrimEnd();
+                    browserArgs = (trimmed.Length > 0 ? trimmed + " " : "") + "--enable-features=" + hevcFeature;
+                }
+                Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", browserArgs);
+            }
         }
 
         // Keep a small crash log next to the app's own data so a failure on a user
