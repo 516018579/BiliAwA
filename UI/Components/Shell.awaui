@@ -23,7 +23,10 @@
             <!-- Keep the dynamic page mounted too so returning to it keeps its
                  loaded timeline and inner .dyn-list scroll position. -->
             <div class="dyn-cache" style="@(_route.Value.Name == "dynamic" ? "display:block" : "display:none")">
-              <DynamicView />
+              @if (_dynMounted.Value)
+              {
+                <DynamicView />
+              }
             </div>
           }
           @switch (_route.Value.Name)
@@ -116,6 +119,9 @@
 
     private readonly State<Route> _route = new(Route.Parse("/home"));
     private readonly State<bool> _ready = new(false);
+    // The timeline is hidden on startup: only build (and start fetching) it once
+    // the user actually opens the dynamic route, then keep it mounted for back navigation.
+    private readonly State<bool> _dynMounted = new(false);
     private readonly Dictionary<string, double> _scroll = new();
     private readonly Ref<Element> _stage = new();
     private bool _popup;
@@ -136,6 +142,7 @@
         RemoteImages.Install(Root);
 
         _route.Value = Ctx.Route.Current.Value;
+        _dynMounted.Value = _route.Value.Name == "dynamic";
         _popup = _route.Value.Get("popup") == "1";
         _lastKey = _route.Value.Hash;
         Ctx.Route.Changed += OnRouteChanged;
@@ -214,6 +221,7 @@
             _scroll[_lastKey] = ctl.OffsetY;
         }
         _route.Value = next;
+        if (next.Name == "dynamic") _dynMounted.Value = true;
         _popup = next.Get("popup") == "1";
         _lastKey = next.Hash;
         if (IsPlayerRoute(next) && _fullscreenWindow is { WindowState: AwAUI.Platform.WindowState.FullScreen }

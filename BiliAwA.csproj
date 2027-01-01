@@ -36,22 +36,28 @@
     <Compile Remove="bin/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Startup allocates styles, covers and feed models in bursts, leaving a large
+         gen2/LOH footprint that is mostly dead. Let the GC return memory to the OS
+         more eagerly; the app stays interactive because collections stay concurrent. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="Core/BiliCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.4.0" />
-    <PackageReference Include="AwAUI.Desktop" Version="0.4.0" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
-    <PackageReference Include="AwAUI.Markup" Version="0.4.0" PrivateAssets="all" />
-    <PackageReference Include="AwAUI.Shadcn" Version="0.4.0" />
-    <PackageReference Include="AwAUI.Tailwind" Version="0.4.0" />
-    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.4.0" />
-    <PackageReference Include="AwAUI.WebView" Version="0.4.0" />
-    <PackageReference Include="AwAUI.Charts" Version="0.4.0" />
-    <PackageReference Include="AwAUI.DevTools" Version="0.4.0" />
-    <PackageReference Include="AwAUI.WebView.Win32" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
-    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.4.0" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI" Version="0.4.3" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.4.3" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.4.3" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.4.3" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
+    <PackageReference Include="AwAUI.Markup" Version="0.4.3" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Shadcn" Version="0.4.3" />
+    <PackageReference Include="AwAUI.Tailwind" Version="0.4.3" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.4.3" />
+    <PackageReference Include="AwAUI.WebView" Version="0.4.3" />
+    <PackageReference Include="AwAUI.Charts" Version="0.4.3" />
+    <PackageReference Include="AwAUI.DevTools" Version="0.4.3" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.4.3" Condition="'$(BiliAwAPlatform)' == 'Windows'" />
+    <PackageReference Include="AwAUI.WebView.MacOS" Version="0.4.3" Condition="'$(BiliAwAPlatform)' == 'macOS'" />
   </ItemGroup>
   <ItemGroup>
     <AwAUIGlobalStylesheet Include="Styles/app.css" />

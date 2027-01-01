@@ -1,10 +1,18 @@
 <div class="hero-wrap" @ref="_root" @onpointerenter="@(() => _hover.Value = true)" @onpointerleave="@(() => _hover.Value = false)">
   @if (Items.Count > 0)
   {
-    var v = Items[Math.Clamp(_idx.Value, 0, Items.Count - 1)];
-    <div class="hero" style="@HeroStyle" @onclick="@(() => Open(v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
-      <img src="@Fmt.Img(v.Cover, 1600)" alt="" />
+    var idx = Math.Clamp(_idx.Value, 0, Items.Count - 1);
+    var v = Items[idx];
+    var cover = Fmt.Img(v.Cover, 1600);
+    RememberCover(cover);
+    PrefetchNext(idx);
+    <div class="@($"hero{(ShowCoverSkeleton ? " cover-pending" : "")}")" style="@HeroStyle" @onclick="@(() => Open(v))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, v.RoomId))">
+      <img @ref="_coverRef" src="@cover" alt="" />
       <div class="veil"></div>
+      @if (ShowCoverSkeleton)
+      {
+        <div class="sk hero-cover-skel" aria-hidden="true"></div>
+      }
       <div class="content">
         <span class="eyebrow">
           <Icon Document="@Icons.Get("Sparkles")" Size="12px" />
@@ -75,14 +83,27 @@
 
     private readonly State<int> _idx = new(0);
     private readonly State<bool> _hover = new(false);
+    private readonly State<string> _loadedCover = new("");
     private readonly Ref<Element> _root = new();
+    private readonly Ref<Element> _coverRef = new();
+    private string _currentCover = "";
+    private string _prefetchedNext = "";
+    private AwAUI.UI.ImageCache? _imageCache;
     private UIRoot? _ui;
     private IDisposable? _tick;
+    private CarouselWindowVisibility? _windowVisibility;
 
     protected override void OnMount()
     {
         base.OnMount();
         _ui = Root;
+        if (_ui is not null)
+        {
+            _imageCache = _ui.Images;
+            _imageCache.Loaded += OnCoverImageLoaded;
+            _ui.RequestAfterLayout(CheckCoverLoaded);
+        }
+        _windowVisibility = new CarouselWindowVisibility(HostWindow, OnWindowVisibilityChanged);
         ScheduleTick();
     }
 
@@ -90,8 +111,49 @@
     {
         _tick?.Dispose();
         _tick = null;
+        if (_imageCache is not null)
+        {
+            _imageCache.Loaded -= OnCoverImageLoaded;
+            _imageCache = null;
+        }
+        _windowVisibility?.Dispose();
+        _windowVisibility = null;
         _ui = null;
         base.OnUnmount();
+    }
+
+    private bool ShowCoverSkeleton => _currentCover.Length > 0 && _loadedCover.Value != _currentCover;
+
+    private void RememberCover(string src)
+    {
+        if (_currentCover == src) return;
+        _currentCover = src;
+        Root?.RequestAfterLayout(CheckCoverLoaded);
+    }
+
+    // Warm the next slide's bytes while the current slide is showing so advancing never waits on
+    // the network. The URL guard keeps repeated renders from issuing the same prefetch again.
+    private void PrefetchNext(int index)
+    {
+        if (Items.Count <= 1) return;
+        var next = Items[(index + 1) % Items.Count];
+        var url = Fmt.Img(next.Cover, 1600);
+        if (url.Length == 0 || url == _prefetchedNext) return;
+        _prefetchedNext = url;
+        RemoteImages.Prefetch(new[] { url });
+    }
+
+    private void OnCoverImageLoaded(AwAUI.UI.ImageSource source, Exception? error) => CheckCoverLoaded();
+
+    private void CheckCoverLoaded()
+    {
+        if (!IsMounted || _currentCover.Length == 0 || _loadedCover.Value == _currentCover) return;
+        if (_coverRef.Current is not AwAUI.UI.ImageElement image) return;
+        var state = image.LoadState;
+        if (state is AwAUI.UI.ImageLoadState.Ready or AwAUI.UI.ImageLoadState.Failed)
+        {
+            _loadedCover.Value = _currentCover;
+        }
     }
 
     private void ScheduleTick()
@@ -105,8 +167,25 @@
     {
         _tick = null;
         if (!IsMounted) return;
+        if (_windowVisibility is { IsVisible: false })
+        {
+            ScheduleTick();
+            return;
+        }
         var canRotate = Items.Count > 1 && !_hover.Value && IsInViewport();
         if (canRotate) _idx.Value = (_idx.Value + 1) % Items.Count;
+        ScheduleTick();
+    }
+
+    private void OnWindowVisibilityChanged(bool visible)
+    {
+        if (!IsMounted) return;
+        if (!visible)
+        {
+            _tick?.Dispose();
+            _tick = null;
+            return;
+        }
         ScheduleTick();
     }
 

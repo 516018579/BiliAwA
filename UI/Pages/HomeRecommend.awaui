@@ -91,6 +91,7 @@ else
     private Element? _skeletonGrid;
     private int _lastPages = 1;
     private bool _initialRequested;
+    private bool _startupTrimRequested;
     private string _loadedSource = "";
     private int _fillRetries;
 
@@ -149,16 +150,16 @@ else
 
     private void UpdateHeroHeight()
     {
-        if (_topRow.Current is not { IsAttached: true }) return;
+        var hasTop = _topRow.Current is { IsAttached: true };
         // Only calibrate the text-block height once the width has stopped changing;
         // during a live drag the side block's measured height still belongs to the
         // previous frame's column width and would skew the estimate.
         var stable = Math.Abs(_topWidth - _stableWidth) <= 0.25;
-        _stableWidth = _topWidth;
+        if (hasTop) _stableWidth = _topWidth;
         var available = Math.Max(0, Feed.Items.Count - LeadingCards);
-        var sideShown = _sideCols > 0 ? Math.Min(_sideCols * HeroRows, available) : 0;
+        var sideShown = hasTop && _sideCols > 0 ? Math.Min(_sideCols * HeroRows, available) : 0;
         var twoRowsMeasured = 0.0;
-        if (sideShown > 0 && _sideRow.Current is { IsAttached: true, IsVisible: true } side)
+        if (hasTop && sideShown > 0 && _sideRow.Current is { IsAttached: true, IsVisible: true } side)
         {
             var measured = side.BoundingRect.Height;
             if (measured > 1)
@@ -171,6 +172,10 @@ else
         // Accurate card height: two measured side rows when available, otherwise
         // the column-width-proportional cover plus the calibrated text block height.
         // This also covers widths with fewer than 4 columns, where no side cards exist.
+        // While the skeleton is showing there is no top row to measure yet; compute the
+        // height from the already-known geometry so the first real frame doesn't fall
+        // back to the hero's 300px CSS default and jump before the next layout pass.
+        if (_colWidth <= 1) return;
         var cardHeight = twoRowsMeasured > 1
             ? (twoRowsMeasured - RowGap) / 2
             : _colWidth * 0.6 + _cardTextHeight;
@@ -200,6 +205,12 @@ else
     private void OnChanged()
     {
         if (!IsMounted) return;
+        if (!_startupTrimRequested && !Feed.Initial)
+        {
+            _startupTrimRequested = true;
+            StartupMemory.RequestTrim();
+        }
+        if (_topWidth > 1) RefreshTopGeometry(_topWidth);
         Invalidate();
         EnsureGridHasContent();
     }
@@ -251,6 +262,7 @@ else
         // in the first screenful appears to jump on entry.
         var measuredWidth = grid.BoundingRect.Width;
         if (measuredWidth > 1) RefreshTopGeometry(measuredWidth);
+        UpdateHeroHeight();
         _lastPages = HomeFeedBatch.PagesForGrid(grid, LeadingCards, CardsPerPage, LoadedRowPitch, ExtraSideCards());
         var expected = _lastPages * CardsPerPage;
         if (_skeletonCount.Value != expected) _skeletonCount.Value = expected;

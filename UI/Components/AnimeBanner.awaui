@@ -4,6 +4,7 @@
     var count = Items.Count;
     var idx = Math.Clamp(_idx.Value, 0, count - 1);
     var cur = Items[idx];
+    PrefetchNext(idx);
     var layout = CurrentLayout();
     var shown = Math.Max(1, Math.Min(layout.Columns, count));
     <div class="an-banner-stage" style="@($"height:{AnimeBannerMetrics.Px(layout.StageHeight)};")" @onclick="@(() => Open(cur))">
@@ -85,7 +86,9 @@
     private UIRoot? _ui;
     private UIRoot? _layoutRoot;
     private IDisposable? _tick;
+    private CarouselWindowVisibility? _windowVisibility;
     private bool _left;
+    private string _prefetchedNext = "";
 
     private static bool MotionEnabled => AppState.Settings.Value.Motion;
 
@@ -99,6 +102,7 @@
         _layoutRoot = Root;
         if (_layoutRoot is not null) _layoutRoot.LayoutCompleted += OnLayout;
         Root?.RequestAfterLayout(MeasureWidth);
+        _windowVisibility = new CarouselWindowVisibility(HostWindow, OnWindowVisibilityChanged);
         ScheduleTick();
     }
 
@@ -109,6 +113,8 @@
         _layoutRoot = null;
         _tick?.Dispose();
         _tick = null;
+        _windowVisibility?.Dispose();
+        _windowVisibility = null;
         _ui = null;
         base.OnUnmount();
     }
@@ -145,12 +151,31 @@
     {
         _tick = null;
         if (!IsMounted) return;
+        if (_windowVisibility is { IsVisible: false })
+        {
+            ScheduleTick();
+            return;
+        }
         if (Items.Count > 1 && !_hover.Value && IsInViewport())
         {
             _idx.Value = (_idx.Value + 1) % Items.Count;
             _run.Value++;
         }
         ScheduleTick();
+    }
+
+    private void OnWindowVisibilityChanged(bool visible)
+    {
+        if (!IsMounted) return;
+        if (!visible)
+        {
+            _tick?.Dispose();
+            _tick = null;
+            return;
+        }
+        // Restart the 8-second progress line together with a fresh cycle after showing.
+        _run.Value++;
+        RestartTimer();
     }
 
     private bool IsInViewport()
@@ -178,6 +203,21 @@
         _idx.Value = n;
         _run.Value++;
         RestartTimer();
+    }
+
+    // Warm the next slide's backdrop and logo while the current slide is showing so advancing
+    // never waits on the network. The URL guard keeps repeated renders from re-issuing the fetch.
+    private void PrefetchNext(int index)
+    {
+        if (Items.Count <= 1) return;
+        var next = Items[(index + 1) % Items.Count];
+        var url = Fmt.Img(next.BigCover, 1800);
+        var logo = next.TitleLogo;
+        var key = url + "\n" + logo;
+        if ((url.Length == 0 && logo.Length == 0) || key == _prefetchedNext) return;
+        _prefetchedNext = key;
+        var urls = logo.Length > 0 ? new[] { url, logo } : new[] { url };
+        RemoteImages.Prefetch(urls);
     }
 
     private void Open(AnimeBannerItem b) => OpenPgc(b.SeasonId, b.Epid);

@@ -252,6 +252,7 @@ public sealed class BiliApplication : Application
                 {
                     if (window.CurrentScreen is { } screen) window.EnsureOnScreen(screen);
                     SingleInstance.EnableActivation(window.BringToFront);
+                    ScheduleStartupTrim();
                 };
                 desktop.MainWindow = window;
                 AttachMainWindowPlacement(window);
@@ -260,6 +261,30 @@ public sealed class BiliApplication : Application
                 singleView.MainView = new WindowRoot { Context = WindowContext.Main };
                 break;
         }
+    }
+
+    /// <summary>
+    /// The first frame builds and then discards a large amount of style, layout and
+    /// image data (the initial skeletons especially), which leaves dead objects in
+    /// the large-object heap. A single compacting collection shortly after the first
+    /// feed settles returns those pages to the OS instead of keeping them for the
+    /// lifetime of the process. StartupMemory debounces this with the feed's own
+    /// post-load request so slow networks still get trimmed after their first cards.
+    /// </summary>
+    private static void ScheduleStartupTrim()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(2500)).ConfigureAwait(false);
+                UI.StartupMemory.RequestTrim();
+            }
+            catch (Exception ex)
+            {
+                ProgramLog.Write("[memory] startup trim failed: " + ex.Message);
+            }
+        });
     }
 
     private void AttachMainWindowPlacement(Window window)
