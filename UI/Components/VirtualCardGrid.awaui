@@ -330,7 +330,11 @@
     private void RefreshLayout()
     {
         if (!IsMounted || !ActiveElement(out var el)) return;
-        if (ApplyGeometry(el)) Invalidate();
+        // A feed that committed while the grid was still measuring (or while a hidden
+        // home column was becoming visible) can finish its first render with no cells:
+        // the container was zero-height then, so no later geometry change is guaranteed
+        // to arrive. Rebuild once the real layout exists instead of waiting for a scroll.
+        if (ApplyGeometry(el) || (!_pendingResize && _visibleCells.Count == 0)) Invalidate();
     }
 
     /// <summary>Returns true when a geometry change invalidated measurements.</summary>
@@ -407,7 +411,13 @@
             return;
         }
         if (_pendingResize) return;
-        if (_cols <= 0 || _rows <= 0 || _visibleCells.Count == 0) return;
+        if (_cols <= 0 || _rows <= 0) return;
+        if (_visibleCells.Count == 0)
+        {
+            // Never leave a populated feed with an empty grid until the user scrolls.
+            Invalidate();
+            return;
+        }
         var virt = EnsureVirtualizer();
         var children = el.Children;
         var version = virt.Version;

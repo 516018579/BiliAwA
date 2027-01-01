@@ -192,6 +192,28 @@ public static class AppState
         Commit(() => { Auth.Value = new AuthStatus { LoggedIn = true, User = user }; AuthChanged?.Invoke(); });
     }
 
+    /// <summary>Updates the cached own following/follower counts after a relation write
+    /// without raising AuthChanged, so open relation lists keep their loaded pages.</summary>
+    public static void AdjustRelationCounts(int followingDelta, int followerDelta)
+    {
+        if (followingDelta == 0 && followerDelta == 0) return;
+        Commit(() =>
+        {
+            var status = Auth.Value;
+            var current = status.User;
+            if (!status.LoggedIn || current is null) return;
+            var next = new User
+            {
+                Mid = current.Mid, Name = current.Name, Face = current.Face, Level = current.Level,
+                Vip = current.Vip, Coins = current.Coins, Dynamic = current.Dynamic,
+                Follower = Math.Max(0, current.Follower + followerDelta),
+                Following = Math.Max(0, current.Following + followingDelta),
+                Sign = current.Sign,
+            };
+            Auth.Value = new AuthStatus { LoggedIn = true, User = next };
+        });
+    }
+
     public static async Task LogoutAsync()
     {
         await CoreApp.Bili.Logout();

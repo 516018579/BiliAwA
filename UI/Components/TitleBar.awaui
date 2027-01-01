@@ -108,7 +108,7 @@
       <AwAUI.UI.Button class="btn-el sp-go" title="搜索" @onclick="@(() => Go(_text.Value))">
         <Icon Document="@Icons.Get("Search")" Size="14px" />
       </AwAUI.UI.Button>
-      <input @ref="_input" @bind="_text" placeholder="搜索视频、番剧、UP 主…"
+      <input @ref="_input" value="@_text.Value" @oninput="OnInput" placeholder="搜索视频、番剧、UP 主…"
              @onfocus="@(_ => OpenSearch())"
              @onkeydown="OnSearchKey" />
       @if (_text.Value.Length > 0)
@@ -125,7 +125,39 @@
            in the overlay root so it stays above that native surface. -->
       <AwAUI.UI.Portal>
       <div class="search-pop" style="@SearchPopStyle()">
-        @if (_picks.Value.Count > 0)
+        @if (_text.Value.Trim().Length > 0)
+        {
+          <div class="sp-sec">
+            <div class="sp-head">
+              <span class="sp-head-label">
+                <Icon Document="@Icons.Get("Search")" Size="12px" />
+                <text>搜索建议</text>
+              </span>
+            </div>
+            @if (_suggestLoading.Value && _suggestions.Value.Count == 0)
+            {
+              <text class="hint sp-loading">正在获取搜索建议…</text>
+            }
+            else if (_suggestions.Value.Count == 0)
+            {
+              <text class="hint sp-loading">没有匹配的搜索建议</text>
+            }
+            else
+            {
+              <div class="sp-suggest-list">
+                @for (var i = 0; i < _suggestions.Value.Count; i++)
+                {
+                  var s = _suggestions.Value[i];
+                  <AwAUI.UI.Button class="btn-el sp-suggest-row" title="@s" @key="s" @onclick="@(() => Go(s))">
+                    <Icon Document="@Icons.Get("Search")" Size="13px" />
+                    <span class="sp-suggest-text">@s</span>
+                  </AwAUI.UI.Button>
+                }
+              </div>
+            }
+          </div>
+        }
+        @if (_text.Value.Trim().Length == 0 && _picks.Value.Count > 0)
         {
           <div class="sp-sec">
             <div class="sp-head">
@@ -150,6 +182,8 @@
             </div>
           </div>
         }
+        @if (_text.Value.Trim().Length == 0)
+        {
         <div class="sp-sec">
           <div class="sp-head">
             <span class="sp-head-label">
@@ -186,6 +220,7 @@
             </div>
           }
         </div>
+        }
       </div>
       </AwAUI.UI.Portal>
       <div class="search-veil" @onclick="@(() => CloseSearch())"></div>
@@ -278,6 +313,10 @@
     private static bool MotionEnabled => AppState.Settings.Value.Motion;
     private readonly State<List<string>> _picks = new(new List<string>());
     private readonly State<List<HotWord>?> _hot = new((List<HotWord>?)null);
+    private readonly State<List<string>> _suggestions = new(new List<string>());
+    private readonly State<bool> _suggestLoading = new(false);
+    private CancellationTokenSource? _suggestCts;
+    private int _suggestVersion;
     private readonly HoverAnimator _chipHover = new();
     private readonly HoverAnimator _hotHover = new();
 
@@ -383,6 +422,7 @@
         Root.Input.PreviewKeyDown -= OnPreviewKey;
         if (Root is { } layoutRoot) layoutRoot.LayoutCompleted -= OnLayoutCompleted;
         CancelSearchSettle();
+        CancelSuggestions(false);
         ReleasePlayerFreeze();
         _chipHover.Dispose();
         _hotHover.Dispose();
@@ -417,6 +457,8 @@
     private void OpenSearch()
     {
         if (!SearchPopSuppressed) LoadHot();
+        if (!SearchPopSuppressed && _text.Value.Trim().Length > 0) RequestSuggestions();
+        else if (!SearchPopSuppressed) CancelSuggestions();
         if (_searching.Value)
         {
             // Interrupted on the way back: glide forward again from where it is.
@@ -557,6 +599,7 @@
 
     private void CloseSearch()
     {
+        CancelSuggestions();
         ResetHover();
         _input.Current?.Blur();
         _open.Value = false;
@@ -676,6 +719,7 @@
         _lastRouteName = route.Name;
         if (route.Name == "search") _text.Value = route.Get("q") ?? "";
         else if (leavingSearch) _text.Value = "";
+        CancelSuggestions();
         _open.Value = false;
         ReleasePlayerFreeze();
         ResetHover();
@@ -687,7 +731,66 @@
 
     private void OnHomeTab(string key) => Ctx.Route.Replace("/home?tab=" + key);
 
-    private void OnInput(InputEvent e) => _text.Value = e.Value ?? "";
+    private void OnInput(InputEvent e)
+    {
+        _text.Value = e.Value ?? "";
+        RequestSuggestions();
+    }
+
+    private void RequestSuggestions()
+    {
+        var term = _text.Value.Trim();
+        var version = ++_suggestVersion;
+        _suggestCts?.Cancel();
+        _suggestCts = null;
+        _suggestLoading.Value = false;
+        if (_suggestions.Value.Count > 0) _suggestions.Value = new List<string>();
+        if (term.Length == 0 || SearchPopSuppressed) return;
+        var cts = new CancellationTokenSource();
+        _suggestCts = cts;
+        _suggestLoading.Value = true;
+        _ = LoadSuggestionsAsync(term, version, cts);
+    }
+
+    private async Task LoadSuggestionsAsync(string term, int version, CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
+        try
+        {
+            await Task.Delay(180, ct);
+            if (version != _suggestVersion || ct.IsCancellationRequested) return;
+            var list = await AppServices.Bili.SearchSuggestions(term, ct);
+            if (version != _suggestVersion || ct.IsCancellationRequested) return;
+            _suggestions.Value = list;
+        }
+        catch (OperationCanceledException)
+        {
+            // superseded by newer input / closed / page torn down
+        }
+        catch
+        {
+            if (version == _suggestVersion) _suggestions.Value = new List<string>();
+        }
+        finally
+        {
+            if (version == _suggestVersion)
+            {
+                _suggestLoading.Value = false;
+                _suggestCts = null;
+            }
+            cts.Dispose();
+        }
+    }
+
+    private void CancelSuggestions(bool clearState = true)
+    {
+        _suggestVersion++;
+        _suggestCts?.Cancel();
+        _suggestCts = null;
+        if (!clearState) return;
+        _suggestLoading.Value = false;
+        if (_suggestions.Value.Count > 0) _suggestions.Value = new List<string>();
+    }
 
     private void OnSearchKey(KeyEvent e)
     {
@@ -720,6 +823,7 @@
 
     private void ClearInput()
     {
+        CancelSuggestions();
         _text.Value = "";
         // Focusing the idle pill fires @onfocus → OpenSearch(), which slides the box
         // to the center. Only keep focus when the box is already expanded.
@@ -825,7 +929,7 @@
         {
             if (Ctx.Route.IsPopup) return false;
             var route = Ctx.Route.Current.Value;
-            return route.Name is "video" or "space" or "cinema" or "anime" or "follows"
+            return route.Name is "video" or "space" or "cinema" or "anime" or "follows" or "relations"
                 || (route.Name == "live" && route.Part(1) is not null);
         }
     }

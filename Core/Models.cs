@@ -886,6 +886,8 @@ public sealed class Following
     public string Face { get; set; } = "";
     public string Sign { get; set; } = "";
     public int Level { get; set; }
+    /// <summary>关注分组 id（-10 为特别关注，正数为自定义分组）。仅接口返回分组信息时填充。</summary>
+    public List<long> TagIds { get; set; } = new();
 }
 
 public sealed class FollowingPage
@@ -893,6 +895,18 @@ public sealed class FollowingPage
     public List<Following> Items { get; set; } = new();
     public bool HasMore { get; set; }
     public long Total { get; set; }
+}
+
+/// <summary>Bilibili follow relation group entry (/x/relation/tags).</summary>
+public sealed class RelationGroup
+{
+    public long TagId { get; set; }
+    public string Name { get; set; } = "";
+    public string Tip { get; set; } = "";
+    public int Count { get; set; }
+    public bool IsSpecial => TagId == -10;
+    public bool IsDefault => TagId == 0;
+    public bool IsCustom => TagId > 0;
 }
 
 /// <summary>Official dynamic portal's "我的关注" item (up_list).</summary>

@@ -102,6 +102,22 @@ public sealed class BiliService
 
     public Task DeleteHistory(string kid, CancellationToken ct = default) => _bili.DeleteHistoryAsync(kid, ct);
 
+    /// <summary>Remote watch-history search. <paramref name="kind"/> uses the page filter ids.</summary>
+    public Task<FeedPage> SearchHistory(string kind, string keyword, int page, CancellationToken ct = default)
+    {
+        var business = kind switch
+        {
+            "all" => "all",
+            "video" => "archive",
+            "live" => "live",
+            "article" => "article",
+            "pgc" => "pgc",
+            "bangumi" => "pgc",
+            _ => "",
+        };
+        return _bili.SearchWatchHistoryAsync(keyword, business, page, ct);
+    }
+
     public async Task<List<VideoCard>> WatchLater(CancellationToken ct = default)
         => (await _bili.WatchLaterAsync(ct).ConfigureAwait(false)).Items;
 
@@ -132,6 +148,10 @@ public sealed class BiliService
     /// <summary>Follow or unfollow an uploader (CSRF-protected write).</summary>
     public Task SetFollowing(long mid, bool following, CancellationToken ct = default)
         => _bili.SetFollowingAsync(mid, following, ct);
+
+    /// <summary>Remove a follower from the account (CSRF-protected write; does not block them).</summary>
+    public Task RemoveFollower(long mid, CancellationToken ct = default)
+        => _bili.RemoveFollowerAsync(mid, ct);
 
     public Task<List<FavFolder>> FavFolders(CancellationToken ct = default) => _bili.FavFoldersAsync(ct);
 
@@ -221,6 +241,9 @@ public sealed class BiliService
         => _bili.PgcFilterAsync(page, filter, ct);
 
     public Task<List<HotWord>> HotWords(CancellationToken ct = default) => _bili.HotWordsAsync(ct);
+
+    public Task<List<string>> SearchSuggestions(string term, CancellationToken ct = default)
+        => _bili.SearchSuggestionsAsync(term, ct);
 
     public Task<FeedPage> Ranking(long rid, CancellationToken ct = default) => _bili.RankingAsync(rid, ct);
 
@@ -681,8 +704,35 @@ public sealed class BiliService
         CancellationToken ct = default)
         => _bili.DynReserveAsync(dynId, reserveId, curStatus, total, ct);
 
-    public Task<FollowingPage> Followings(int page, CancellationToken ct = default)
-        => _bili.FollowingsAsync(page, ct);
+    public Task<FollowingPage> Followings(int page, long mid = 0, CancellationToken ct = default)
+        => _bili.FollowingsAsync(page, ct, mid);
+
+    public Task<FollowingPage> Followers(int page, long mid = 0, CancellationToken ct = default)
+        => _bili.FollowersAsync(page, ct, mid);
+
+    public Task<List<RelationGroup>> RelationGroups(CancellationToken ct = default)
+        => _bili.RelationGroupsAsync(ct);
+
+    public Task<FollowingPage> RelationGroupMembers(long tagId, int page, CancellationToken ct = default)
+        => _bili.RelationGroupMembersAsync(tagId, page, ct);
+
+    public Task<FollowingPage> SearchFollowings(string keyword, int page, CancellationToken ct = default)
+        => _bili.SearchFollowingsAsync(keyword, page, ct);
+
+    public Task<List<long>> RelationUserGroupIds(long mid, CancellationToken ct = default)
+        => _bili.RelationUserGroupIdsAsync(mid, ct);
+
+    public Task<long> CreateRelationGroup(string name, CancellationToken ct = default)
+        => _bili.CreateRelationGroupAsync(name, ct);
+
+    public Task RenameRelationGroup(long tagId, string name, CancellationToken ct = default)
+        => _bili.RenameRelationGroupAsync(tagId, name, ct);
+
+    public Task DeleteRelationGroup(long tagId, CancellationToken ct = default)
+        => _bili.DeleteRelationGroupAsync(tagId, ct);
+
+    public Task SetRelationGroups(long mid, IReadOnlyList<long> tagIds, CancellationToken ct = default)
+        => _bili.SetRelationGroupsAsync(mid, tagIds, ct);
 
     public Task DynLike(string dynId, bool up, CancellationToken ct = default)
         => _bili.DynLikeAsync(dynId, up, ct);

@@ -1,0 +1,1374 @@
+<!-- 我的关注 / 粉丝：对标 B 站「我的关注」关系列表，点击用户进入其空间。 -->
+<div class="page relations-page">
+  <div class="relations-head">
+    <div class="relations-heading">
+      <text class="t-h1">@Heading</text>
+      <text class="t-p relations-sub">@Subtitle</text>
+    </div>
+    @if (TargetMid > 0)
+    {
+      <div class="seg relations-tabs">
+        <AwAUI.UI.Button class="@("btn-el" + (_kind.Value == "following" ? " on" : ""))" title="@FollowingTabTitle" @onclick="@(() => GoKind("following"))">
+          <Icon Document="@Icons.Get("UserRound")" Size="14px" />
+          <text>关注</text>
+        </AwAUI.UI.Button>
+        <AwAUI.UI.Button class="@("btn-el" + (_kind.Value == "fans" ? " on" : ""))" title="@FansTabTitle" @onclick="@(() => GoKind("fans"))">
+          <Icon Document="@Icons.Get("Users")" Size="14px" />
+          <text>粉丝</text>
+        </AwAUI.UI.Button>
+        <TabGlide />
+      </div>
+    }
+  </div>
+
+  @if (ShowTools)
+  {
+    <div class="relations-controls">
+      <div class="rel-search" role="group">
+        <Icon Document="@Icons.Get("Search")" Size="13px" />
+        <input value="@_query.Value" placeholder="搜索我的关注（按昵称）" maxlength="50" aria-label="搜索我的关注" @oninput="@(e => OnQueryInput(e.Value ?? ""))" />
+        @if (_query.Value.Length > 0)
+        {
+          <AwAUI.UI.Button class="btn-el rel-search-clear" title="清空搜索" aria-label="清空搜索内容" @onclick="ClearQuery">
+            <Icon Document="@Icons.Get("X")" Size="12px" />
+          </AwAUI.UI.Button>
+        }
+      </div>
+      <div class="relations-groupbar">
+        <div class="relations-groups" role="group" aria-label="关注分组">
+          <AwAUI.UI.Button class="@("btn-el rel-group-chip" + (_groupId.Value == AllGroup ? " on" : ""))" @key="@($"rel-group-all")" title="@AllGroupTitle" aria-pressed="@(_groupId.Value == AllGroup ? "true" : "false")" @onclick="@(() => SelectGroup(AllGroup))">
+            <text class="rel-group-name">全部</text>
+            <span class="rel-group-count">@Fmt.Count(_allCount.Value)</span>
+          </AwAUI.UI.Button>
+          @foreach (var g in Groups)
+          {
+            <AwAUI.UI.Button class="@("btn-el rel-group-chip" + (_groupId.Value == g.TagId ? " on" : ""))" @key="@($"rel-group-{g.TagId}")" title="@GroupTitle(g)" aria-pressed="@(_groupId.Value == g.TagId ? "true" : "false")" @onclick="@(() => SelectGroup(g.TagId))">
+              <text class="rel-group-name" title="@g.Name">@g.Name</text>
+              <span class="rel-group-count">@Fmt.Count(g.Count)</span>
+            </AwAUI.UI.Button>
+          }
+          <TabGlide />
+        </div>
+        @if (_groupsLoading.Value)
+        {
+          <span class="rel-groups-state"><span class="ve-spin" aria-hidden="true"></span><text>加载分组…</text></span>
+        }
+        @if (_groupsError.Value.Length > 0)
+        {
+          <AwAUI.UI.Button class="btn-el rel-groups-retry" title="@_groupsError.Value" @onclick="RetryGroups"><text>分组加载失败，重试</text></AwAUI.UI.Button>
+        }
+      </div>
+      <AwAUI.UI.Button class="btn-el rel-manage-btn" title="管理关注分组" aria-label="管理关注分组" @onclick="OpenGroupManager">
+        <Icon Document="@Icons.Get("Settings2")" Size="14px" />
+        <text>管理分组</text>
+      </AwAUI.UI.Button>
+    </div>
+  }
+
+  @if (TargetMid <= 0)
+  {
+    <div class="state relations-state">
+      <div class="icon">
+        <Icon Document="@Icons.Get("Users")" Size="24px" />
+      </div>
+      <text class="t-h3">登录后查看关注与粉丝</text>
+      <text class="t-p">登录后可同步你关注的 UP 主和关注你的粉丝。</text>
+      <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => AppState.LoginOpen.Value = true)">
+        <Icon Document="@Icons.Get("LogIn")" Size="14px" />
+        <text>扫码登录</text>
+      </AwAUI.UI.Button>
+    </div>
+  }
+  else if (_items.Value is null)
+  {
+    @if (_error.Value.Length > 0)
+    {
+      <div class="state relations-state">
+        <div class="icon">
+          <Icon Document="@Icons.Get("WifiOff")" Size="24px" />
+        </div>
+        <text class="t-h3">@ErrorTitle</text>
+        <text class="t-p" title="@_error.Value">@_error.Value</text>
+        <AwAUI.UI.Button class="btn-el btn primary small" @onclick="RetryLoad"><text>重新加载</text></AwAUI.UI.Button>
+      </div>
+    }
+    else
+    {
+      <div class="relations-grid" aria-busy="true">
+        @for (var i = 0; i < 6; i++)
+        {
+          <div class="relation-card relation-skeleton" @key="@($"relation-sk-{i}")">
+            <span class="sk relation-face"></span>
+            <div class="relation-info">
+              <span class="sk relation-sk-line"></span>
+              <span class="sk relation-sk-line short"></span>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  }
+  else if (_items.Value.Count == 0)
+  {
+    <div class="state relations-state">
+      <div class="icon">
+        <Icon Document="@Icons.Get(_kind.Value == "fans" ? "Users" : "UserRound")" Size="24px" />
+      </div>
+      <text class="t-h3">@EmptyTitle</text>
+      <text class="t-p">@EmptyHint</text>
+      @if (HasActiveFilters)
+      {
+        <AwAUI.UI.Button class="btn-el btn primary small" @onclick="ClearFilters"><text>查看全部关注</text></AwAUI.UI.Button>
+      }
+      else if (IsSelf && _kind.Value == "following")
+      {
+        <AwAUI.UI.Button class="btn-el btn primary small" @onclick="@(() => Ctx.Route.Navigate("/home"))"><text>去首页看看</text></AwAUI.UI.Button>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="relations-grid">
+      @foreach (var u in _items.Value)
+      {
+        <div class="relation-card" @key="@($"rel-{u.Mid}")">
+          <AwAUI.UI.Button class="btn-el relation-main" title="@ViewTitle(u)" @onclick="@(() => OpenUser(u))">
+            <img class="relation-face" src="@Fmt.Face(u.Face)" alt="" />
+            <div class="relation-info">
+              <text class="relation-name" title="@NameOf(u)">@NameOf(u)</text>
+              <text class="relation-sign" title="@SignOf(u)">@SignOf(u)</text>
+            </div>
+            <span class="relation-arrow" aria-hidden="true">
+              <Icon Document="@Icons.Get("ChevronRight")" Size="16px" />
+            </span>
+          </AwAUI.UI.Button>
+          @if (IsSelf)
+          {
+            @if (!IsFans)
+            {
+              <AwAUI.UI.Button class="btn-el relation-group-btn" title="@GroupButtonTitle(u)" aria-label="@GroupButtonTitle(u)" @onclick="@(() => OpenAssign(u))">
+                <Icon Document="@Icons.Get("Shapes")" Size="14px" />
+              </AwAUI.UI.Button>
+            }
+            <AwAUI.UI.Button class="btn-el relation-action" title="@ActionTitle" @onclick="@(() => RequestAction(u))">
+              <Icon Document="@Icons.Get("UserX")" Size="14px" />
+              <text>@ActionLabel</text>
+            </AwAUI.UI.Button>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="rel-list-tail" @ref="_listTail">
+      @if (_loadingMore.Value)
+      {
+        <div class="hist-tail">
+          <span class="spin-dot"></span>
+          <text class="t-p hint">@(SearchMode ? "正在显示更多…" : "正在加载更多…")</text>
+        </div>
+      }
+      else if (_error.Value.Length > 0)
+      {
+        <div class="hist-tail">
+          <AwAUI.UI.Button class="btn-el btn small" title="@_error.Value" @onclick="RetryLoad"><text>加载失败，点击重试</text></AwAUI.UI.Button>
+        </div>
+      }
+      else if (!_hasMore.Value)
+      {
+        <div class="end-tail"><text>@EndTailText</text></div>
+      }
+    </div>
+  }
+
+  @if (_pendingAction.Value is { } pending)
+  {
+    <div class="modal-veil" @onclick="CancelAction">
+      <div class="modal confirm-delete" role="dialog" aria-modal="true" aria-label="@(pending.RemoveFollower ? "移除粉丝" : "取消关注")" @onclick="Stop">
+        <text class="t-h2">@(pending.RemoveFollower ? "移除粉丝？" : "取消关注？")</text>
+        <text class="confirm-target" title="@NameOf(pending.User)">@NameOf(pending.User)</text>
+        <text class="sub">@(pending.RemoveFollower ? "移除后，对方将不再关注你，且不会收到通知；之后仍可重新关注。" : "取消关注后，该 UP 主将从你的关注列表移除，之后仍可重新关注。")</text>
+        <div class="confirm-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_acting.Value" @onclick="CancelAction"><text>保留</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_acting.Value" @onclick="@(() => _ = ConfirmActionAsync())">
+            <Icon Document="@Icons.Get("UserX")" Size="14px" />
+            <text>@(_acting.Value ? "处理中…" : (pending.RemoveFollower ? "确认移除粉丝" : "确认取消关注"))</text>
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (_managerOpen.Value)
+  {
+    <div class="modal-veil" @onclick="CloseGroupManager">
+      <div class="modal rel-manage-modal" role="dialog" aria-modal="true" aria-label="管理关注分组" @onclick="Stop">
+        @if (_deletingGroup.Value is { } deleting)
+        {
+          <text class="t-h2">删除分组？</text>
+          <text class="confirm-target" title="@deleting.Name">@deleting.Name</text>
+          <text class="sub">删除后，组内成员会回到默认分组，此操作无法撤销。</text>
+          <div class="confirm-actions">
+            <AwAUI.UI.Button class="btn-el btn ghost" Disabled="@_groupBusy.Value" @onclick="CancelGroupDelete"><text>保留</text></AwAUI.UI.Button>
+            <AwAUI.UI.Button class="btn-el btn danger" Disabled="@_groupBusy.Value" @onclick="@(() => _ = ConfirmDeleteGroupAsync(deleting))">
+              <Icon Document="@Icons.Get("Trash2")" Size="14px" />
+              <text>@(_groupBusy.Value ? "删除中…" : "确认删除")</text>
+            </AwAUI.UI.Button>
+          </div>
+        }
+        else
+        {
+          <div class="modal-head">
+            <text class="t-h2">管理关注分组</text>
+            <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" aria-label="关闭" Disabled="@_groupBusy.Value" @onclick="CloseGroupManager"><Icon Document="@Icons.Get("X")" Size="15px" /></AwAUI.UI.Button>
+          </div>
+          <text class="sub rel-manage-sub">自定义分组最多 16 个字符。新建或重命名后，可在关注卡片上点击分组按钮为 UP 主设置分组。</text>
+          @if (_groups.Value is null)
+          {
+            @if (_groupsError.Value.Length > 0)
+            {
+              <div class="rel-manage-state">
+                <text class="rel-manage-error" title="@_groupsError.Value">@_groupsError.Value</text>
+                <AwAUI.UI.Button class="btn-el btn small" @onclick="RetryGroups"><text>重试</text></AwAUI.UI.Button>
+              </div>
+            }
+            else
+            {
+              <div class="rel-manage-state"><span class="ve-spin" aria-hidden="true"></span><text>正在加载分组…</text></div>
+            }
+          }
+          else
+          {
+            <div class="rel-manage-list" role="list">
+              @foreach (var g in Groups)
+              {
+                @if (g.IsCustom)
+                {
+                  <div class="rel-manage-row" role="listitem" @key="@($"rel-manage-{g.TagId}")">
+                    @if (_editingGroupId.Value == g.TagId)
+                    {
+                      <input class="text-input rel-manage-input" value="@_editGroupName.Value" maxlength="16" placeholder="分组名称" aria-label="分组名称" @oninput="@(e => OnEditGroupInput(e.Value ?? ""))" />
+                      <AwAUI.UI.Button class="btn-el rel-icon-btn confirm" title="保存重命名" aria-label="保存重命名" Disabled="@(_groupBusy.Value || string.IsNullOrWhiteSpace(_editGroupName.Value))" @onclick="@(() => _ = RenameGroupAsync(g))"><Icon Document="@Icons.Get("Check")" Size="14px" /></AwAUI.UI.Button>
+                      <AwAUI.UI.Button class="btn-el rel-icon-btn" title="取消重命名" aria-label="取消重命名" Disabled="@_groupBusy.Value" @onclick="CancelEditGroup"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
+                    }
+                    else
+                    {
+                      <div class="rel-manage-info">
+                        <text class="rel-manage-name" title="@g.Name">@g.Name</text>
+                        <text class="rel-manage-count">@Fmt.Count(g.Count) 人</text>
+                      </div>
+                      <AwAUI.UI.Button class="btn-el rel-icon-btn" title="@("重命名 " + g.Name)" aria-label="@("重命名 " + g.Name)" Disabled="@_groupBusy.Value" @onclick="@(() => StartRename(g))"><Icon Document="@Icons.Get("Pencil")" Size="14px" /></AwAUI.UI.Button>
+                      <AwAUI.UI.Button class="btn-el rel-icon-btn danger" title="@("删除 " + g.Name)" aria-label="@("删除 " + g.Name)" Disabled="@_groupBusy.Value" @onclick="@(() => RequestDeleteGroup(g))"><Icon Document="@Icons.Get("Trash2")" Size="14px" /></AwAUI.UI.Button>
+                    }
+                  </div>
+                }
+                else
+                {
+                  <div class="rel-manage-row readonly" role="listitem" @key="@($"rel-manage-{g.TagId}")">
+                    <div class="rel-manage-info">
+                      <text class="rel-manage-name" title="@g.Name">@g.Name</text>
+                      <text class="rel-manage-count">@Fmt.Count(g.Count) 人</text>
+                    </div>
+                    <span class="rel-manage-fixed">@(g.IsSpecial ? "系统分组" : "默认分组")</span>
+                  </div>
+                }
+              }
+            </div>
+            <div class="rel-new-group">
+              <input class="text-input rel-manage-input" value="@_newGroupName.Value" maxlength="16" placeholder="新分组名称（最多 16 个字符）" aria-label="新分组名称" @oninput="@(e => OnNewGroupInput(e.Value ?? ""))" />
+              <AwAUI.UI.Button class="btn-el btn primary small" Disabled="@(!CanCreateGroup)" @onclick="@(() => _ = CreateGroupAsync())">
+                <Icon Document="@Icons.Get("Plus")" Size="14px" />
+                <text>@(_groupBusy.Value ? "处理中…" : "新建")</text>
+              </AwAUI.UI.Button>
+            </div>
+            @if (_groupsError.Value.Length > 0)
+            {
+              <text class="rel-manage-error" title="@_groupsError.Value" role="alert">@_groupsError.Value</text>
+            }
+          }
+          @if (_groupActionError.Value.Length > 0)
+          {
+            <text class="fav-field-error rel-manage-error" title="@_groupActionError.Value" role="alert">@_groupActionError.Value</text>
+          }
+          <div class="fav-picker-actions">
+            <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@_groupBusy.Value" @onclick="CloseGroupManager"><text>完成</text></AwAUI.UI.Button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  @if (_assignTarget.Value is { } assign)
+  {
+    <div class="modal-veil" @onclick="CloseAssign">
+      <div class="modal fav-picker rel-assign-modal" role="dialog" aria-modal="true" aria-label="设置关注分组" @onclick="Stop">
+        <div class="modal-head">
+          <text class="t-h2">设置关注分组</text>
+          <AwAUI.UI.Button class="btn-el icon-btn" title="关闭" aria-label="关闭" Disabled="@_assignSaving.Value" @onclick="CloseAssign"><Icon Document="@Icons.Get("X")" Size="15px" /></AwAUI.UI.Button>
+        </div>
+        <div class="rel-assign-user">
+          <img class="relation-face rel-assign-face" src="@Fmt.Face(assign.Face)" alt="" />
+          <div class="rel-assign-userinfo">
+            <text class="rel-assign-name" title="@NameOf(assign)">@NameOf(assign)</text>
+            <text class="rel-assign-sub">选择 TA 所在的关注分组</text>
+          </div>
+        </div>
+        @if (_assignLoading.Value)
+        {
+          <div class="fav-picker-state"><span class="ve-spin" aria-hidden="true"></span><text>正在读取分组…</text></div>
+        }
+        else if (_assignError.Value.Length > 0)
+        {
+          <div class="fav-picker-state rel-assign-error">
+            <text title="@_assignError.Value">@_assignError.Value</text>
+            <AwAUI.UI.Button class="btn-el btn small" @onclick="@(() => RetryAssign(assign))"><text>重试</text></AwAUI.UI.Button>
+          </div>
+        }
+        else
+        {
+          <div class="fav-picker-list" role="group" aria-label="选择关注分组" aria-multiselectable="true">
+            @foreach (var g in AssignOptions)
+            {
+              <AwAUI.UI.Button class="@("btn-el fav-picker-folder" + (IsAssignSelected(g.TagId) ? " on" : ""))" @key="@($"rel-assign-{g.TagId}")" aria-pressed="@(IsAssignSelected(g.TagId) ? "true" : "false")" title="@AssignOptionTitle(g)" Disabled="@_assignSaving.Value" @onclick="@(() => ToggleAssignGroup(g))">
+                <span class="ve-checkbox" aria-hidden="true">@if (IsAssignSelected(g.TagId)) { <Icon Document="@Icons.Get("Check")" Size="12px" /> }</span>
+                <span class="fav-picker-folder-name">@g.Name</span>
+                <span class="fav-picker-folder-count">@Fmt.Count(g.Count)</span>
+              </AwAUI.UI.Button>
+            }
+          </div>
+          <text class="rel-assign-hint">“默认分组”与其他分组互斥；其余分组可多选。</text>
+        }
+        <div class="fav-picker-actions">
+          <AwAUI.UI.Button class="btn-el btn ghost small" Disabled="@_assignSaving.Value" @onclick="CloseAssign"><text>取消</text></AwAUI.UI.Button>
+          <AwAUI.UI.Button class="btn-el btn primary small" Disabled="@SaveAssignDisabled" @onclick="@(() => _ = SaveAssignAsync(assign))">
+            @if (_assignSaving.Value) { <span class="ve-spin" aria-hidden="true"></span><text>保存中…</text> } else { <text>保存</text> }
+          </AwAUI.UI.Button>
+        </div>
+      </div>
+    </div>
+  }
+</div>
+
+@code {
+    private const double LoadMoreDistance = 360;
+    private const double TailTopUpMargin = 480;
+    private static readonly TimeSpan TopUpDelay = TimeSpan.FromMilliseconds(80);
+    private const long AllGroup = -20;
+    private const int PageSize = 30;
+    private const int SearchMaxPages = 5;
+    private const int SearchDebounceMs = 220;
+
+    private sealed record PendingRelation(Following User, bool RemoveFollower, long OwnerMid);
+
+    private readonly State<string> _kind = new("following");
+    private readonly State<long> _targetMid = new(0);
+    private readonly State<string> _targetName = new("");
+    private readonly State<List<Following>?> _items = new((List<Following>?)null);
+    private readonly State<bool> _loadingMore = new(false);
+    private readonly State<string> _error = new("");
+    private readonly State<bool> _hasMore = new(true);
+    private readonly State<long> _total = new(0);
+    private readonly State<PendingRelation?> _pendingAction = new((PendingRelation?)null);
+    private readonly State<bool> _acting = new(false);
+    private readonly HashSet<long> _removed = new();
+
+    private readonly State<string> _query = new("");
+    private readonly State<long> _groupId = new(AllGroup);
+    private readonly State<List<RelationGroup>?> _groups = new((List<RelationGroup>?)null);
+    private readonly State<bool> _groupsLoading = new(false);
+    private readonly State<string> _groupsError = new("");
+    private readonly State<int> _allCount = new(0);
+    private readonly State<bool> _searchTruncated = new(false);
+    private readonly List<Following> _searchAll = new();
+    private readonly List<Following> _searchPool = new();
+    private bool _searchLoaded;
+
+    private readonly State<bool> _managerOpen = new(false);
+    private readonly State<bool> _groupBusy = new(false);
+    private readonly State<string> _newGroupName = new("");
+    private readonly State<long> _editingGroupId = new(0);
+    private readonly State<string> _editGroupName = new("");
+    private readonly State<RelationGroup?> _deletingGroup = new((RelationGroup?)null);
+    private readonly State<string> _groupActionError = new("");
+
+    private readonly State<Following?> _assignTarget = new((Following?)null);
+    private readonly State<bool> _assignLoading = new(false);
+    private readonly State<string> _assignError = new("");
+    private readonly State<List<long>> _assignSelected = new(new List<long>());
+    private readonly State<bool> _assignSaving = new(false);
+    private readonly Dictionary<long, List<long>> _localTags = new();
+
+    private readonly Ref<Element> _listTail = new();
+    private UIRoot? _layoutRoot;
+    private IDisposable? _topUp;
+
+    private int _generation;
+    private int _groupsVersion;
+    private int _assignVersion;
+    private int _page;
+    private bool _busy;
+    private bool _applied;
+    private bool _explicitMid;
+    private long _nameFor;
+
+    private WindowContext Ctx => TryUse<WindowContext>(out var ctx) ? ctx : WindowContext.Main;
+    private User? Me => AppState.Auth.Value.User;
+    private long SelfMid => AppState.Auth.Value.User?.Mid ?? 0;
+    private long TargetMid => _targetMid.Value;
+    private bool IsSelf => AppState.Auth.Value.LoggedIn && TargetMid > 0 && TargetMid == SelfMid;
+    private bool IsFans => _kind.Value == "fans";
+    private bool IsSelfFollowing => IsSelf && !IsFans;
+    private bool ShowTools => IsSelfFollowing && TargetMid > 0;
+    private bool SearchMode => ShowTools && _query.Value.Trim().Length > 0;
+    private bool HasActiveFilters => SearchMode || (ShowTools && _groupId.Value != AllGroup);
+    private IReadOnlyList<RelationGroup> Groups => _groups.Value ?? (IReadOnlyList<RelationGroup>)Array.Empty<RelationGroup>();
+    private IReadOnlyList<RelationGroup> AssignOptions
+    {
+        get
+        {
+            if (_groups.Value is not { } groups) return Array.Empty<RelationGroup>();
+            if (groups.Any(g => g.IsDefault)) return groups;
+            var list = groups.ToList();
+            list.Add(new RelationGroup { TagId = 0, Name = "默认分组", Count = 0 });
+            return SortGroups(list);
+        }
+    }
+    private bool CanCreateGroup => !_groupBusy.Value && _newGroupName.Value.Trim().Length is > 0 and <= 16;
+    private bool SaveAssignDisabled => _assignSaving.Value || _assignLoading.Value || _assignError.Value.Length > 0;
+
+    private string Heading => IsSelf
+        ? (IsFans ? "我的粉丝" : "我的关注")
+        : (_targetName.Value.Length > 0
+            ? _targetName.Value + (IsFans ? "的粉丝" : "的关注")
+            : (IsFans ? "TA 的粉丝" : "TA 的关注"));
+    private string Subtitle
+    {
+        get
+        {
+            if (SearchMode && _items.Value is null) return "正在搜索匹配的 UP 主…";
+            var who = IsSelf
+                ? (IsFans ? "关注你的人" : (ShowTools && _groupId.Value != AllGroup ? "筛选自你的关注" : "你关注的 UP 主"))
+                : (IsFans ? "关注 TA 的人" : "TA 关注的 UP 主");
+            return who + " · 共 " + Fmt.Count(_total.Value) + " 人";
+        }
+    }
+    private string EmptyTitle
+    {
+        get
+        {
+            if (SearchMode) return _groupId.Value != AllGroup ? "当前分组没有匹配的关注" : "没有找到匹配的关注";
+            if (ShowTools && _groupId.Value != AllGroup) return "这个分组还没有人";
+            return IsSelf
+                ? (IsFans ? "还没有粉丝" : "还没有关注的人")
+                : (_targetName.Value.Length > 0 ? _targetName.Value + " " : "TA ") + (IsFans ? "还没有粉丝" : "还没有关注的人");
+        }
+    }
+    private string EmptyHint
+    {
+        get
+        {
+            if (SearchMode) return "换个关键词或分组试试。";
+            if (ShowTools && _groupId.Value != AllGroup) return "在关注列表里点击用户右侧的分组按钮，把 TA 加入这个分组。";
+            return IsSelf
+                ? (IsFans ? "有人关注你以后，会出现在这里。" : "在首页或空间发现喜欢的 UP 主，关注后会显示在这里。")
+                : (IsFans ? "还没有人关注 TA。" : "TA 还没有关注任何人。");
+        }
+    }
+    private string ErrorTitle => SearchMode ? "搜索失败" : "加载失败";
+    private string FollowingTabTitle => IsSelf ? "我关注的人" : "TA 关注的人";
+    private string FansTabTitle => IsSelf ? "关注我的人" : "关注 TA 的人";
+    private string ActionLabel => IsFans ? "移除粉丝" : "取消关注";
+    private string ActionTitle => IsFans ? "移除该粉丝" : "取消关注该 UP 主";
+    private string AllGroupTitle => "查看全部关注（" + Fmt.Count(_allCount.Value) + " 人）";
+    private string EndTailText => SearchMode && _searchTruncated.Value
+        ? "仅显示前 " + Fmt.Count(_searchAll.Count) + " 条匹配结果，可用更准确的关键词缩小范围"
+        : "没有更多了";
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _layoutRoot = Root;
+        if (_layoutRoot != null) _layoutRoot.LayoutCompleted += OnLayoutCompleted;
+        AppState.AuthChanged += OnAuthChanged;
+        AppState.MainScrolled += OnMainScrolled;
+        Ctx.Route.Changed += OnRouteChanged;
+        OnRouteChanged();
+    }
+
+    protected override void OnUnmount()
+    {
+        _generation++;
+        _groupsVersion++;
+        _assignVersion++;
+        if (_layoutRoot != null) _layoutRoot.LayoutCompleted -= OnLayoutCompleted;
+        _layoutRoot = null;
+        CancelTopUp();
+        AppState.AuthChanged -= OnAuthChanged;
+        AppState.MainScrolled -= OnMainScrolled;
+        Ctx.Route.Changed -= OnRouteChanged;
+        base.OnUnmount();
+    }
+
+    private void OnRouteChanged()
+    {
+        var route = Ctx.Route.Current.Value;
+        if (route.Name != "relations") return;
+        var kind = route.Part(1) is "fans" or "followers" ? "fans" : "following";
+        var explicitMid = long.TryParse(route.Part(2), out var routeMid) && routeMid > 0;
+        var target = explicitMid ? routeMid : SelfMid;
+        if (_applied && _explicitMid == explicitMid && _targetMid.Value == target && _kind.Value == kind) return;
+        _applied = true;
+        _explicitMid = explicitMid;
+        _kind.Value = kind;
+        _targetMid.Value = target;
+        ResetAndLoad();
+    }
+
+    private void OnAuthChanged()
+    {
+        if (!IsMounted) return;
+        if (!_explicitMid) _targetMid.Value = SelfMid;
+        _nameFor = 0;
+        ResetAndLoad();
+    }
+
+    private void ResetAndLoad()
+    {
+        if (!_acting.Value) _pendingAction.Value = null;
+        CancelTopUp();
+        _generation++;
+        _groupsVersion++;
+        _assignVersion++;
+        _busy = false;
+        _page = 0;
+        _hasMore.Value = true;
+        _loadingMore.Value = false;
+        _error.Value = "";
+        _items.Value = null;
+        _removed.Clear();
+        _query.Value = "";
+        _groupId.Value = AllGroup;
+        _groups.Value = null;
+        _groupsLoading.Value = false;
+        _groupsError.Value = "";
+        _searchLoaded = false;
+        _searchPool.Clear();
+        _searchAll.Clear();
+        _searchTruncated.Value = false;
+        _managerOpen.Value = false;
+        _groupBusy.Value = false;
+        _newGroupName.Value = "";
+        _editingGroupId.Value = 0;
+        _editGroupName.Value = "";
+        _deletingGroup.Value = null;
+        _groupActionError.Value = "";
+        _assignTarget.Value = null;
+        _assignLoading.Value = false;
+        _assignSaving.Value = false;
+        _assignError.Value = "";
+        _assignSelected.Value = new List<long>();
+        _localTags.Clear();
+        _allCount.Value = IsSelfFollowing ? (int)Math.Max(0, Me?.Following ?? 0) : 0;
+        _total.Value = IsSelf ? (IsFans ? Me?.Follower ?? 0 : Me?.Following ?? 0) : 0;
+        EnsureTargetName();
+        if (TargetMid > 0)
+        {
+            if (IsSelfFollowing) _ = LoadGroupsAsync();
+            _ = LoadAsync(false);
+        }
+    }
+
+    private void EnsureTargetName()
+    {
+        var target = TargetMid;
+        if (_nameFor == target) return;
+        _nameFor = target;
+        _targetName.Value = "";
+        if (target > 0 && !IsSelf) _ = LoadTargetNameAsync(target);
+    }
+
+    private async Task LoadTargetNameAsync(long target)
+    {
+        try
+        {
+            var user = await AppServices.Bili.SpaceProfile(target);
+            if (IsMounted && _targetMid.Value == target && !IsSelf)
+                _targetName.Value = user.Name ?? "";
+        }
+        catch
+        {
+            // The list and its heading still work when the profile lookup is unavailable.
+        }
+    }
+
+    private static List<RelationGroup> SortGroups(List<RelationGroup> groups)
+        => groups.OrderBy(g => g.TagId == -10 ? 0 : g.TagId == 0 ? 1 : 2).ThenBy(g => g.TagId).ToList();
+
+    private int GroupCount(long tagId)
+        => _groups.Value?.FirstOrDefault(g => g.TagId == tagId)?.Count ?? 0;
+
+    private async Task LoadGroupsAsync()
+    {
+        if (!IsMounted || !ShowTools) return;
+        var version = ++_groupsVersion;
+        if (_groups.Value is null) _groupsLoading.Value = true;
+        _groupsError.Value = "";
+        try
+        {
+            var groups = await AppServices.Bili.RelationGroups();
+            if (version != _groupsVersion || !IsMounted || !ShowTools) return;
+            var sorted = SortGroups(groups);
+            _groups.Value = sorted;
+            if (!SearchMode)
+            {
+                var selected = _groupId.Value;
+                if (selected != AllGroup && !sorted.Any(g => g.TagId == selected))
+                {
+                    _groupId.Value = AllGroup;
+                    RestartLoadForState();
+                    return;
+                }
+                if (selected != AllGroup) _total.Value = GroupCount(selected);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (version == _groupsVersion && IsMounted)
+                _groupsError.Value = ex.Message.Length > 0 ? ex.Message : "加载分组失败";
+        }
+        finally
+        {
+            if (version == _groupsVersion && IsMounted) _groupsLoading.Value = false;
+        }
+    }
+
+    private void OnMainScrolled(double offset, double maxOffset)
+    {
+        if (!IsMounted || Ctx.Route.Current.Value.Name != "relations") return;
+        if (maxOffset - offset > LoadMoreDistance) return;
+        if (_busy || !_hasMore.Value || _error.Value.Length > 0 || _items.Value is null) return;
+        _ = LoadAsync(true);
+    }
+
+    // The dense multi-column grid can fit a whole page without producing a scroll event,
+    // so top up from a sentinel at the tail instead of waiting for the user to scroll.
+    private void OnLayoutCompleted(UIRoot root)
+    {
+        if (!IsMounted || root != _layoutRoot) return;
+        if (Ctx.Route.Current.Value.Name != "relations") return;
+        if (DistanceToTail() is { } gap && gap <= TailTopUpMargin) ScheduleTopUp();
+    }
+
+    private double? DistanceToTail()
+    {
+        var tail = _listTail.Current;
+        if (tail == null || !tail.IsAttached || !tail.IsVisible || !tail.IsRendered) return null;
+        var ctl = tail.GetScrollContainer();
+        if (ctl == null) return null;
+        if (_busy || _loadingMore.Value || !_hasMore.Value || _error.Value.Length > 0) return null;
+        if (_items.Value is not { Count: > 0 }) return null;
+        var rect = tail.GetBoundingClientRect();
+        if (rect.Width <= 0 || rect.Height <= 0) return null;
+        return Math.Max(0, ctl.MaxOffset.Y - ctl.OffsetY) - rect.Height;
+    }
+
+    private void ScheduleTopUp()
+    {
+        if (_topUp != null) return;
+        var clock = _layoutRoot?.Clock;
+        if (clock == null) return;
+        _topUp = clock.Schedule(TopUpDelay, OnTopUpDue);
+    }
+
+    private void OnTopUpDue()
+    {
+        _topUp = null;
+        if (!IsMounted || Ctx.Route.Current.Value.Name != "relations") return;
+        if (DistanceToTail() is { } gap && gap <= TailTopUpMargin) _ = LoadAsync(true);
+    }
+
+    private void CancelTopUp()
+    {
+        _topUp?.Dispose();
+        _topUp = null;
+    }
+
+    private void CancelPendingLoad()
+    {
+        _generation++;
+        _busy = false;
+        _loadingMore.Value = false;
+        _error.Value = "";
+        _page = 0;
+        _hasMore.Value = true;
+        _items.Value = null;
+    }
+
+    private void ResetSearchState()
+    {
+        _searchLoaded = false;
+        _searchPool.Clear();
+        _searchAll.Clear();
+        _searchTruncated.Value = false;
+    }
+
+    private void RestartLoadForState()
+    {
+        CancelPendingLoad();
+        ResetSearchState();
+        _ = LoadAsync(false);
+    }
+
+    private void RetryLoad()
+    {
+        if (_busy) return;
+        _ = LoadAsync(false);
+    }
+
+    private void OnQueryInput(string value)
+    {
+        var next = value ?? "";
+        if (_query.Value == next) return;
+        _query.Value = next;
+        CancelPendingLoad();
+        ResetSearchState();
+        var generation = _generation;
+        if (next.Trim().Length == 0) _ = LoadAsync(false);
+        else _ = DebouncedSearchAsync(generation);
+    }
+
+    private async Task DebouncedSearchAsync(int generation)
+    {
+        try
+        {
+            await Task.Delay(SearchDebounceMs);
+        }
+        catch
+        {
+            return;
+        }
+        if (!IsMounted || generation != _generation || !SearchMode) return;
+        await LoadAsync(false);
+    }
+
+    private void ClearQuery() => OnQueryInput("");
+
+    private void ClearFilters()
+    {
+        if (_query.Value.Length == 0 && _groupId.Value == AllGroup) return;
+        _query.Value = "";
+        _groupId.Value = AllGroup;
+        CancelPendingLoad();
+        ResetSearchState();
+        _total.Value = _allCount.Value;
+        _ = LoadAsync(false);
+    }
+
+    private void SelectGroup(long tagId)
+    {
+        if (!ShowTools || _groupId.Value == tagId) return;
+        _groupId.Value = tagId;
+        if (SearchMode)
+        {
+            if (_searchLoaded) ApplySearchFilter();
+            return;
+        }
+        CancelPendingLoad();
+        ResetSearchState();
+        _total.Value = tagId == AllGroup ? _allCount.Value : GroupCount(tagId);
+        _ = LoadAsync(false);
+    }
+
+    private void OnNewGroupInput(string value)
+    {
+        _newGroupName.Value = value ?? "";
+        if (_groupActionError.Value.Length > 0) _groupActionError.Value = "";
+    }
+
+    private void OnEditGroupInput(string value)
+    {
+        _editGroupName.Value = value ?? "";
+        if (_groupActionError.Value.Length > 0) _groupActionError.Value = "";
+    }
+
+    private void OpenGroupManager()
+    {
+        if (!ShowTools) return;
+        _assignTarget.Value = null;
+        _managerOpen.Value = true;
+        _deletingGroup.Value = null;
+        _editingGroupId.Value = 0;
+        _editGroupName.Value = "";
+        _newGroupName.Value = "";
+        _groupActionError.Value = "";
+        if (_groups.Value is null && !_groupsLoading.Value) _ = LoadGroupsAsync();
+    }
+
+    private void CloseGroupManager()
+    {
+        if (_groupBusy.Value) return;
+        _managerOpen.Value = false;
+        _deletingGroup.Value = null;
+        _editingGroupId.Value = 0;
+        _groupActionError.Value = "";
+    }
+
+    private void RetryGroups()
+    {
+        if (_groupsLoading.Value) return;
+        _ = LoadGroupsAsync();
+    }
+
+    private void StartRename(RelationGroup group)
+    {
+        if (_groupBusy.Value || !group.IsCustom) return;
+        _deletingGroup.Value = null;
+        _groupActionError.Value = "";
+        _editingGroupId.Value = group.TagId;
+        _editGroupName.Value = group.Name;
+    }
+
+    private void CancelEditGroup()
+    {
+        if (_groupBusy.Value) return;
+        _editingGroupId.Value = 0;
+        _editGroupName.Value = "";
+        _groupActionError.Value = "";
+    }
+
+    private void RequestDeleteGroup(RelationGroup group)
+    {
+        if (_groupBusy.Value || !group.IsCustom) return;
+        _editingGroupId.Value = 0;
+        _editGroupName.Value = "";
+        _groupActionError.Value = "";
+        _deletingGroup.Value = group;
+    }
+
+    private void CancelGroupDelete()
+    {
+        if (_groupBusy.Value) return;
+        _deletingGroup.Value = null;
+        _groupActionError.Value = "";
+    }
+
+    private static string ErrorText(Exception ex) => ex.Message.Length > 0 ? ex.Message : "请稍后重试";
+
+    // The upstream group-list endpoint can briefly return the pre-mutation list.
+    // Keep the local copy in sync with successful writes so the manager reacts at once.
+    private static bool InRelationGroup(IReadOnlyCollection<long> tags, long tagId)
+        => tagId == 0 ? !tags.Any(id => id == -10 || id > 0) : tags.Contains(tagId);
+
+    private static RelationGroup CopyGroup(RelationGroup g, string? name = null, int? count = null)
+        => new RelationGroup
+        {
+            TagId = g.TagId,
+            Name = name ?? g.Name,
+            Tip = g.Tip,
+            Count = count ?? g.Count,
+        };
+
+    private void AddLocalGroup(long tagId, string name)
+    {
+        if (_groups.Value is not { } groups || groups.Any(g => g.TagId == tagId)) return;
+        var next = groups.Select(g => g).ToList();
+        next.Add(new RelationGroup { TagId = tagId, Name = name, Count = 0 });
+        _groups.Value = SortGroups(next);
+    }
+
+    private void RenameLocalGroup(long tagId, string name)
+    {
+        if (_groups.Value is not { } groups) return;
+        _groups.Value = groups.Select(g => g.TagId == tagId ? CopyGroup(g, name) : g).ToList();
+    }
+
+    private void RemoveLocalGroup(long tagId)
+    {
+        if (_groups.Value is not { } groups) return;
+        _groups.Value = groups.Where(g => g.TagId != tagId).ToList();
+    }
+
+    private List<long> LocalTagsFor(long mid)
+    {
+        if (_localTags.TryGetValue(mid, out var local)) return local.ToList();
+        var user = _items.Value?.FirstOrDefault(u => u.Mid == mid) ?? _searchAll.FirstOrDefault(u => u.Mid == mid);
+        return user is null ? new List<long>() : user.TagIds.ToList();
+    }
+
+    private void AdjustLocalGroupCounts(IReadOnlyCollection<long> oldTags, IReadOnlyCollection<long> newTags)
+    {
+        if (_groups.Value is not { } groups) return;
+        _groups.Value = groups.Select(g =>
+        {
+            var delta = (InRelationGroup(newTags, g.TagId) ? 1 : 0) - (InRelationGroup(oldTags, g.TagId) ? 1 : 0);
+            return delta == 0 ? g : CopyGroup(g, count: Math.Max(0, g.Count + delta));
+        }).ToList();
+    }
+
+    private void AdjustLocalGroupCountsOnRemoval(IReadOnlyCollection<long> tags)
+    {
+        if (_groups.Value is not { } groups) return;
+        _groups.Value = groups.Select(g => InRelationGroup(tags, g.TagId) ? CopyGroup(g, count: Math.Max(0, g.Count - 1)) : g).ToList();
+    }
+
+    private async Task CreateGroupAsync()
+    {
+        if (_groupBusy.Value) return;
+        var name = _newGroupName.Value.Trim();
+        if (name.Length == 0 || name.Length > 16)
+        {
+            _groupActionError.Value = name.Length == 0 ? "分组名称不能为空" : "分组名称最多 16 个字符";
+            return;
+        }
+        _groupBusy.Value = true;
+        _groupActionError.Value = "";
+        try
+        {
+            var tagId = await AppServices.Bili.CreateRelationGroup(name);
+            if (!IsMounted) return;
+            _newGroupName.Value = "";
+            AddLocalGroup(tagId, name);
+            AppState.Toast("已创建分组");
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _groupActionError.Value = "创建分组失败：" + ErrorText(ex);
+        }
+        finally
+        {
+            if (IsMounted) _groupBusy.Value = false;
+        }
+    }
+
+    private async Task RenameGroupAsync(RelationGroup group)
+    {
+        if (_groupBusy.Value || !group.IsCustom) return;
+        var name = _editGroupName.Value.Trim();
+        if (name.Length == 0 || name.Length > 16)
+        {
+            _groupActionError.Value = name.Length == 0 ? "分组名称不能为空" : "分组名称最多 16 个字符";
+            return;
+        }
+        _groupBusy.Value = true;
+        _groupActionError.Value = "";
+        try
+        {
+            await AppServices.Bili.RenameRelationGroup(group.TagId, name);
+            if (!IsMounted) return;
+            _editingGroupId.Value = 0;
+            _editGroupName.Value = "";
+            RenameLocalGroup(group.TagId, name);
+            AppState.Toast("已重命名分组");
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _groupActionError.Value = "重命名分组失败：" + ErrorText(ex);
+        }
+        finally
+        {
+            if (IsMounted) _groupBusy.Value = false;
+        }
+    }
+
+    private async Task ConfirmDeleteGroupAsync(RelationGroup group)
+    {
+        if (_groupBusy.Value) return;
+        _groupBusy.Value = true;
+        _groupActionError.Value = "";
+        try
+        {
+            await AppServices.Bili.DeleteRelationGroup(group.TagId);
+            if (!IsMounted) return;
+            var wasSelected = _groupId.Value == group.TagId;
+            _deletingGroup.Value = null;
+            if (wasSelected) _groupId.Value = AllGroup;
+            RemoveLocalGroup(group.TagId);
+            AppState.Toast("已删除分组");
+            if (wasSelected || SearchMode) RestartLoadForState();
+            else if (_groupId.Value != AllGroup) _total.Value = GroupCount(_groupId.Value);
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _groupActionError.Value = "删除分组失败：" + ErrorText(ex);
+        }
+        finally
+        {
+            if (IsMounted) _groupBusy.Value = false;
+        }
+    }
+
+    private void OpenAssign(Following user)
+    {
+        if (!ShowTools || user.Mid <= 0 || _acting.Value || _assignSaving.Value) return;
+        _managerOpen.Value = false;
+        _assignTarget.Value = user;
+        _assignSelected.Value = new List<long>();
+        _assignError.Value = "";
+        _assignLoading.Value = true;
+        _ = LoadAssignGroupsAsync(user);
+    }
+
+    private void CloseAssign()
+    {
+        if (_assignSaving.Value) return;
+        _assignVersion++;
+        _assignTarget.Value = null;
+        _assignLoading.Value = false;
+        _assignError.Value = "";
+        _assignSelected.Value = new List<long>();
+    }
+
+    private void RetryAssign(Following user) => _ = LoadAssignGroupsAsync(user);
+
+    private async Task LoadAssignGroupsAsync(Following user)
+    {
+        var version = ++_assignVersion;
+        _assignLoading.Value = true;
+        _assignError.Value = "";
+        try
+        {
+            if (_groups.Value is null) await LoadGroupsAsync();
+            if (version != _assignVersion || !IsMounted || _assignTarget.Value?.Mid != user.Mid) return;
+            if (_groups.Value is null)
+            {
+                _assignError.Value = _groupsError.Value.Length > 0 ? "加载分组失败：" + _groupsError.Value : "关注分组暂不可用，请重试";
+                return;
+            }
+            var ids = _localTags.TryGetValue(user.Mid, out var knownTags)
+                ? knownTags.ToList()
+                : await AppServices.Bili.RelationUserGroupIds(user.Mid);
+            if (version != _assignVersion || !IsMounted || _assignTarget.Value?.Mid != user.Mid) return;
+            _localTags[user.Mid] = ids.ToList();
+            var allowed = new HashSet<long>(Groups.Where(g => g.IsSpecial || g.IsCustom).Select(g => g.TagId));
+            var selected = ids.Where(id => allowed.Contains(id)).Distinct().ToList();
+            if (selected.Count == 0) selected.Add(0);
+            _assignSelected.Value = selected;
+        }
+        catch (Exception ex)
+        {
+            if (version == _assignVersion && IsMounted)
+                _assignError.Value = "读取分组失败：" + ErrorText(ex);
+        }
+        finally
+        {
+            if (version == _assignVersion && IsMounted) _assignLoading.Value = false;
+        }
+    }
+
+    private bool IsAssignSelected(long tagId) => _assignSelected.Value.Contains(tagId);
+
+    private string AssignOptionTitle(RelationGroup group) => group.Name + " · " + Fmt.Count(group.Count) + " 人";
+
+    private void ToggleAssignGroup(RelationGroup group)
+    {
+        if (_assignSaving.Value || _assignLoading.Value) return;
+        var current = _assignSelected.Value.ToList();
+        if (group.TagId == 0)
+        {
+            _assignSelected.Value = new List<long> { 0 };
+            return;
+        }
+        current.Remove(0);
+        if (current.Contains(group.TagId)) current.Remove(group.TagId);
+        else current.Add(group.TagId);
+        if (current.Count == 0) current.Add(0);
+        _assignSelected.Value = current;
+    }
+
+    private void ApplyLocalGroups(long mid, List<long> tags)
+    {
+        Following Replace(Following user)
+        {
+            if (user.Mid != mid) return user;
+            return new Following
+            {
+                Mid = user.Mid,
+                Name = user.Name,
+                Face = user.Face,
+                Sign = user.Sign,
+                Level = user.Level,
+                TagIds = tags.ToList(),
+            };
+        }
+        if (_items.Value is { } items) _items.Value = items.Select(Replace).ToList();
+        for (var i = 0; i < _searchAll.Count; i++) _searchAll[i] = Replace(_searchAll[i]);
+        for (var i = 0; i < _searchPool.Count; i++) _searchPool[i] = Replace(_searchPool[i]);
+        _localTags[mid] = tags.ToList();
+    }
+
+    private async Task SaveAssignAsync(Following target)
+    {
+        if (_assignSaving.Value || _assignLoading.Value || _assignError.Value.Length > 0) return;
+        var selected = _assignSelected.Value.ToList();
+        if (selected.Count == 0) selected.Add(0);
+        var oldTags = LocalTagsFor(target.Mid);
+        _assignSaving.Value = true;
+        _assignError.Value = "";
+        try
+        {
+            await AppServices.Bili.SetRelationGroups(target.Mid, selected);
+            if (!IsMounted) return;
+            var tags = selected.Contains(0)
+                ? new List<long>()
+                : selected.Where(id => id == -10 || id > 0).Distinct().ToList();
+            ApplyLocalGroups(target.Mid, tags);
+            AdjustLocalGroupCounts(oldTags, tags);
+            _assignTarget.Value = null;
+            AppState.Toast("已更新关注分组");
+            if (SearchMode)
+            {
+                ApplySearchFilter();
+            }
+            else if (_groupId.Value != AllGroup)
+            {
+                var stays = InGroup(new Following { TagIds = tags }, _groupId.Value);
+                _total.Value = GroupCount(_groupId.Value);
+                if (!stays) RemoveFromCurrentGroup(target.Mid);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted) _assignError.Value = "保存分组失败：" + ErrorText(ex);
+        }
+        finally
+        {
+            if (IsMounted) _assignSaving.Value = false;
+        }
+    }
+
+    private async Task LoadAsync(bool more)
+    {
+        if (!IsMounted || _busy || TargetMid <= 0) return;
+        if (more && (!_hasMore.Value || _items.Value is null)) return;
+        var generation = _generation;
+        var kind = _kind.Value;
+        var target = TargetMid;
+        var search = SearchMode;
+        var group = _groupId.Value;
+        var page = more ? _page + 1 : 1;
+        _busy = true;
+        _error.Value = "";
+        if (more)
+        {
+            _loadingMore.Value = true;
+        }
+        else
+        {
+            _items.Value = null;
+            _page = 0;
+            _hasMore.Value = true;
+            if (search) ResetSearchState();
+        }
+        try
+        {
+            if (search)
+            {
+                if (more)
+                {
+                    var take = page * PageSize;
+                    _page = page;
+                    _items.Value = _searchPool.Take(take).ToList();
+                    _total.Value = _searchPool.Count;
+                    _hasMore.Value = take < _searchPool.Count;
+                    return;
+                }
+                await SearchFollowingsAllAsync(generation);
+                return;
+            }
+            FollowingPage result;
+            if (kind == "fans") result = await AppServices.Bili.Followers(page, target);
+            else if (IsSelfFollowing && group != AllGroup) result = await AppServices.Bili.RelationGroupMembers(group, page);
+            else result = await AppServices.Bili.Followings(page, target);
+            if (generation != _generation || !IsMounted) return;
+
+            var list = more && _items.Value is { } existing
+                ? existing.ToList()
+                : new List<Following>();
+            var seen = new HashSet<long>(list.Select(x => x.Mid));
+            var added = 0;
+            foreach (var item in result.Items)
+            {
+                if (item.Mid <= 0 || _removed.Contains(item.Mid) || !seen.Add(item.Mid)) continue;
+                list.Add(item);
+                added++;
+            }
+            _page = page;
+            // The server total already reflects successful relation writes; _removed only filters stale rows.
+            if (IsSelfFollowing && group != AllGroup)
+            {
+                _total.Value = GroupCount(group);
+            }
+            else
+            {
+                _total.Value = Math.Max(0, result.Total);
+                if (IsSelfFollowing) _allCount.Value = (int)Math.Max(0, result.Total);
+            }
+            _hasMore.Value = result.HasMore && added > 0;
+            _items.Value = list;
+        }
+        catch (Exception ex)
+        {
+            if (generation != _generation || !IsMounted) return;
+            _error.Value = ErrorText(ex);
+        }
+        finally
+        {
+            if (generation == _generation && IsMounted)
+            {
+                _busy = false;
+                _loadingMore.Value = false;
+            }
+        }
+    }
+
+    private async Task SearchFollowingsAllAsync(int generation)
+    {
+        var keyword = _query.Value.Trim();
+        if (keyword.Length == 0) return;
+        var all = new List<Following>();
+        var seen = new HashSet<long>();
+        var truncated = false;
+        for (var page = 1; page <= SearchMaxPages; page++)
+        {
+            var result = await AppServices.Bili.SearchFollowings(keyword, page);
+            if (generation != _generation || !IsMounted) return;
+            foreach (var item in result.Items)
+            {
+                if (item.Mid <= 0 || _removed.Contains(item.Mid) || !seen.Add(item.Mid)) continue;
+                all.Add(item);
+            }
+            if (page == SearchMaxPages)
+            {
+                truncated = result.HasMore;
+                break;
+            }
+            if (!result.HasMore || result.Items.Count == 0) break;
+        }
+        _searchAll.Clear();
+        _searchAll.AddRange(all);
+        _searchLoaded = true;
+        _searchTruncated.Value = truncated;
+        ApplySearchFilter();
+    }
+
+    private static bool InGroup(Following user, long groupId)
+    {
+        if (groupId == AllGroup) return true;
+        if (groupId == 0) return !user.TagIds.Any(id => id == -10 || id > 0);
+        return user.TagIds.Contains(groupId);
+    }
+
+    private void ApplySearchFilter()
+    {
+        _searchPool.Clear();
+        var group = _groupId.Value;
+        foreach (var user in _searchAll)
+        {
+            if (_removed.Contains(user.Mid) || !InGroup(user, group)) continue;
+            _searchPool.Add(user);
+        }
+        _page = 1;
+        _total.Value = _searchPool.Count;
+        _items.Value = _searchPool.Take(PageSize).ToList();
+        _hasMore.Value = _searchPool.Count > PageSize;
+        _loadingMore.Value = false;
+        _error.Value = "";
+    }
+
+    private void GoKind(string kind)
+    {
+        if (_kind.Value == kind) return;
+        var suffix = _explicitMid && TargetMid > 0 ? "/" + TargetMid : "";
+        Ctx.Route.Replace("/relations/" + kind + suffix);
+    }
+
+    private void OpenUser(Following user)
+    {
+        if (user.Mid > 0) Ctx.Route.Navigate("/space/" + user.Mid);
+    }
+
+    private void RequestAction(Following user)
+    {
+        if (!IsSelf || user.Mid <= 0 || _acting.Value) return;
+        _pendingAction.Value = new PendingRelation(user, IsFans, TargetMid);
+    }
+
+    private void CancelAction()
+    {
+        if (_acting.Value) return;
+        _pendingAction.Value = null;
+    }
+
+    private void Stop(PointerEvent e) => e.StopPropagation();
+
+    private async Task ConfirmActionAsync()
+    {
+        var pending = _pendingAction.Value;
+        if (pending is null || _acting.Value) return;
+        _acting.Value = true;
+        try
+        {
+            if (pending.RemoveFollower)
+                await AppServices.Bili.RemoveFollower(pending.User.Mid);
+            else
+                await AppServices.Bili.SetFollowing(pending.User.Mid, false);
+            // Only touch the visible list if the user is still on the relation kind that was changed.
+            var sameList = _targetMid.Value == pending.OwnerMid && _kind.Value == (pending.RemoveFollower ? "fans" : "following");
+            var removed = sameList && RemoveItem(pending.User.Mid);
+            if (pending.OwnerMid == SelfMid)
+                AppState.AdjustRelationCounts(pending.RemoveFollower ? 0 : -1, pending.RemoveFollower ? -1 : 0);
+            AppState.Toast(pending.RemoveFollower ? "已移除粉丝" : "已取消关注");
+            if (IsMounted)
+            {
+                _pendingAction.Value = null;
+                if (IsSelfFollowing && !pending.RemoveFollower && pending.OwnerMid == SelfMid)
+                {
+                    _allCount.Value = (int)Math.Max(0, Me?.Following ?? 0);
+                    AdjustLocalGroupCountsOnRemoval(pending.User.TagIds);
+                }
+                if (removed && _items.Value is { Count: 0 } && _hasMore.Value && !_busy)
+                    _ = LoadAsync(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsMounted)
+                AppState.Toast((pending.RemoveFollower ? "移除粉丝失败：" : "取消关注失败：") + ErrorText(ex));
+        }
+        finally
+        {
+            if (IsMounted) _acting.Value = false;
+        }
+    }
+
+    private bool RemoveItem(long mid)
+    {
+        if (_items.Value is not { } items) return false;
+        var next = items.Where(x => x.Mid != mid).ToList();
+        if (next.Count == items.Count) return false;
+        _removed.Add(mid);
+        _items.Value = next;
+        if (SearchMode)
+        {
+            _searchAll.RemoveAll(x => x.Mid == mid);
+            _searchPool.RemoveAll(x => x.Mid == mid);
+            _total.Value = _searchPool.Count;
+        }
+        else
+        {
+            _total.Value = Math.Max(0, _total.Value - 1);
+        }
+        return true;
+    }
+
+    private void RemoveFromCurrentGroup(long mid)
+    {
+        if (_items.Value is not { } items) return;
+        _items.Value = items.Where(x => x.Mid != mid).ToList();
+    }
+
+    private static string NameOf(Following user) => string.IsNullOrWhiteSpace(user.Name) ? "未知用户" : user.Name;
+    private static string SignOf(Following user) => string.IsNullOrWhiteSpace(user.Sign) ? "这个人很神秘，什么都没有写" : user.Sign;
+    private static string ViewTitle(Following user) => "查看 " + NameOf(user) + " 的空间";
+    private string GroupTitle(RelationGroup group) => "只看 " + group.Name + " 分组（" + Fmt.Count(group.Count) + " 人）";
+    private string GroupButtonTitle(Following user) => "设置 " + NameOf(user) + " 的关注分组";
+}

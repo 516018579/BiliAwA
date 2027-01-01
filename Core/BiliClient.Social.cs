@@ -448,16 +448,23 @@ public partial class BiliClient
 
     /// <summary>Follow or unfollow an uploader. Requires the signed-in web CSRF token.
     /// The caller only changes its button state after this call succeeds.</summary>
-    public async Task SetFollowingAsync(long mid, bool following, CancellationToken ct = default)
+    public Task SetFollowingAsync(long mid, bool following, CancellationToken ct = default)
+        => ModifyRelationAsync(mid, following ? 1 : 2, "不能关注该账号", ct);
+
+    /// <summary>Remove one of the account's followers without blocking them; they may follow again.</summary>
+    public Task RemoveFollowerAsync(long mid, CancellationToken ct = default)
+        => ModifyRelationAsync(mid, 7, "不能移除该账号", ct);
+
+    private async Task ModifyRelationAsync(long mid, int act, string invalidMessage, CancellationToken ct)
     {
         var csrf = CookieValue("bili_jct");
         if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
-        if (mid <= 0 || mid == SelfMid()) throw new BiliException(-400, "不能关注该账号");
+        if (mid <= 0 || mid == SelfMid()) throw new BiliException(-400, invalidMessage);
         await PostFormAsync("https://api.bilibili.com/x/relation/modify",
             new Dictionary<string, string>
             {
                 ["fid"] = mid.ToString(),
-                ["act"] = following ? "1" : "2",
+                ["act"] = act == 1 ? "1" : act == 2 ? "2" : "7",
                 ["re_src"] = "11",
                 ["csrf"] = csrf,
             }, "https://space.bilibili.com/" + mid, ct).ConfigureAwait(false);
@@ -467,10 +474,10 @@ public partial class BiliClient
     // Followings
     // -----------------------------------------------------------------------
 
-    public async Task<FollowingPage> FollowingsAsync(int page, CancellationToken ct = default)
+    public async Task<FollowingPage> FollowingsAsync(int page, CancellationToken ct = default, long mid = 0)
     {
         var result = new FollowingPage();
-        var me = SelfMid();
+        var me = mid > 0 ? mid : SelfMid();
         if (me == 0) return result;
         if (page < 1) page = 1;
         const int size = 30;
@@ -487,19 +494,217 @@ public partial class BiliClient
 
         foreach (var fEl in data.Arr("list"))
         {
-            var f = (JsonElement?)fEl;
-            result.Items.Add(new Following
-            {
-                Mid = f.Long("mid"),
-                Name = f.Str("uname"),
-                Face = J.AbsUrl(f.Str("face")),
-                Sign = f.Str("sign"),
-            });
+            result.Items.Add(ParseRelationUser(fEl));
         }
         var total = data.Int("total");
         result.Total = total;
         result.HasMore = page * size < total;
         return result;
+    }
+
+    public async Task<FollowingPage> FollowersAsync(int page, CancellationToken ct = default, long mid = 0)
+    {
+        var result = new FollowingPage();
+        var me = mid > 0 ? mid : SelfMid();
+        if (me == 0) return result;
+        if (page < 1) page = 1;
+        const int size = 30;
+
+        var data = await GetAsync("https://api.bilibili.com/x/relation/followers",
+            new Dictionary<string, string>
+            {
+                ["vmid"] = me.ToString(),
+                ["pn"] = page.ToString(),
+                ["ps"] = size.ToString(),
+                ["order"] = "desc",
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        foreach (var fEl in data.Arr("list"))
+        {
+            result.Items.Add(ParseRelationUser(fEl));
+        }
+        var total = data.Int("total");
+        result.Total = total;
+        result.HasMore = page * size < total;
+        return result;
+    }
+
+    private static Following ParseRelationUser(JsonElement element)
+    {
+        var f = (JsonElement?)element;
+        var tags = new List<long>();
+        foreach (var tagEl in f.Arr("tag"))
+        {
+            var tagId = ((JsonElement?)tagEl).Long();
+            if (tagId != 0 && !tags.Contains(tagId)) tags.Add(tagId);
+        }
+        if (f.Bool("special") && !tags.Contains(-10)) tags.Add(-10);
+        return new Following
+        {
+            Mid = f.Long("mid"),
+            Name = f.Str("uname"),
+            Face = J.AbsUrl(f.Str("face")),
+            Sign = f.Str("sign"),
+            Level = f.Int("level"),
+            TagIds = tags,
+        };
+    }
+
+    /// <summary>The signed-in account's follow relation groups (special, default and custom).</summary>
+    public async Task<List<RelationGroup>> RelationGroupsAsync(CancellationToken ct = default)
+    {
+        var groups = new List<RelationGroup>();
+        if (SelfMid() == 0) return groups;
+        var data = await GetAsync("https://api.bilibili.com/x/relation/tags", null, RefererMain, ct)
+            .ConfigureAwait(false);
+        foreach (var item in data.Items())
+        {
+            var g = (JsonElement?)item;
+            var tagId = g.Long("tagid");
+            var name = g.Str("name").Trim();
+            if (name.Length == 0) name = tagId == 0 ? "默认分组" : tagId == -10 ? "特别关注" : "未命名分组";
+            groups.Add(new RelationGroup
+            {
+                TagId = tagId,
+                Name = name,
+                Tip = g.Str("tip"),
+                Count = Math.Max(0, g.Int("count")),
+            });
+        }
+        return groups;
+    }
+
+    /// <summary>Members of one follow group. The upstream endpoint has no total; a full page
+    /// means another page may still exist. tagId 0 = default, -10 = special, -20 = all.</summary>
+    public async Task<FollowingPage> RelationGroupMembersAsync(long tagId, int page, CancellationToken ct = default)
+    {
+        var result = new FollowingPage();
+        if (SelfMid() == 0) return result;
+        if (page < 1) page = 1;
+        const int size = 30;
+        var data = await GetAsync("https://api.bilibili.com/x/relation/tag",
+            new Dictionary<string, string>
+            {
+                ["tagid"] = tagId.ToString(),
+                ["pn"] = page.ToString(),
+                ["ps"] = size.ToString(),
+            }, RefererMain, ct).ConfigureAwait(false);
+        var rows = data.ValueKind == JsonValueKind.Array ? data.Items() : data.Arr("list");
+        foreach (var fEl in rows) result.Items.Add(ParseRelationUser(fEl));
+        result.HasMore = result.Items.Count >= size;
+        result.Total = -1;
+        return result;
+    }
+
+    /// <summary>Search the followed uploaders by name. The upstream API only serves the first
+    /// five pages, each with up to 50 matches; every item includes its relation group ids.</summary>
+    public async Task<FollowingPage> SearchFollowingsAsync(string keyword, int page, CancellationToken ct = default)
+    {
+        var result = new FollowingPage();
+        var me = SelfMid();
+        if (me == 0) return result;
+        if (page < 1) page = 1;
+        const int size = 50;
+        var data = await GetAsync("https://api.bilibili.com/x/relation/followings/search",
+            new Dictionary<string, string>
+            {
+                ["vmid"] = me.ToString(),
+                ["name"] = keyword,
+                ["pn"] = page.ToString(),
+                ["ps"] = size.ToString(),
+            }, RefererMain, ct).ConfigureAwait(false);
+        foreach (var fEl in data.Arr("list")) result.Items.Add(ParseRelationUser(fEl));
+        var total = Math.Max(0L, data.Long("total"));
+        result.Total = total;
+        result.HasMore = page * size < total;
+        return result;
+    }
+
+    /// <summary>The non-default relation groups a followed user currently belongs to.
+    /// An empty result means the user is in the default group.</summary>
+    public async Task<List<long>> RelationUserGroupIdsAsync(long mid, CancellationToken ct = default)
+    {
+        var ids = new List<long>();
+        if (mid <= 0 || SelfMid() == 0) return ids;
+        var data = await GetAsync("https://api.bilibili.com/x/relation/tag/user",
+            new Dictionary<string, string> { ["fid"] = mid.ToString() }, RefererMain, ct).ConfigureAwait(false);
+        if (data.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in data.EnumerateObject())
+            {
+                if (!long.TryParse(prop.Name, out var id) || id == 0) continue;
+                if (id == -10 || id > 0) ids.Add(id);
+            }
+        }
+        return ids;
+    }
+
+    private string RequireRelationCsrf()
+    {
+        var csrf = CookieValue("bili_jct");
+        if (csrf.Length == 0) throw new BiliException(-101, "账号未登录");
+        return csrf;
+    }
+
+    private static string ValidRelationGroupName(string name)
+    {
+        var trimmed = (name ?? "").Trim();
+        if (trimmed.Length == 0) throw new BiliException(-400, "分组名称不能为空");
+        if (trimmed.Length > 16) throw new BiliException(-400, "分组名称最多 16 个字符");
+        return trimmed;
+    }
+
+    /// <summary>Create a custom follow group and return its id.</summary>
+    public async Task<long> CreateRelationGroupAsync(string name, CancellationToken ct = default)
+    {
+        var csrf = RequireRelationCsrf();
+        var tag = ValidRelationGroupName(name);
+        var data = await PostFormAsync("https://api.bilibili.com/x/relation/tag/create",
+            new Dictionary<string, string> { ["tag"] = tag, ["csrf"] = csrf }, RefererMain, ct)
+            .ConfigureAwait(false);
+        var tagId = data.Long("tagid");
+        if (tagId <= 0) throw new BiliException(-500, "创建分组失败");
+        return tagId;
+    }
+
+    public async Task RenameRelationGroupAsync(long tagId, string name, CancellationToken ct = default)
+    {
+        var csrf = RequireRelationCsrf();
+        if (tagId <= 0) throw new BiliException(-400, "默认分组和特别关注不能重命名");
+        var tag = ValidRelationGroupName(name);
+        await PostFormAsync("https://api.bilibili.com/x/relation/tag/update",
+            new Dictionary<string, string>
+            {
+                ["tagid"] = tagId.ToString(),
+                ["name"] = tag,
+                ["csrf"] = csrf,
+            }, RefererMain, ct).ConfigureAwait(false);
+    }
+
+    public async Task DeleteRelationGroupAsync(long tagId, CancellationToken ct = default)
+    {
+        var csrf = RequireRelationCsrf();
+        if (tagId <= 0) throw new BiliException(-400, "默认分组和特别关注不能删除");
+        await PostFormAsync("https://api.bilibili.com/x/relation/tag/del",
+            new Dictionary<string, string> { ["tagid"] = tagId.ToString(), ["csrf"] = csrf }, RefererMain, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Replace a followed user's relation groups. 0 (or an empty list) moves the user
+    /// back to the default group; -10 keeps/assigns special attention.</summary>
+    public async Task SetRelationGroupsAsync(long mid, IReadOnlyList<long> tagIds, CancellationToken ct = default)
+    {
+        var csrf = RequireRelationCsrf();
+        if (mid <= 0 || mid == SelfMid()) throw new BiliException(-400, "不能修改该账号的分组");
+        var cleaned = tagIds.Where(id => id == -10 || id > 0).Distinct().ToList();
+        var value = tagIds.Contains(0) || cleaned.Count == 0 ? "0" : string.Join(",", cleaned);
+        await PostFormAsync("https://api.bilibili.com/x/relation/tags/addUsers",
+            new Dictionary<string, string>
+            {
+                ["fids"] = mid.ToString(),
+                ["tagids"] = value,
+                ["csrf"] = csrf,
+            }, "https://space.bilibili.com/" + mid, ct).ConfigureAwait(false);
     }
 
     // -----------------------------------------------------------------------

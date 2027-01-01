@@ -53,6 +53,9 @@
             case "follows":
               <PgcFollowView />
               break;
+            case "relations":
+              <RelationsView />
+              break;
             case "video":
               <VideoView />
               break;

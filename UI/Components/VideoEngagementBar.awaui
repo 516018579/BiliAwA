@@ -1,5 +1,6 @@
 @using System.Diagnostics
 @using System.Globalization
+@using System.Text
 <div class="ve-bar" role="toolbar" aria-label="视频互动">
   <div class="ve-actions">
     <AwAUI.UI.Button @ref="_likeBtnRef" class="@LikeClass" title="@LikeTitle" aria-label="@LikeTitle" aria-pressed="@BoolText(_liked.Value)" Disabled="@(_busy.Value.Length > 0 || _relationLoading.Value)" @onclick="@(() => _ = ToggleLikeAsync())">
@@ -145,6 +146,10 @@
               else
               {
                 <AwAUI.UI.Button class="btn-el ve-dm-srcbtn" title="管理弹幕来源和独立时间轴" aria-label="弹幕来源" @onclick="OpenDmSources"><Icon Document="@Icons.Get("Settings2")" Size="12px" /><text>弹幕来源</text></AwAUI.UI.Button>
+                <AwAUI.UI.Button class="btn-el ve-dm-srcbtn" title="把当前弹幕列表导出为 B站 XML" aria-label="导出弹幕" Disabled="@_dmExporting.Value" @onclick="@(() => _ = ExportDanmakuAsync())">
+                  @if (_dmExporting.Value) { <span class="ve-spin" aria-hidden="true"></span> } else { <Icon Document="@Icons.Get("Download")" Size="12px" /> }
+                  <text>@(_dmExporting.Value ? "导出中…" : "导出")</text>
+                </AwAUI.UI.Button>
               }
               <AwAUI.UI.Button class="btn-el ve-dm-close" title="关闭弹幕列表" aria-label="关闭弹幕列表" @onclick="ClosePanel"><Icon Document="@Icons.Get("X")" Size="14px" /></AwAUI.UI.Button>
             </div>
@@ -407,6 +412,7 @@
     private readonly State<int> _dmEpisodeShown = new(DmEpisodePage);
     private readonly State<long> _dmEpisodeLoadingId = new(0);
     private readonly State<string> _dmSearchError = new("");
+    private readonly State<bool> _dmExporting = new(false);
     private List<BiliAwA.Core.Danmaku> _dm = new();
     private List<DanmakuSource> _dmSourceList = new();
     private readonly Dictionary<string, string> _dmDrafts = new();
@@ -464,7 +470,9 @@
                 return "共 " + Fmt.Count(_dm.Count) + " 条弹幕 · " + _dmSourceList.Count + " 个来源";
             if (_dmSourceList.Count == 1 && _dmSourceList[0].Kind != "native")
                 return "共 " + Fmt.Count(_dm.Count) + " 条弹幕 · 1 个来源";
-            return Stat.Danmaku > 0 ? "共 " + Fmt.Count(Stat.Danmaku) + " 条弹幕" : "当前视频的弹幕";
+            // The list and the 弹幕来源 page describe the current part; Stat.Danmaku is the
+            // whole multi-part video's total and made the two counts disagree.
+            return "共 " + Fmt.Count(_dm.Count) + " 条弹幕";
         }
     }
     private string DmSourcesStyle => $"--dm-rev:{_dmRev.Value};";
@@ -913,6 +921,69 @@
         finally
         {
             if (IsMounted && !token.IsCancellationRequested && cid == Cid) _dmLoading.Value = false;
+        }
+    }
+
+    private async Task ExportDanmakuAsync()
+    {
+        if (_dmExporting.Value) return;
+        var picker = OperatingSystem.IsMacOS() ? null : HostWindow?.Platform.Files;
+        if (!OperatingSystem.IsMacOS() && (picker is null || !picker.IsSupported))
+        {
+            AppState.Toast("当前平台不支持导出弹幕");
+            return;
+        }
+        var comments = _dm.ToArray();
+        if (comments.Length == 0)
+        {
+            AppState.Toast("没有可导出的弹幕");
+            return;
+        }
+        var cid = Cid;
+        var suggested = BiliAwA.Core.DanmakuExport.SuggestedFileName(Bvid, VideoTitle, PartName, PageNo, PageCount);
+        _dmExporting.Value = true;
+        try
+        {
+            Stream output;
+            if (OperatingSystem.IsMacOS())
+            {
+                // AwAUI 0.4.0's macOS SaveFileAsync sends NSOpenPanel setters to an NSSavePanel
+                // and aborts the app with an uncaught NSInvalidArgumentException.
+                var path = await BiliAwA.UI.MacSavePanel.PickFileAsync("导出弹幕", suggested);
+                if (string.IsNullOrEmpty(path) || !IsMounted) return;
+                output = new FileStream(path!, FileMode.Create, FileAccess.Write, FileShare.Read);
+            }
+            else
+            {
+                var options = new AwAUI.Platform.FilePickerOptions
+                {
+                    Title = "导出弹幕",
+                    SuggestedFileName = suggested,
+                    DefaultExtension = "xml",
+                };
+                var xmlType = new AwAUI.Platform.FilePickerFileType("B站弹幕 XML");
+                xmlType.Patterns.Add("*.xml");
+                xmlType.MimeTypes.Add("application/xml");
+                xmlType.MimeTypes.Add("text/xml");
+                xmlType.AppleUniformTypeIdentifiers.Add("public.xml");
+                options.FileTypes.Add(xmlType);
+                var file = await picker!.SaveFileAsync(options);
+                if (file is null || !IsMounted) return;
+                output = await file.OpenWriteAsync();
+            }
+            var xml = BiliAwA.Core.DanmakuExport.ToXml(cid, comments);
+            await using var writer = new StreamWriter(output, new UTF8Encoding(false));
+            await writer.WriteAsync(xml);
+            await writer.FlushAsync();
+            if (IsMounted) AppState.Toast("已导出 " + Fmt.Count(comments.Length) + " 条弹幕");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (IsMounted) AppState.Toast("导出弹幕失败：" + ex.Message);
+        }
+        finally
+        {
+            if (IsMounted) _dmExporting.Value = false;
         }
     }
 

@@ -92,6 +92,7 @@ else
     private int _lastPages = 1;
     private bool _initialRequested;
     private string _loadedSource = "";
+    private int _fillRetries;
 
     private SettingsModel Settings => AppState.Settings.Value;
     private int LeadingCards => Settings.Recommend.HideHero ? 0 : 5;
@@ -122,6 +123,7 @@ else
             if (width > 1) RefreshTopGeometry(width);
         }
         UpdateHeroHeight();
+        EnsureGridHasContent();
     }
 
     private void RefreshTopGeometry(double width)
@@ -197,7 +199,30 @@ else
 
     private void OnChanged()
     {
-        if (IsMounted) Invalidate();
+        if (!IsMounted) return;
+        Invalidate();
+        EnsureGridHasContent();
+    }
+
+    // The hero block consumes up to 5 cards and the side block another 4. A feed whose
+    // first batch is short (or whose pages were filtered/deduplicated) can leave no
+    // cards for the grid below, making the page look like only the hero and side rows
+    // until scrolling happens to preload more. Top it up automatically, with a small
+    // retry cap so an exhausted or very sparse API cannot loop.
+    private void EnsureGridHasContent()
+    {
+        if (!IsMounted || _topWidth <= 1 || Feed.Initial || Feed.Loading || !Feed.HasMore) return;
+        var leading = LeadingCards;
+        var side = leading > 0 ? _sideCols * HeroRows : 0;
+        var gridStart = leading + Math.Min(side, Math.Max(0, Feed.Items.Count - leading));
+        if (Feed.Items.Count - gridStart >= CardsPerPage)
+        {
+            _fillRetries = 0;
+            return;
+        }
+        if (_fillRetries >= 4) return;
+        _fillRetries++;
+        Feed.More();
     }
 
     private void OnRefresh()
@@ -250,6 +275,7 @@ else
 
     private void BeginLoad(int pages)
     {
+        _fillRetries = 0;
         Feed.Reset(async page =>
         {
             // Independent page requests: the API's numeric cursor is just the 1-based

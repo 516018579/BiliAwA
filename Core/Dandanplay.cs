@@ -30,6 +30,14 @@ public static class Dandanplay
     // Public relay in front of api.dandanplay.net; it needs no app-id/secret handshake.
     private const string BaseUrl = "https://ddplay.retr0.xyz";
     private const string ProxyToken = "8TUf1AYTwQFjGv";
+    // Animeko's public subject index accepts Chinese and Japanese titles; used only to
+    // resolve aliases, because the 弹弹play search endpoint indexes official titles only.
+    private static readonly string[] AniBaseUrls =
+    {
+        "https://api.animeko.org",
+        "https://danmaku-cn.myani.org",
+    };
+    private const int AniSubjectLimit = 2;
 
     /// <summary>Generate at most this many search requests for one title.</summary>
     private const int MaxKeywordTries = 12;
@@ -62,6 +70,7 @@ public static class Dandanplay
     private static readonly Dictionary<string, (DateTime At, List<DandanplayEpisode> Value)> EpisodeCache = new(StringComparer.Ordinal);
     private static readonly Dictionary<long, (DateTime At, List<Danmaku> Value)> CommentCache = new();
     private static readonly Dictionary<string, (DateTime At, DandanplayMatch? Value)> ResultCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (DateTime At, List<(string Name, string Cn)> Value)> SubjectCache = new(StringComparer.Ordinal);
 
     private static readonly Regex[] EpisodeMarkers =
     {
@@ -176,8 +185,16 @@ public static class Dandanplay
         var text = (keyword ?? "").Trim();
         if (Squash(text).Length < 2) return new List<DandanplayAnime>();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(12));
+        budget.CancelAfter(TimeSpan.FromSeconds(15));
         var list = await SearchAnimeAsync(text, budget.Token).ConfigureAwait(false);
+        // 弹弹play only indexes its official titles, so a Chinese alias such as 「魂环」
+        // finds nothing there. Resolve the query to official names via Animeko's subject
+        // index and search each alias, like Animeko does for its fuzzy matching.
+        if (list.Count == 0)
+        {
+            var aliases = await SearchByAliasesAsync(text, budget.Token).ConfigureAwait(false);
+            if (aliases.Count > 0) return aliases;
+        }
         list.Sort((a, b) =>
             LongestCommonSubstring(text, b.Name).CompareTo(LongestCommonSubstring(text, a.Name)));
         return list;
@@ -600,6 +617,118 @@ public static class Dandanplay
         if (string.IsNullOrEmpty(body)) return null;
         try { return parse(body); }
         catch (JsonException) { return null; }
+    }
+
+    private static async Task<T?> GetAbsoluteAsync<T>(string url, Func<string, T?> parse, CancellationToken ct)
+        where T : class
+    {
+        using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        reqCts.CancelAfter(TimeSpan.FromSeconds(8));
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, reqCts.Token)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return null;
+        var body = await response.Content.ReadAsStringAsync(reqCts.Token).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(body)) return null;
+        try { return parse(body); }
+        catch (JsonException) { return null; }
+    }
+
+    private static async Task<List<DandanplayAnime>> SearchByAliasesAsync(string keyword, CancellationToken ct)
+    {
+        var allSubjects = await SearchAniSubjectsAsync(keyword, ct).ConfigureAwait(false);
+        if (allSubjects.Count == 0) return new List<DandanplayAnime>();
+        // The subject index is fuzzy, so only accept subjects that actually share part of
+        // the query title; otherwise a nonsense query pulls in an unrelated anime.
+        var squashed = Squash(keyword);
+        var need = Math.Min(2, squashed.Length);
+        var subjects = allSubjects.Where(s =>
+            LongestCommonSubstring(squashed, Squash(s.Name)) >= need ||
+            LongestCommonSubstring(squashed, Squash(s.Cn)) >= need).ToList();
+        if (subjects.Count == 0) return new List<DandanplayAnime>();
+
+        var result = new List<DandanplayAnime>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var subject in subjects.Take(AniSubjectLimit))
+        {
+            var friendly = subject.Cn.Length > 0 ? subject.Cn : subject.Name;
+            var aliases = new List<string>();
+            if (subject.Name.Length > 0) aliases.Add(subject.Name);
+            if (subject.Cn.Length > 0 && !string.Equals(subject.Cn, subject.Name, StringComparison.OrdinalIgnoreCase))
+                aliases.Add(subject.Cn);
+
+            foreach (var alias in aliases)
+            {
+                if (string.Equals(alias, keyword, StringComparison.OrdinalIgnoreCase)) continue;
+                List<DandanplayAnime> hits;
+                try
+                {
+                    hits = await SearchAnimeAsync(alias, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { return result; }
+                catch { continue; }
+
+                foreach (var hit in hits)
+                {
+                    if (!seen.Add(hit.Id)) continue;
+                    var title = hit.Name;
+                    if (friendly.Length > 0 && !string.Equals(friendly, title, StringComparison.OrdinalIgnoreCase))
+                        title = friendly + " · " + title;
+                    result.Add(new DandanplayAnime { Id = hit.Id, Name = title });
+                }
+            }
+        }
+        return result;
+    }
+
+    private static async Task<List<(string Name, string Cn)>> SearchAniSubjectsAsync(string keyword, CancellationToken ct)
+    {
+        var key = keyword.ToLowerInvariant();
+        lock (Gate)
+        {
+            if (SubjectCache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < CacheTtl)
+                return new List<(string Name, string Cn)>(hit.Value);
+        }
+
+        foreach (var baseUrl in AniBaseUrls)
+        {
+            if (ct.IsCancellationRequested) return new List<(string Name, string Cn)>();
+            var url = baseUrl + "/v2/subjects/search?q=" + Uri.EscapeDataString(keyword) + "&limit=" + AniSubjectLimit;
+            List<(string Name, string Cn)>? items = null;
+            try
+            {
+                items = await GetAbsoluteAsync(url, body =>
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var list = new List<(string Name, string Cn)>();
+                    if (!doc.RootElement.TryGetProperty("items", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                        return list;
+                    foreach (var el in arr.EnumerateArray())
+                    {
+                        var name = JsonString(el, "name").Trim();
+                        var cn = JsonString(el, "nameCn").Trim();
+                        if (name.Length == 0 && cn.Length == 0) continue;
+                        list.Add((name, cn));
+                    }
+                    return list;
+                }, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested) return new List<(string Name, string Cn)>();
+                continue;
+            }
+            catch { continue; }
+
+            if (items is null) continue;
+            lock (Gate)
+            {
+                if (SubjectCache.Count > 100) SubjectCache.Clear();
+                SubjectCache[key] = (DateTime.UtcNow, items);
+            }
+            return new List<(string Name, string Cn)>(items);
+        }
+        return new List<(string Name, string Cn)>();
     }
 
     private static async Task<List<DandanplayAnime>> SearchAnimeAsync(string keyword, CancellationToken ct)

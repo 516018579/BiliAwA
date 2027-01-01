@@ -31,14 +31,14 @@ else
           </div>
           <text class="t-p me-sign">@Sign</text>
           <div class="space-stats">
-            <span>
+            <AwAUI.UI.Button class="btn-el space-stat" title="查看关注列表" @onclick="@(() => OpenRelations("following"))">
               <text class="t-i">@Fmt.Count(_user.Value?.Following ?? 0)</text>
               <text>关注</text>
-            </span>
-            <span>
+            </AwAUI.UI.Button>
+            <AwAUI.UI.Button class="btn-el space-stat" title="查看粉丝列表" @onclick="@(() => OpenRelations("fans"))">
               <text class="t-i">@Fmt.Count(_user.Value?.Follower ?? 0)</text>
               <text>粉丝</text>
-            </span>
+            </AwAUI.UI.Button>
           </div>
         </div>
         <AwAUI.UI.Button class="btn-el btn ghost small" @onclick="OpenWeb">
@@ -781,6 +781,13 @@ else
 
     private static long MidOf(Route route) =>
         long.TryParse(route.Part(1), out var mid) ? mid : 0;
+
+    private void OpenRelations(string kind)
+    {
+        var mid = _mid.Value;
+        if (mid <= 0) return;
+        Ctx.Route.Navigate("/relations/" + kind + "/" + mid);
+    }
 
     private void Apply(Route route)
     {

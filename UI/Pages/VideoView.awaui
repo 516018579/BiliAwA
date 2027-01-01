@@ -93,7 +93,7 @@
                                 <VideoEngagementBar @key="@("engage-" + info.Bvid)" Aid="@info.Aid" Bvid="@info.Bvid" Cid="@_cid" Stat="@info.Stat" OnOpenWeb="@(() => OpenWeb(info.Bvid))" VideoTitle="@info.Title" PartName="@CurrentPartName()" PageNo="@CurrentPageNo()" PageCount="@(info.Pages.Count)" OnThirdPartyMatched="@OnThirdPartyMatched" />
                             </div>
                             <VideoInfo Detail="@_detail.Value" HideDescription="@true" HideStats="@true" />
-                            @if (info.Pages.Count > 1)
+                            @if (info.Pages.Count > 1 && info.Collection is null)
                             {
                                 <VideoPartsPanel Pages="@info.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
                             }
@@ -224,7 +224,7 @@ else
                 {
                     <VideoOwnerCard @key="@railOwner.Owner.Mid" Owner="@railOwner.Owner" Pubdate="@railOwner.Pubdate" ShowFollower="@true" />
                 }
-                @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1)
+                @if (_detail.Value is { } partsDetail && partsDetail.Pages.Count > 1 && partsDetail.Collection is null)
                 {
                     <VideoPartsPanel Pages="@partsDetail.Pages" CurrentCid="@_cid" AutoNext="@(_autoNextScope.Value == "parts")" OnToggleAutoNext="@TogglePartsAutoNext" OnSelect="@SwitchPart" />
                 }

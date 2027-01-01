@@ -1,4 +1,8 @@
 @* Port of /Users/kuro/Project/BiliGo/src/pages/Mine.tsx (我的). *@
+@{
+  UseEffect(OnHistorySearchDepsChanged, Tab.Value == "history", AppState.Auth.Value.LoggedIn,
+    Tab.Value == "history" ? _histKind.Value : "", Tab.Value == "history" ? HistoryQuery : "");
+}
 <div class="@("page me-page" + (Tab.Value == "fav" ? " me-page-fav" : "") + (AppState.Auth.Value.LoggedIn ? " me-page-fill" : ""))">
   @if (!AppState.Auth.Value.LoggedIn)
   {
@@ -29,15 +33,15 @@
         </div>
         <text class="t-p me-sign">@(string.IsNullOrWhiteSpace(Me?.Sign) ? "这个人很神秘，什么都没有写" : Me!.Sign)</text>
         <div class="me-stats">
-          <div class="stat-cell">
+          <div class="stat-cell" role="button" tabindex="0" title="查看我的关注" style="cursor:pointer" @onclick="@(() => OpenRelations("following"))">
             <text class="t-b">@Fmt.Count(Me?.Following ?? 0)</text>
             <span>关注</span>
           </div>
-          <div class="stat-cell">
+          <div class="stat-cell" role="button" tabindex="0" title="查看我的粉丝" style="cursor:pointer" @onclick="@(() => OpenRelations("fans"))">
             <text class="t-b">@Fmt.Count(Me?.Follower ?? 0)</text>
             <span>粉丝</span>
           </div>
-          <div class="stat-cell">
+          <div class="stat-cell" role="button" tabindex="0" title="查看我创建的收藏夹" style="cursor:pointer" @onclick="@OpenFolders">
             <text class="t-b">@Fmt.Count(_folders.Value?.Count ?? 0)</text>
             <span>收藏夹</span>
           </div>
@@ -95,8 +99,8 @@
     @if (Tab.Value == "history")
     {
       <div class="me-section">
-        <div class="hist-scroll" @key="@($"mine-scroll-history-{_histKind.Value}")" @onscroll="OnHistoryScroll">
-          @if (_history.Value is null)
+        <div class="hist-scroll" @key="@($"mine-scroll-history-{_histKind.Value}-{HistoryQuery}")" @onscroll="OnHistoryScroll">
+          @if (HistorySource is null)
           {
             <div class="grid">
               @foreach (var i in _sk8)
@@ -123,13 +127,13 @@
           }
           else
           {
-            <text class="t-p hint">@(_q.Value.Length > 0 || _histKind.Value != "all" ? "这个分类下没有记录" : "还没有观看记录，去看点什么吧。")</text>
+            <text class="t-p hint">@(IsHistorySearch ? "没有找到匹配的观看记录" : (_q.Value.Length > 0 || _histKind.Value != "all" ? "这个分类下没有记录" : "还没有观看记录，去看点什么吧。"))</text>
           }
-          @if (_loadingHistory.Value)
+          @if (IsHistorySearch ? _histSearching.Value && _histSearch.Value is not null : _loadingHistory.Value)
           {
             <div class="hist-tail">
               <span class="spin-dot"></span>
-              <text class="t-p hint">正在加载更早的记录…</text>
+              <text class="t-p hint">@(IsHistorySearch ? "正在搜索更多记录…" : "正在加载更早的记录…")</text>
             </div>
           }
         </div>
@@ -678,6 +682,8 @@
     private readonly State<bool> _deletingHistory = new(false);
     private readonly State<bool> _deleteLater = new(false);
     private readonly State<bool> _loadingHistory = new(false);
+    private readonly State<List<VideoCard>?> _histSearch = new((List<VideoCard>?)null);
+    private readonly State<bool> _histSearching = new(false);
     private readonly State<bool> _spin = new(false);
     private readonly State<VideoCard?> _favPickerCard = new((VideoCard?)null);
     private readonly State<bool> _favPickerLoading = new(false);
@@ -706,6 +712,12 @@
     private string _historyCursor = "";
     private bool _historyHasMore = true;
     private int _historyGeneration;
+    private string _histSearchQuery = "";
+    private string _histSearchKind = "";
+    private int _histSearchPage;
+    private bool _histSearchHasMore;
+    private int _histSearchGeneration;
+    private CancellationTokenSource? _histSearchRequest;
 
     private static BiliService Bili => AppServices.Bili;
 
@@ -747,6 +759,9 @@
     protected override void OnUnmount()
     {
         AppState.AuthChanged -= OnAuthChanged;
+        _histSearchGeneration++;
+        _histSearchRequest?.Cancel();
+        _histSearchRequest = null;
         _cts?.Cancel();
         base.OnUnmount();
     }
@@ -779,6 +794,15 @@
             _historyCursor = "";
             _historyHasMore = true;
             _historyGeneration++;
+            _histSearchGeneration++;
+            _histSearchRequest?.Cancel();
+            _histSearchRequest = null;
+            _histSearchQuery = "";
+            _histSearchKind = "";
+            _histSearchPage = 0;
+            _histSearchHasMore = false;
+            _histSearch.Value = null;
+            _histSearching.Value = false;
             Tab.Value = "history";
             _histKind.Value = "all";
             return;
@@ -867,9 +891,114 @@
 
     private void OnHistoryScroll(ScrollEvent e)
     {
-        if (_loadingHistory.Value || !_historyHasMore) return;
         if (e.Controller is not { } ctl) return;
-        if (ctl.MaxOffset.Y - ctl.OffsetY <= 420) _ = LoadHistoryAsync(true);
+        if (ctl.MaxOffset.Y - ctl.OffsetY > LoadMoreDistance) return;
+        if (IsHistorySearch)
+        {
+            if (!_histSearching.Value) _ = LoadHistorySearchAsync(true);
+            return;
+        }
+        if (_loadingHistory.Value || !_historyHasMore) return;
+        _ = LoadHistoryAsync(true);
+    }
+
+    private Action? OnHistorySearchDepsChanged()
+    {
+        _histSearchRequest?.Cancel();
+        _histSearchRequest = null;
+        _histSearchGeneration++;
+        if (!HistorySearchActive)
+        {
+            _histSearchQuery = "";
+            _histSearchKind = "";
+            _histSearchPage = 0;
+            _histSearchHasMore = false;
+            _histSearch.Value = null;
+            _histSearching.Value = false;
+            return null;
+        }
+        _ = LoadHistorySearchAsync(false);
+        return null;
+    }
+
+    private async Task LoadHistorySearchAsync(bool more)
+    {
+        var query = HistoryQuery;
+        if (query.Length == 0) return;
+        var kind = _histKind.Value;
+        if (more)
+        {
+            if (_histSearching.Value || !_histSearchHasMore || _histSearch.Value is null) return;
+            if (_histSearchQuery != query || _histSearchKind != kind) return;
+        }
+        else
+        {
+            _histSearchRequest?.Cancel();
+            _histSearchGeneration++;
+            _histSearchQuery = query;
+            _histSearchKind = kind;
+            _histSearchPage = 0;
+            _histSearchHasMore = false;
+            _histSearch.Value = null;
+        }
+
+        var generation = _histSearchGeneration;
+        var page = more ? _histSearchPage + 1 : 1;
+        var request = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        _histSearchRequest = request;
+        var ct = request.Token;
+        _histSearching.Value = true;
+        try
+        {
+            if (!more)
+            {
+                await Task.Delay(220, ct);
+                if (generation != _histSearchGeneration) return;
+            }
+            var result = await Bili.SearchHistory(kind, query, page, ct);
+            if (generation != _histSearchGeneration) return;
+
+            var items = result.Items;
+            if (!more)
+            {
+                _histSearch.Value = items;
+                _histSearchPage = page;
+                _histSearchHasMore = result.HasMore && items.Count > 0;
+                return;
+            }
+
+            var current = _histSearch.Value ?? new List<VideoCard>();
+            var seen = new HashSet<string>();
+            foreach (var v in current) seen.Add(HistoryKey(v));
+            var merged = new List<VideoCard>(current.Count + items.Count);
+            merged.AddRange(current);
+            var added = 0;
+            foreach (var v in items)
+            {
+                if (!seen.Add(HistoryKey(v))) continue;
+                merged.Add(v);
+                added++;
+            }
+            _histSearch.Value = merged;
+            _histSearchPage = page;
+            _histSearchHasMore = result.HasMore && added > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // query changed / logged out / page torn down
+        }
+        catch (Exception ex)
+        {
+            if (generation != _histSearchGeneration) return;
+            if (!more) _histSearch.Value = new List<VideoCard>();
+            AppState.Toast("搜索观看记录失败：" + ex.Message);
+        }
+        finally
+        {
+            if (ReferenceEquals(_histSearchRequest, request)) _histSearchRequest = null;
+            if (generation == _histSearchGeneration) _histSearching.Value = false;
+            request.Dispose();
+        }
     }
 
     private static string HistoryKey(VideoCard v) => v.Bvid + "-" + v.Kind + "-" + v.RoomId + "-" + v.Aid;
@@ -1427,6 +1556,18 @@
         if (mid > 0) Ctx.Route.Navigate("/space/" + mid);
     }
 
+    private void OpenRelations(string kind)
+    {
+        if ((Me?.Mid ?? 0) <= 0) return;
+        Ctx.Route.Navigate("/relations/" + (kind == "fans" ? "fans" : "following"));
+    }
+
+    private void OpenFolders()
+    {
+        Tab.Value = "fav";
+        SelectFavCat("created");
+    }
+
     private void RequestDeleteHistory(VideoCard v)
     {
         if (_deletingHistory.Value) return;
@@ -1641,8 +1782,12 @@
 
     private void RemoveHistory(VideoCard target)
     {
-        var list = _history.Value;
-        if (list is null) return;
+        if (_history.Value is { } list) _history.Value = WithoutHistoryCard(list, target);
+        if (_histSearch.Value is { } search) _histSearch.Value = WithoutHistoryCard(search, target);
+    }
+
+    private static List<VideoCard> WithoutHistoryCard(List<VideoCard> list, VideoCard target)
+    {
         var next = new List<VideoCard>(list.Count);
         foreach (var x in list)
         {
@@ -1650,7 +1795,7 @@
             if (target.HistoryKid.Length > 0 && x.HistoryKid == target.HistoryKid) continue;
             next.Add(x);
         }
-        _history.Value = next;
+        return next;
     }
 
     private void RemoveLater(VideoCard target)
@@ -1741,7 +1886,17 @@
         return n;
     }
 
-    private List<VideoCard> ShownHistory => Filter(_history.Value, _histKind.Value, _q.Value);
+    private string HistoryQuery => _q.Value.Trim();
+
+    private bool IsHistorySearch => Tab.Value == "history" && HistoryQuery.Length > 0;
+
+    private bool HistorySearchActive => IsHistorySearch && AppState.Auth.Value.LoggedIn;
+
+    private List<VideoCard>? HistorySource => IsHistorySearch ? _histSearch.Value : _history.Value;
+
+    private List<VideoCard> ShownHistory => IsHistorySearch
+        ? Filter(_histSearch.Value, _histKind.Value, "")
+        : Filter(_history.Value, _histKind.Value, "");
 
     private List<VideoCard> ShownLater => Filter(_later.Value, "all", _q.Value);
 

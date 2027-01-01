@@ -743,6 +743,32 @@ public partial class BiliClient
         return SearchVideosAsync(p, ct);
     }
 
+    /// <summary>Bilibili search-box suggestions, deduplicated and capped at ten entries.</summary>
+    public async Task<List<string>> SearchSuggestionsAsync(string term, CancellationToken ct = default)
+    {
+        var keyword = term.Trim();
+        var items = new List<string>();
+        if (keyword.Length == 0) return items;
+        var result = await GetResultAsync("https://s.search.bilibili.com/main/suggest",
+            new Dictionary<string, string>
+            {
+                ["term"] = keyword,
+                ["main_ver"] = "v1",
+            }, "https://search.bilibili.com/", ct).ConfigureAwait(false);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var it in result.Arr("tag"))
+        {
+            var e = (JsonElement?)it;
+            var text = StripTags(e.Str("value")).Trim();
+            if (text.Length == 0) text = StripTags(e.Str("term")).Trim();
+            if (text.Length == 0) text = StripTags(e.Str("name")).Trim();
+            if (text.Length == 0 || !seen.Add(text)) continue;
+            items.Add(text);
+            if (items.Count >= 10) break;
+        }
+        return items;
+    }
+
     private async Task<SearchResult> SearchVideosAsync(Dictionary<string, string> p, CancellationToken ct)
     {
         var page = int.TryParse(p.GetValueOrDefault("page", "1"), out var pg) ? pg : 1;
@@ -1080,60 +1106,7 @@ public partial class BiliClient
             var list = data.Arr("list");
             foreach (var it in list)
             {
-                var e = (JsonElement?)it;
-                // The cursor endpoint puts video identifiers inside "history", not at the item root.
-                // Read those first and retain the root as a fallback for older response shapes.
-                var h = e.Prop("history");
-                var oid = h.Long("oid");
-                var bvid = h.Str("bvid");
-                if (bvid.Length == 0) bvid = e.Str("bvid");
-                var cid = h.Long("cid");
-                if (cid <= 0) cid = e.Long("cid");
-                var biz = h.Str("business");
-                if (biz.Length == 0) biz = e.Str("business");
-                if (biz.Length == 0 && bvid.Length > 0) biz = "archive";
-                var deleteTarget = oid > 0 ? oid : e.Long("kid");
-                var card = new VideoCard
-                {
-                    Kind = "video",
-                    Bvid = bvid,
-                    Aid = oid > 0 ? oid : e.Long("aid"),
-                    Cid = cid,
-                    Title = e.Str("title"),
-                    Cover = J.AbsUrl(e.Str("cover")),
-                    Duration = e.Long("duration"),
-                    Pubdate = e.Long("view_at"),
-                    Owner = new Owner { Mid = e.Long("author_mid"), Name = e.Str("author_name") },
-                    Progress = e.Long("progress"),
-                    HistoryKid = biz.Length > 0 && deleteTarget > 0 ? biz + "_" + deleteTarget : "",
-                };
-
-                switch (biz)
-                {
-                    case "live":
-                        card.Kind = "live";
-                        card.RoomId = oid;
-                        card.Bvid = "";
-                        card.Duration = 0;
-                        card.LiveStatus = e.Int("live_status");
-                        break;
-                    case "article":
-                        card.Kind = "article";
-                        card.Aid = oid;
-                        card.Bvid = "";
-                        card.Cid = 0;
-                        break;
-                    case "pgc":
-                        card.Kind = "bangumi";
-                        card.Epid = h.Long("epid");
-                        if (card.Epid <= 0) card.Epid = oid;
-                        card.Bvid = "";
-                        card.Cid = 0;
-                        var season = SeasonFromUri(e.Str("uri"));
-                        if (season > 0) card.SeasonId = season;
-                        break;
-                }
-
+                var card = ParseHistoryCard(it);
                 if (want.Length == 0 || MatchHistoryKind(card, want)) outPage.Items.Add(card);
             }
 
@@ -1145,6 +1118,90 @@ public partial class BiliClient
         outPage.Cursor = curMax + ":" + curView;
         outPage.HasMore = curMax > 0;
         return outPage;
+    }
+
+    /// <summary>Server-side watch-history search, optionally narrowed to one business type.</summary>
+    public async Task<FeedPage> SearchWatchHistoryAsync(string keyword, string business, int pn,
+        CancellationToken ct = default)
+    {
+        var want = business is "archive" or "pgc" or "live" or "article" ? business : "";
+        var data = await GetAsync("https://api.bilibili.com/x/web-interface/history/search",
+            new Dictionary<string, string>
+            {
+                ["keyword"] = keyword,
+                ["business"] = want.Length > 0 ? want : "all",
+                ["pn"] = Math.Max(1, pn).ToString(),
+            }, RefererMain, ct).ConfigureAwait(false);
+
+        var page = new FeedPage { HasMore = data.Bool("has_more") };
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var it in data.Arr("list"))
+        {
+            var card = ParseHistoryCard(it);
+            if (want.Length > 0 && !MatchHistoryKind(card, want)) continue;
+            var key = card.Bvid + "|" + card.Kind + "|" + card.RoomId + "|" + card.Aid;
+            if (!seen.Add(key)) continue;
+            page.Items.Add(card);
+        }
+        return page;
+    }
+
+    private static VideoCard ParseHistoryCard(JsonElement it)
+    {
+        var e = (JsonElement?)it;
+        // Both the cursor and search endpoints put video identifiers inside "history",
+        // not at the item root. Retain the root as a fallback for older response shapes.
+        var h = e.Prop("history");
+        var oid = h.Long("oid");
+        var bvid = h.Str("bvid");
+        if (bvid.Length == 0) bvid = e.Str("bvid");
+        var cid = h.Long("cid");
+        if (cid <= 0) cid = e.Long("cid");
+        var biz = h.Str("business");
+        if (biz.Length == 0) biz = e.Str("business");
+        if (biz.Length == 0 && bvid.Length > 0) biz = "archive";
+        var deleteTarget = oid > 0 ? oid : e.Long("kid");
+        var card = new VideoCard
+        {
+            Kind = "video",
+            Bvid = bvid,
+            Aid = oid > 0 ? oid : e.Long("aid"),
+            Cid = cid,
+            Title = e.Str("title"),
+            Cover = J.AbsUrl(e.Str("cover")),
+            Duration = e.Long("duration"),
+            Pubdate = e.Long("view_at"),
+            Owner = new Owner { Mid = e.Long("author_mid"), Name = e.Str("author_name") },
+            Progress = e.Long("progress"),
+            HistoryKid = biz.Length > 0 && deleteTarget > 0 ? biz + "_" + deleteTarget : "",
+        };
+
+        switch (biz)
+        {
+            case "live":
+                card.Kind = "live";
+                card.RoomId = oid;
+                card.Bvid = "";
+                card.Duration = 0;
+                card.LiveStatus = e.Int("live_status");
+                break;
+            case "article":
+                card.Kind = "article";
+                card.Aid = oid;
+                card.Bvid = "";
+                card.Cid = 0;
+                break;
+            case "pgc":
+                card.Kind = "bangumi";
+                card.Epid = h.Long("epid");
+                if (card.Epid <= 0) card.Epid = oid;
+                card.Bvid = "";
+                card.Cid = 0;
+                var season = SeasonFromUri(e.Str("uri"));
+                if (season > 0) card.SeasonId = season;
+                break;
+        }
+        return card;
     }
 
     private static bool MatchHistoryKind(VideoCard v, string want) => want switch
