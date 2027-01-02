@@ -308,7 +308,7 @@
                         <div class="thumb">
                           @if (f.Cover.Length > 0)
                           {
-                            <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                            <CardImage Src="@Fmt.Img(f.Cover, 640)" Alt="" />
                           }
                           else
                           {
@@ -374,7 +374,7 @@
                         <div class="thumb">
                           @if (f.Cover.Length > 0)
                           {
-                            <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                            <CardImage Src="@Fmt.Img(f.Cover, 640)" Alt="" />
                           }
                           else
                           {

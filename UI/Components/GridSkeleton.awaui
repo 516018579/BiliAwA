@@ -31,7 +31,7 @@ else
     public bool Poster { get; set; }
     /// <summary>"virtual" mirrors VirtualCardGrid's landscape geometry for the hot/weekly feeds.</summary>
     public string Mode { get; set; } = "";
-    /// <summary>CF index/guess list cards: mirrors VirtualCardGrid's Cf geometry (190px min, 2:3 cover, 26px row gap).</summary>
+    /// <summary>CF index/guess list cards: mirrors VirtualCardGrid's Cf geometry (190px min, 26px row gap).</summary>
     public bool Cf { get; set; }
     private bool VirtualMode => Mode == "virtual" || Cf;
     /// <summary>Raised once the skeleton grid has real layout bounds.</summary>
@@ -49,9 +49,12 @@ else
     private const double CfColumnGap = 20;
     private const double CfMinWidth = 190;
     private const double CfRowGap = 26;
-    private const double CfRatio = 3.0 / 2.0;
-    // Cf card chrome: 10px + 20px title + 4px + 16px meta line.
-    private const double CfChromeHeight = 50;
+    // The macOS layout engine does not apply CSS aspect-ratio, so loaded CF posters
+    // fall back to the 3:4 ratio of the cover assets. Match that rendered shape here;
+    // using the CSS-declared 2:3 ratio made every placeholder row 31px too tall.
+    private const double CfRatio = 4.0 / 3.0;
+    // Cf card chrome: 10px + 21.75px title + 4px + 18.75px meta line.
+    private const double CfChromeHeight = 54.5;
     private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
 
     private double ColumnGap => Cf ? CfColumnGap : LandscapeColumnGap;

@@ -1,0 +1,62 @@
+@* Card artwork that fades from transparent once its decoded bitmap is ready.
+   The fade is driven by the real image load state, not mount time, so covers that
+   arrive after a page skeleton appear softly instead of popping in. *@
+<img @ref="_imgRef" class="@RootClass" src="@Src" alt="@Alt" loading="@Loading" style="@Style" />
+
+@code {
+    public string Src { get; set; } = "";
+    public string Alt { get; set; } = "";
+    public string Class { get; set; } = "";
+    public string Style { get; set; } = "";
+    public string Loading { get; set; } = "lazy";
+
+    private readonly Ref<Element> _imgRef = new();
+    private readonly State<bool> _ready = new(false);
+    private ImageCache? _cache;
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        if (string.IsNullOrWhiteSpace(Src))
+        {
+            _ready.Value = true;
+            return;
+        }
+        if (Root is { } root)
+        {
+            _cache = root.Images;
+            _cache.Loaded += OnImageLoaded;
+            root.RequestAfterLayout(CheckLoaded);
+        }
+        else
+        {
+            _ready.Value = true;
+        }
+    }
+
+    protected override void OnUnmount()
+    {
+        if (_cache is not null)
+        {
+            _cache.Loaded -= OnImageLoaded;
+            _cache = null;
+        }
+        base.OnUnmount();
+    }
+
+    private string RootClass => "card-img"
+        + ((!AppState.Settings.Value.Motion || _ready.Value) ? " card-img-in" : "")
+        + (Class.Length > 0 ? " " + Class : "");
+
+    private void OnImageLoaded(AwAUI.UI.ImageSource source, Exception? error) => CheckLoaded();
+
+    private void CheckLoaded()
+    {
+        if (_ready.Value || !IsMounted) return;
+        if (_imgRef.Current is not AwAUI.UI.ImageElement image) return;
+        if (image.LoadState is AwAUI.UI.ImageLoadState.Ready or AwAUI.UI.ImageLoadState.Failed)
+        {
+            _ready.Value = true;
+        }
+    }
+}

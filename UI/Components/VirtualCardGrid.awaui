@@ -20,7 +20,7 @@
       {
         <div class="cf-card" title="@cell.Card.Title" @onclick="@(() => OpenCf(cell.Card))">
           <div class="cf-poster">
-            <img src="@Fmt.PosterImg(cell.Card.Cover, 480)" alt="" />
+            <CardImage Src="@Fmt.PosterImg(cell.Card.Cover, 480)" Alt="" />
             @if (CfGuess)
             {
               @if (cell.Card.SubTitle.Length > 0)
@@ -127,10 +127,12 @@
     private const double PosterRowGap = 22;
     private const double CineRowGap = 16;
     private const double CfRowGap = 26;
-    private const double LandscapeEstimate = 250;
-    private const double PosterEstimate = 313;
-    private const double CineEstimate = 300;
-    private const double CfEstimate = 338;
+    // Height of the text block below the cover. The cover itself scales with the
+    // column width, so the estimate follows the width while a resize is in flight.
+    private const double LandscapeTextEstimate = 78;
+    private const double PosterTextEstimate = 83;
+    private const double CineTextEstimate = 75;
+    private const double CfTextEstimate = 53;
 
     private readonly Ref<Element> _root = new();
     private readonly List<Cell> _visibleCells = new();
@@ -149,6 +151,7 @@
     private int _builtLast = -2;
     private IDisposable? _resizeSettle;
     private bool _pendingResize;
+    private double _textEstimate = LandscapeTextEstimate;
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -261,9 +264,10 @@
     private Virtualizer EnsureVirtualizer()
     {
         if (_virt is not null) return _virt;
+        _textEstimate = Cf ? CfTextEstimate : Cine ? CineTextEstimate : Poster ? PosterTextEstimate : LandscapeTextEstimate;
         _virt = new Virtualizer(0, new VirtualizerOptions
         {
-            EstimatedItemSize = Cf ? CfEstimate : Cine ? CineEstimate : Poster ? PosterEstimate : LandscapeEstimate,
+            EstimateSize = _ => EstimatedRowHeight(),
             Overscan = OverscanRows,
             Lanes = 1,
             Gap = RowGap,
@@ -271,6 +275,13 @@
             AdjustScrollOnMeasure = true,
         });
         return _virt;
+    }
+
+    private double EstimatedRowHeight()
+    {
+        var thumb = ThumbHeight;
+        if (thumb <= 1) return 250;
+        return thumb + _textEstimate;
     }
 
     /// <summary>Estimate the grid column count/width from the window before the first
@@ -300,6 +311,7 @@
         if (_ui is not null) _ui.LayoutCompleted -= OnLayout;
         _resizeSettle?.Dispose();
         _resizeSettle = null;
+        _pendingResize = false;
         _ui = null;
         BindScroll(null);
         _virt = null;
@@ -355,26 +367,32 @@
         var cols = ColumnsFor(width);
         var colsChanged = cols != _cols;
         var widthChanged = Math.Abs(width - _width) > 0.5;
-        if (_cols > 0 && (colsChanged || widthChanged) && !force
-            && _ui is { } layoutRoot && WindowResizeTracker.IsResizeFrame(layoutRoot)
-            && layoutRoot.Clock is { } clock
-            && !WindowResizeTracker.IsInstantResize())
+        UIClock? clock = null;
+        var resizing = !force && _cols > 0 && _ui is { } layoutRoot
+            && WindowResizeTracker.IsResizeFrame(layoutRoot)
+            && (clock = layoutRoot.Clock) is not null && !WindowResizeTracker.IsInstantResize();
+        if (resizing)
         {
-            // Hold the current column geometry while macOS animates maximize /
-            // restore; remeasure and rebuild once the resize frames go quiet.
+            // Keep the dragged geometry live (same as the static cards above the grid),
+            // but defer real row-height measurement until the pointer lets go. A card's
+            // cover scales with the column width, so estimated rows also follow it.
             _pendingResize = true;
             _resizeSettle?.Dispose();
-            _resizeSettle = clock.Schedule(TimeSpan.FromMilliseconds(110), OnResizeSettled);
-            return false;
+            _resizeSettle = clock!.Schedule(TimeSpan.FromMilliseconds(110), OnResizeSettled);
         }
-        _resizeSettle?.Dispose();
-        _resizeSettle = null;
-        _pendingResize = false;
+        else
+        {
+            _resizeSettle?.Dispose();
+            _resizeSettle = null;
+            _pendingResize = false;
+        }
         _cols = cols;
         _width = width;
         if (colsChanged || widthChanged)
         {
             // Row heights depend on the column width, so every measurement is stale.
+            // Use the width-scaled estimates for the duration of the resize; the exact
+            // heights are measured once in a single pass after the resize settles.
             var virt = EnsureVirtualizer();
             var count = Math.Max(0, Items.Count - StartIndex);
             var rows = (count + cols - 1) / cols;
@@ -391,14 +409,15 @@
     private void OnResizeSettled()
     {
         _resizeSettle = null;
+        _pendingResize = false;
         if (!IsMounted) return;
         if (!ActiveElement(out var el))
         {
             _pendingResize = false;
             return;
         }
-        if (ApplyGeometry(el, force: true)) Invalidate();
-        else Invalidate();
+        ApplyGeometry(el, force: true);
+        Invalidate();
     }
 
     private void OnLayout(UIRoot root)
@@ -435,6 +454,8 @@
                 {
                     var rowDelta = virt.Measure(activeRow, maxHeight);
                     if (rowDelta != 0) _pendingAdjustment += rowDelta;
+                    var textHeight = maxHeight - ThumbHeight;
+                    if (textHeight > 20 && textHeight < 260) _textEstimate = textHeight;
                 }
                 activeRow = cell.Row;
                 maxHeight = 0;
@@ -449,6 +470,8 @@
         {
             var delta = virt.Measure(activeRow, maxHeight);
             if (delta != 0) _pendingAdjustment += delta;
+            var textHeight = maxHeight - ThumbHeight;
+            if (textHeight > 20 && textHeight < 260) _textEstimate = textHeight;
         }
         if (virt.Version != version)
         {

@@ -237,7 +237,7 @@ else
                   }
                   else
                   {
-                    <img src="@p.Url" alt="" />
+                    <CardImage Src="@p.Url" Alt="" />
                   }
                   <AwAUI.UI.Button class="btn-el dyn-post-pic-del" title="移除图片" @onclick="@(() => RemovePic(p.Id))">
                     <Icon Document="@Icons.Get("X")" Size="12px" />

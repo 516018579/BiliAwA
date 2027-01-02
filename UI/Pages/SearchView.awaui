@@ -131,7 +131,7 @@
                 <span class="mc-poster">
                   @if (m.Cover.Length > 0)
                   {
-                    <img src="@Fmt.Img(m.Cover, 360)" alt="" />
+                    <CardImage Src="@Fmt.Img(m.Cover, 360)" Alt="" />
                   }
                   else
                   {
@@ -240,7 +240,7 @@
               <span class="vt-cover">
                 @if (v.Cover.Length > 0)
                 {
-                  <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+                  <CardImage Src="@Fmt.Img(v.Cover, 480)" Alt="" />
                 }
                 else
                 {
@@ -350,7 +350,7 @@
               <span class="mc-poster">
                 @if (m.Cover.Length > 0)
                 {
-                  <img src="@Fmt.Img(m.Cover, 360)" alt="" />
+                  <CardImage Src="@Fmt.Img(m.Cover, 360)" Alt="" />
                 }
                 else
                 {
@@ -435,7 +435,7 @@
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
-                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+                <CardImage Src="@Fmt.Img(v.Cover, 480)" Alt="" />
               }
               else
               {
@@ -518,7 +518,7 @@
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
-                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+                <CardImage Src="@Fmt.Img(v.Cover, 480)" Alt="" />
               }
               else
               {
@@ -610,7 +610,7 @@
             <span class="vt-cover">
               @if (v.Cover.Length > 0)
               {
-                <img src="@Fmt.Img(v.Cover, 480)" alt="" />
+                <CardImage Src="@Fmt.Img(v.Cover, 480)" Alt="" />
               }
               else
               {

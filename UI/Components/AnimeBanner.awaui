@@ -93,7 +93,14 @@
     private static bool MotionEnabled => AppState.Settings.Value.Motion;
 
     private AnimeBannerMetrics.Layout CurrentLayout()
-        => AnimeBannerMetrics.Compute(_width.Value, Root?.ViewportSize.Width ?? 0, Items.Count);
+    {
+        // Before the first layout pass, use the same content inset as the loading skeleton.
+        // Compute() otherwise falls back to viewport - 150, making the first loaded frame
+        // ~8px shorter than the skeleton and shifting everything below it down after layout.
+        var viewport = Root?.ViewportSize.Width ?? 0;
+        var width = _width.Value > 1 ? _width.Value : Math.Max(0, viewport - 126);
+        return AnimeBannerMetrics.Compute(width, viewport, Items.Count);
+    }
 
     protected override void OnMount()
     {

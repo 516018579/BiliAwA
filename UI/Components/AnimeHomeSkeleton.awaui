@@ -63,13 +63,13 @@
       <div class="sk an-skel-arrow"></div>
       <div class="sk an-skel-arrow"></div>
     </div>
-    <div class="an-rank-row">
+    <div class="an-rank-row an-skel-rank">
       @for (var i = 0; i < 5; i++)
       {
         <div class="an-rank-card" @key="@($"an-skel-rank-{i}")">
           <div class="sk an-skel-cover" style="@RankCoverStyle"></div>
-          <div class="sk an-skel-line" style="width:82%; margin-top:10px"></div>
-          <div class="sk an-skel-line short" style="width:48%; margin-top:4px"></div>
+          <div class="sk an-skel-line" style="width:82%"></div>
+          <div class="sk an-skel-line short" style="width:48%"></div>
         </div>
       }
     </div>

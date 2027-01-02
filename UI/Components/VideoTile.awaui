@@ -10,7 +10,7 @@
       @* Recommendation rail: one self-contained card. The cover stays on the left;
          title, publisher and statistics share the right column like the reference. *@
       <div class="rl-thumb" @onpointerenter="EnterRelatedHover" @onpointerleave="LeaveRelatedHover">
-        <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" style="@RelatedCoverStyle" />
+        <CardImage Src="@Fmt.Img(Card.Cover, 640)" Alt="" Style="@RelatedCoverStyle" />
         @if (Card.Duration > 0 && !History)
         {
           <span class="rl-duration">@Fmt.Duration(Card.Duration)</span>
@@ -301,7 +301,7 @@
 
     /// <summary>Root tile class. Kept as a property because a nested conditional inside the
     /// markup attribute did not survive codegen for the rail variant.</summary>
-    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Followed ? " followed-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "");
+    private string RootClass => (Compact ? "card compact" : "card") + (Related ? " related-card" : "") + (Followed ? " followed-card" : "") + (Poster && !Compact ? " poster" : "") + (MotionRequested ? " motion-card" : "") + (ShowTileSkeleton ? " cover-pending" : "") + (History && !_coverLoaded.Value ? " cover-loading" : "") + (_coverLoaded.Value && !Related && !Compact && AppState.Settings.Value.Motion ? " cover-in" : "");
     // The entrance stagger is a first-screen effect. Capping it keeps cards appended
     // by infinite scroll from carrying a multi-second animation-delay (index * 26ms).
     private int EntranceIndex => Index < 12 ? Index : Index % 12;

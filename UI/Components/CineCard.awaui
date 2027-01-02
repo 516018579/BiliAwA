@@ -2,7 +2,7 @@
   <div class="cine-cover" style="@ThumbHeightStyle">
     @if (CoverActive)
     {
-      <img src="@Fmt.Img(Card.Cover, 640)" alt="" loading="lazy" />
+      <CardImage Src="@Fmt.Img(Card.Cover, 640)" Alt="" />
     }
     @if (!string.IsNullOrEmpty(Card.Score))
     {

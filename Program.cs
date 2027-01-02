@@ -99,6 +99,14 @@ public static class Program
         bool forceSoftware = Array.IndexOf(args, "--software") >= 0;
         bool preferGpu = !forceSoftware;
 
+        // AwAUI's macOS GPU backend defaults to a triple-buffered CAMetalLayer. A
+        // full-size Retina window keeps one full IOSurface per drawable, so the third
+        // buffer costs tens of megabytes for a mostly idle window. The backend also
+        // supports double buffering; use it unless the environment explicitly asks
+        // for another count (for example AWAUI_METAL_MAX_DRAWABLES=3).
+        if (OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AWAUI_METAL_MAX_DRAWABLES")))
+            Environment.SetEnvironmentVariable("AWAUI_METAL_MAX_DRAWABLES", "2");
+
         var builder = AwAppBuilder.Create()
             .UseGpuRenderer(preferGpu)
             .UseWindowOptions(new WindowOptions

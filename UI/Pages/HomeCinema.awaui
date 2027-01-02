@@ -49,7 +49,7 @@
   {
     var hero = Feed.Items[0];
     <div class="cine-hero" @onclick="@(() => OpenPgc(hero))">
-      <img src="@Fmt.Img(hero.Cover, 1280)" alt="" />
+      <CardImage Src="@Fmt.Img(hero.Cover, 1280)" Alt="" />
       <div class="veil"></div>
       <div class="cine-hero-body">
         <div class="cine-hero-tags">

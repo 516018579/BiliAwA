@@ -11,7 +11,7 @@
         <Icon Document="@Icons.Get("WifiOff")" Size="34px" />
         <div class="t-h3">拉取失败</div>
         <div class="hint">@_error.Value</div>
-        <AwAUI.UI.Button class="btn-el btn small" @onclick="Load"><text>重试</text></AwAUI.UI.Button>
+        <AwAUI.UI.Button class="btn-el btn small" @onclick="Retry"><text>重试</text></AwAUI.UI.Button>
       </div>
     }
   }
@@ -94,7 +94,7 @@
             var f = home.Follow[idx];
             <div class="an-follow-card" @key="@($"anfollow-{f.SeasonId}-{idx}")" title="@f.Title" @onclick="@(() => OpenFollow(f))">
               <div class="an-follow-cover" style="@FollowCoverStyle">
-                <img src="@Fmt.Img(f.Cover, 640)" alt="" />
+                <CardImage Src="@Fmt.Img(f.Cover, 640)" Alt="" />
                 @if (f.ProgressPercent > 0)
                 {
                   <div class="an-follow-prog"><span style="@($"width:{f.ProgressPercent}%;")"></span></div>
@@ -144,7 +144,7 @@
             var hoverImg = v.HoverImage.Length > 0 ? v.HoverImage : "";
             <div class="an-rank-card" @key="@($"anrank-{v.SeasonId}-{idx}")" title="@v.Title" @onclick="@(() => OpenPgc(v))">
               <div class="an-rank-cover" style="@RankCoverStyle">
-                <img src="@Fmt.PosterImg(v.Cover, 480)" alt="" />
+                <CardImage Src="@Fmt.PosterImg(v.Cover, 480)" Alt="" />
                 <span class="@($"an-rank-no{(idx < 3 ? " top" : "")}")">@(idx + 1)</span>
                 @if (v.Score.Length > 0)
                 {
@@ -153,7 +153,7 @@
                 @if (hoverImg.Length > 0)
                 {
                   <div class="an-rank-hover">
-                    <img src="@Fmt.Img(hoverImg, 640)" alt="" />
+                    <CardImage Src="@Fmt.Img(hoverImg, 640)" Alt="" />
                     @if (v.Tags.Count > 0)
                     {
                       <div class="an-rank-hover-meta">
@@ -189,7 +189,7 @@
         <div class="an-hot">
           <div class="an-hot-feature" @key="@($"anhot-feature-{hotIdx}")" @onclick="@(() => OpenPgc(cur))">
             <div class="an-hot-feature-shot" @key="@($"anhot-shot-{hotIdx}")">
-              <img src="@Fmt.Img(curImg, 1280)" alt="" />
+              <CardImage Src="@Fmt.Img(curImg, 1280)" Alt="" @key="@($"anhot-feature-img-{hotIdx}")" />
               <div class="an-hot-veil"></div>
             </div>
             <div class="an-hot-feature-body">
@@ -231,7 +231,7 @@
               var img = it.HoverImage.Length > 0 ? it.HoverImage : it.Cover;
               <AwAUI.UI.Button class="@($"btn-el an-hot-item{(_hotIdx.Value == n ? " on" : "")}")" title="@it.Title" @key="@($"anhot-{it.SeasonId}-{i}")" @onclick="@(() => _hotIdx.Value = n)">
                 <div class="an-hot-thumb">
-                  <img src="@Fmt.Img(img, 480)" alt="" />
+                  <CardImage Src="@Fmt.Img(img, 480)" Alt="" />
                 </div>
                 <div class="an-hot-info">
                   <text class="an-hot-title">@it.Title</text>
@@ -280,7 +280,6 @@
     }
   }
 
-  <RefreshFab Title="刷新番剧" OnRefresh="Refresh" />
 </div>
 
 @code {
@@ -387,16 +386,19 @@
 
     private void OnRefresh()
     {
-        if (Active) Load();
+        if (Active) Load(refresh: true);
     }
 
-    private void Refresh() => Load();
+    private void Retry() => Load();
 
-    private async void Load()
+    private async void Load(bool refresh = false)
     {
         var gen = ++_loadGen;
         _loading.Value = true;
         _error.Value = "";
+        // A manual refresh goes back to the skeleton while the new page is loading,
+        // so the tap has visible feedback even when the upstream content is unchanged.
+        if (refresh) _home.Value = null;
         try
         {
             var home = await AppServices.Bili.AnimeHome();

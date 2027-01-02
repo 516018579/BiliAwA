@@ -63,7 +63,7 @@
         var idx = i;
         var pic = ShownImages[idx];
         <div class="dyn-img" @key="@($"{Item.Id}-img-{idx}")" style="@ImageBoxStyle(ShownImages, false)" title="点击查看大图" @onclick="@(() => OpenPicture(Item.Images, idx))">
-          <img src="@(ShownImages.Count == 1 ? Fmt.WidthImg(pic.Url, 640) : Fmt.Img(pic.Url, 640))" alt="" loading="lazy" />
+          <CardImage Src="@(ShownImages.Count == 1 ? Fmt.WidthImg(pic.Url, 640) : Fmt.Img(pic.Url, 640))" Alt="" />
           @if (idx == ShownImages.Count - 1 && Item.Images.Count > 9)
           {
             <span class="dyn-img-more">+@(Item.Images.Count - 9)</span>
@@ -78,7 +78,7 @@
     var v = Item.Video;
     <div class="dyv" @onclick="@(() => OpenVideo())" @onpointerdown="OnVideoPointerDown">
       <span class="dyv-cover">
-        <img src="@Fmt.Img(v.Cover, 480)" alt="" loading="lazy" />
+        <CardImage Src="@Fmt.Img(v.Cover, 480)" Alt="" />
         <span class="dyv-play">
           <Icon Document="@Icons.Get("Play")" Size="15px" />
         </span>
@@ -103,7 +103,7 @@
     var live = Item.Live;
     <div class="dyv dyn-live-card" @onclick="@(() => OpenLive(live.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, live.RoomId))">
       <span class="dyv-cover">
-        <img src="@Fmt.Img(live.Cover, 480)" alt="" />
+        <CardImage Src="@Fmt.Img(live.Cover, 480)" Alt="" />
         <span class="@("dyn-live-badge" + (live.LiveStatus == 0 ? " off" : ""))">@(live.LiveStatus == 0 ? "未开播" : "直播中")</span>
       </span>
       <span class="dyv-body">
@@ -164,7 +164,7 @@
             var idx = i;
             var pic = OrigImages[idx];
             <div class="dyn-img" @key="@($"{Item.Id}-orig-img-{idx}")" style="@ImageBoxStyle(OrigImages, true)" title="点击查看大图" @onclick="@(() => OpenPicture(o.Images, idx))">
-              <img src="@(OrigImages.Count == 1 ? Fmt.WidthImg(pic.Url, 480) : Fmt.Img(pic.Url, 480))" alt="" loading="lazy" />
+              <CardImage Src="@(OrigImages.Count == 1 ? Fmt.WidthImg(pic.Url, 480) : Fmt.Img(pic.Url, 480))" Alt="" />
               @if (idx == OrigImages.Count - 1 && o.Images.Count > 9)
               {
                 <span class="dyn-img-more">+@(o.Images.Count - 9)</span>
@@ -177,7 +177,7 @@
       {
         var ov = o.Video;
         <div class="dyn-repost-video" @onclick="@(() => OpenOrigVideo())" @onpointerdown="OnOrigVideoPointerDown">
-          <img src="@Fmt.Img(ov.Cover, 320)" alt="" loading="lazy" />
+          <CardImage Src="@Fmt.Img(ov.Cover, 320)" Alt="" />
           <span>@ov.Title</span>
         </div>
       }
@@ -185,7 +185,7 @@
       {
         var ol = o.Live;
         <div class="dyn-repost-live" @onclick="@(() => OpenLive(ol.RoomId))" @onpointerdown="@((PointerEvent e) => LiveLinks.RightClick(e, ol.RoomId))">
-          <img src="@Fmt.Img(ol.Cover, 320)" alt="" />
+          <CardImage Src="@Fmt.Img(ol.Cover, 320)" Alt="" />
           <div class="dyn-repost-live-meta">
             <div class="dyn-repost-live-title" title="@ol.Title">@ol.Title</div>
             <div class="dyn-repost-live-sub">@LiveMeta(ol)</div>
